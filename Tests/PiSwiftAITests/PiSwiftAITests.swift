@@ -6513,8 +6513,8 @@ struct ApiRegistryTests {
     #expect(getProviders().count == 41)
     #expect(!getProviders().contains(.typesafe))
     #expect(getBuiltinProviders().contains(.typesafe))
-    #expect(allModels.count == 1660) // 2026-11-20 hydration, excluding Radius
-    #expect(compared == 1660) // 2026-11-20 hydration, excluding Radius
+    #expect(allModels.count == 1630) // 2026-11-28 hydration, excluding Radius
+    #expect(compared == 1630) // 2026-11-28 hydration, excluding Radius
     #expect(getProviders().contains(.antLing))
     #expect(getProviders().contains(.nvidia))
     #expect(getProviders().contains(.moonshotai))
@@ -6578,8 +6578,8 @@ struct ApiRegistryTests {
     let providers = getImageProviders()
     let models = getImageModels(provider: .openrouter)
     #expect(providers == [.openrouter])
-    #expect(models.count == 74) // 2026-11-20 hydration
-    #expect(compared == 74) // 2026-11-20 hydration
+    #expect(models.count == 71) // 2026-11-28 hydration
+    #expect(compared == 71) // 2026-11-28 hydration
 
     let model = getImageModel(provider: .openrouter, modelId: "google/gemini-3-pro-image-preview")
     #expect(model.api == .openrouterImages)
@@ -6593,8 +6593,8 @@ struct ApiRegistryTests {
     let upstream = try loadJSONResource("upstream-classifier-models.generated")
     #expect(Set(ClassifierModelsData.keys) == Set(upstream.keys))
     #expect(ClassifierModelsData.mapValues(\.count) == [
-        "cloudflare-workers-ai": 5, "github-copilot": 1, "openai": 1, "opencode": 2,
-        "openrouter": 43, "typesafe": 1, "vercel-ai-gateway": 27,
+        "cloudflare-workers-ai": 5, "github-copilot": 2, "openai": 1, "opencode": 2,
+        "openrouter": 45, "typesafe": 1, "vercel-ai-gateway": 27,
     ])
     #expect(Set(ClassifierModelsData["cloudflare-workers-ai"]?.keys.map { $0 } ?? []) == Set([
         "@cf/cloudflare/clef", "@cf/cloudflare/clef-flash", "@cf/cloudflare/clef-omni",
@@ -6633,7 +6633,7 @@ struct ApiRegistryTests {
             compared += 1
         }
     }
-    #expect(compared == 80) // 2026-11-20 hydration
+    #expect(compared == 83) // 2026-11-28 hydration
     #expect(getClassifierModel(provider: "typesafe", modelId: "jev-latest")?.api == .typesafeSystemOne)
     #expect(getClassifierModel(provider: "cloudflare-workers-ai", modelId: "typesafe/jev")?.contextWindow == 32000)
 }
@@ -6744,5 +6744,5 @@ struct ApiRegistryTests {
     #expect(result.usage?.cacheRead == 10)
     #expect(result.usage?.cacheWrite == 5)
     #expect(result.usage?.totalTokens == 120)
-    #expect(abs((result.usage?.cost.total ?? 0) - 0.000413875) < 0.000000001)
+    #expect(abs((result.usage?.cost.total ?? 0) - 0.002573875) < 0.000000001)
 }

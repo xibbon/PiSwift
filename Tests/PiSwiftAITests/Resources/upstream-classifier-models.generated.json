@@ -112,6 +112,40 @@
     }
   },
   "github-copilot": {
+    "gpt-6-luna-decisions": {
+      "api": "openai-decisions",
+      "baseUrl": "https://api.individual.githubcopilot.com",
+      "contextWindow": 872000,
+      "cost": {
+        "cacheRead": 0.1,
+        "cacheWrite": 0.1,
+        "input": 0.1,
+        "output": 0,
+        "tiers": [
+          {
+            "cacheRead": 0.2,
+            "cacheWrite": 0.2,
+            "input": 0.2,
+            "inputTokensAbove": 272000,
+            "output": 0
+          }
+        ]
+      },
+      "headers": {
+        "Copilot-Integration-Id": "vscode-chat",
+        "Editor-Plugin-Version": "copilot-chat/0.35.0",
+        "Editor-Version": "vscode/1.107.0",
+        "User-Agent": "GitHubCopilotChat/0.35.0"
+      },
+      "id": "gpt-6-luna-decisions",
+      "input": [
+        "text",
+        "image"
+      ],
+      "name": "GPT-6 Luna Decisions",
+      "provider": "github-copilot",
+      "type": "classifier"
+    },
     "microsoft-decision-1": {
       "api": "typesafe-system-one",
       "baseUrl": "https://api.individual.githubcopilot.com",
@@ -321,6 +355,51 @@
       "provider": "openrouter",
       "type": "classifier"
     },
+    "antdigital/lingdt-decision-fast-1.0:free": {
+      "api": "typesafe-system-one",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "compat": {
+        "imageInput": "state-image-urls",
+        "sendImageOptInHeader": false
+      },
+      "contextWindow": 32768,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "antdigital/lingdt-decision-fast-1.0:free",
+      "input": [
+        "text"
+      ],
+      "name": "Ant Digital: LingDT Decision Fast 1.0 (free)",
+      "provider": "openrouter",
+      "type": "classifier"
+    },
+    "baseten/bison-1": {
+      "api": "typesafe-system-one",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "compat": {
+        "imageInput": "state-image-urls",
+        "sendImageOptInHeader": false
+      },
+      "contextWindow": 32768,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.1,
+        "output": 0
+      },
+      "id": "baseten/bison-1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "name": "Baseten: Bison 1",
+      "provider": "openrouter",
+      "type": "classifier"
+    },
     "baseten/elephant-1": {
       "api": "typesafe-system-one",
       "baseUrl": "https://openrouter.ai/api/v1",
@@ -341,6 +420,29 @@
         "image"
       ],
       "name": "Baseten: Elephant 1",
+      "provider": "openrouter",
+      "type": "classifier"
+    },
+    "baseten/groundhog-1": {
+      "api": "typesafe-system-one",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "compat": {
+        "imageInput": "state-image-urls",
+        "sendImageOptInHeader": false
+      },
+      "contextWindow": 16384,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.035,
+        "output": 0
+      },
+      "id": "baseten/groundhog-1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "name": "Baseten: Groundhog 1",
       "provider": "openrouter",
       "type": "classifier"
     },
@@ -447,7 +549,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
-        "input": 0.019,
+        "input": 0.038,
         "output": 0
       },
       "id": "cloudflare/clef-flash",
@@ -512,11 +614,11 @@
         "imageInput": "state-image-urls",
         "sendImageOptInHeader": false
       },
-      "contextWindow": 131072,
+      "contextWindow": 262144,
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
-        "input": 0.14,
+        "input": 0.07,
         "output": 0
       },
       "id": "heygen/heygen-decision-1",
@@ -524,7 +626,7 @@
         "text",
         "image"
       ],
-      "name": "HeyGen: HeyGen Decision",
+      "name": "HeyGen: HeyGen Decision 1",
       "provider": "openrouter",
       "type": "classifier"
     },
@@ -539,7 +641,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
-        "input": 0.09,
+        "input": 0.042,
         "output": 0
       },
       "id": "heygen/heygen-decision-1-turbo",
@@ -547,7 +649,7 @@
         "text",
         "image"
       ],
-      "name": "HeyGen: HeyGen Decision Turbo",
+      "name": "HeyGen: HeyGen Decision 1 Turbo",
       "provider": "openrouter",
       "type": "classifier"
     },
@@ -593,29 +695,6 @@
         "image"
       ],
       "name": "LiquidAI: d1-ultra",
-      "provider": "openrouter",
-      "type": "classifier"
-    },
-    "liquid/d1.1": {
-      "api": "typesafe-system-one",
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "compat": {
-        "imageInput": "state-image-urls",
-        "sendImageOptInHeader": false
-      },
-      "contextWindow": 65536,
-      "cost": {
-        "cacheRead": 0.02,
-        "cacheWrite": 0,
-        "input": 0.02,
-        "output": 0
-      },
-      "id": "liquid/d1.1",
-      "input": [
-        "text",
-        "image"
-      ],
-      "name": "LiquidAI: d1.1",
       "provider": "openrouter",
       "type": "classifier"
     },
@@ -1211,6 +1290,24 @@
     }
   },
   "vercel-ai-gateway": {
+    "baseten/bison-1": {
+      "api": "typesafe-system-one",
+      "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
+      "contextWindow": 131072,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.1,
+        "output": 0
+      },
+      "id": "baseten/bison-1",
+      "input": [
+        "text"
+      ],
+      "name": "Bison-1",
+      "provider": "vercel-ai-gateway",
+      "type": "classifier"
+    },
     "baseten/elephant-1": {
       "api": "typesafe-system-one",
       "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
@@ -1226,6 +1323,24 @@
         "text"
       ],
       "name": "Elephant-1",
+      "provider": "vercel-ai-gateway",
+      "type": "classifier"
+    },
+    "baseten/groundhog-1": {
+      "api": "typesafe-system-one",
+      "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
+      "contextWindow": 131072,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.035,
+        "output": 0
+      },
+      "id": "baseten/groundhog-1",
+      "input": [
+        "text"
+      ],
+      "name": "Groundhog-1",
       "provider": "vercel-ai-gateway",
       "type": "classifier"
     },
@@ -1334,42 +1449,6 @@
         "text"
       ],
       "name": "HeyGen Decision 1 Turbo",
-      "provider": "vercel-ai-gateway",
-      "type": "classifier"
-    },
-    "liquid/d1": {
-      "api": "typesafe-system-one",
-      "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
-      "contextWindow": 65536,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 0.02,
-        "output": 0
-      },
-      "id": "liquid/d1",
-      "input": [
-        "text"
-      ],
-      "name": "Liquid d1",
-      "provider": "vercel-ai-gateway",
-      "type": "classifier"
-    },
-    "liquid/d1-ultra": {
-      "api": "typesafe-system-one",
-      "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
-      "contextWindow": 32768,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 0.042,
-        "output": 0
-      },
-      "id": "liquid/d1-ultra",
-      "input": [
-        "text"
-      ],
-      "name": "Liquid d1 Ultra",
       "provider": "vercel-ai-gateway",
       "type": "classifier"
     },
@@ -1499,7 +1578,7 @@
       "provider": "vercel-ai-gateway",
       "type": "classifier"
     },
-    "nace-ai/drex-v2.0": {
+    "nace-ai/drex-max-v1.2": {
       "api": "typesafe-system-one",
       "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
       "contextWindow": 262144,
@@ -1509,11 +1588,11 @@
         "input": 0.03,
         "output": 0
       },
-      "id": "nace-ai/drex-v2.0",
+      "id": "nace-ai/drex-max-v1.2",
       "input": [
         "text"
       ],
-      "name": "Drex 2.0",
+      "name": "Drex Max v1.2",
       "provider": "vercel-ai-gateway",
       "type": "classifier"
     },

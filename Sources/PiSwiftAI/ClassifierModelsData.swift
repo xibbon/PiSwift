@@ -72,6 +72,17 @@ private let providerModels_classifier_cloudflare_workers_ai: [String: Classifier
 ]
 
 private let providerModels_classifier_github_copilot: [String: ClassifierModel] = [
+    "gpt-6-luna-decisions": ClassifierModel(
+        id: "gpt-6-luna-decisions",
+        name: "GPT-6 Luna Decisions",
+        api: .openAIDecisions,
+        provider: "github-copilot",
+        baseUrl: "https://api.individual.githubcopilot.com",
+        input: [.text, .image],
+        cost: ModelCost(input: 0.1, output: 0, cacheRead: 0.1, cacheWrite: 0.1, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 0.2, output: 0, cacheRead: 0.2, cacheWrite: 0.2)]),
+        contextWindow: 872000,
+        headers: ["Copilot-Integration-Id": "vscode-chat", "Editor-Plugin-Version": "copilot-chat/0.35.0", "Editor-Version": "vscode/1.107.0", "User-Agent": "GitHubCopilotChat/0.35.0"]
+    ),
     "microsoft-decision-1": ClassifierModel(
         id: "microsoft-decision-1",
         name: "Microsoft-Decision-1",
@@ -122,9 +133,42 @@ private let providerModels_classifier_opencode: [String: ClassifierModel] = [
 ]
 
 private let providerModels_classifier_openrouter: [String: ClassifierModel] = [
+    "antdigital/lingdt-decision-fast-1.0:free": ClassifierModel(
+        id: "antdigital/lingdt-decision-fast-1.0:free",
+        name: "Ant Digital: LingDT Decision Fast 1.0 (free)",
+        api: .typesafeSystemOne,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.text],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 32768,
+        compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
+    ),
+    "baseten/bison-1": ClassifierModel(
+        id: "baseten/bison-1",
+        name: "Baseten: Bison 1",
+        api: .typesafeSystemOne,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.text, .image],
+        cost: ModelCost(input: 0.1, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 32768,
+        compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
+    ),
     "baseten/elephant-1": ClassifierModel(
         id: "baseten/elephant-1",
         name: "Baseten: Elephant 1",
+        api: .typesafeSystemOne,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.text, .image],
+        cost: ModelCost(input: 0.035, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 16384,
+        compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
+    ),
+    "baseten/groundhog-1": ClassifierModel(
+        id: "baseten/groundhog-1",
+        name: "Baseten: Groundhog 1",
         api: .typesafeSystemOne,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
@@ -184,7 +228,7 @@ private let providerModels_classifier_openrouter: [String: ClassifierModel] = [
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.text, .image],
-        cost: ModelCost(input: 0.019, output: 0, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.038, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 24576,
         compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
     ),
@@ -212,23 +256,23 @@ private let providerModels_classifier_openrouter: [String: ClassifierModel] = [
     ),
     "heygen/heygen-decision-1": ClassifierModel(
         id: "heygen/heygen-decision-1",
-        name: "HeyGen: HeyGen Decision",
+        name: "HeyGen: HeyGen Decision 1",
         api: .typesafeSystemOne,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.text, .image],
-        cost: ModelCost(input: 0.14, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 131072,
+        cost: ModelCost(input: 0.07, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 262144,
         compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
     ),
     "heygen/heygen-decision-1-turbo": ClassifierModel(
         id: "heygen/heygen-decision-1-turbo",
-        name: "HeyGen: HeyGen Decision Turbo",
+        name: "HeyGen: HeyGen Decision 1 Turbo",
         api: .typesafeSystemOne,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.text, .image],
-        cost: ModelCost(input: 0.09, output: 0, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 262144,
         compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
     ),
@@ -252,17 +296,6 @@ private let providerModels_classifier_openrouter: [String: ClassifierModel] = [
         input: [.text, .image],
         cost: ModelCost(input: 0.042, output: 0, cacheRead: 0.042, cacheWrite: 0),
         contextWindow: 32768,
-        compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
-    ),
-    "liquid/d1.1": ClassifierModel(
-        id: "liquid/d1.1",
-        name: "LiquidAI: d1.1",
-        api: .typesafeSystemOne,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        input: [.text, .image],
-        cost: ModelCost(input: 0.02, output: 0, cacheRead: 0.02, cacheWrite: 0),
-        contextWindow: 65536,
         compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
     ),
     "liquid/d1.2": ClassifierModel(
@@ -612,6 +645,16 @@ private let providerModels_classifier_typesafe: [String: ClassifierModel] = [
 ]
 
 private let providerModels_classifier_vercel_ai_gateway: [String: ClassifierModel] = [
+    "baseten/bison-1": ClassifierModel(
+        id: "baseten/bison-1",
+        name: "Bison-1",
+        api: .typesafeSystemOne,
+        provider: "vercel-ai-gateway",
+        baseUrl: "https://ai-gateway.vercel.sh/typesafe/v1",
+        input: [.text],
+        cost: ModelCost(input: 0.1, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 131072
+    ),
     "baseten/elephant-1": ClassifierModel(
         id: "baseten/elephant-1",
         name: "Elephant-1",
@@ -621,6 +664,16 @@ private let providerModels_classifier_vercel_ai_gateway: [String: ClassifierMode
         input: [.text],
         cost: ModelCost(input: 0.035, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 16384
+    ),
+    "baseten/groundhog-1": ClassifierModel(
+        id: "baseten/groundhog-1",
+        name: "Groundhog-1",
+        api: .typesafeSystemOne,
+        provider: "vercel-ai-gateway",
+        baseUrl: "https://ai-gateway.vercel.sh/typesafe/v1",
+        input: [.text],
+        cost: ModelCost(input: 0.035, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 131072
     ),
     "baseten/joey-1": ClassifierModel(
         id: "baseten/joey-1",
@@ -681,26 +734,6 @@ private let providerModels_classifier_vercel_ai_gateway: [String: ClassifierMode
         input: [.text],
         cost: ModelCost(input: 0.09, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 262144
-    ),
-    "liquid/d1": ClassifierModel(
-        id: "liquid/d1",
-        name: "Liquid d1",
-        api: .typesafeSystemOne,
-        provider: "vercel-ai-gateway",
-        baseUrl: "https://ai-gateway.vercel.sh/typesafe/v1",
-        input: [.text],
-        cost: ModelCost(input: 0.02, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 65536
-    ),
-    "liquid/d1-ultra": ClassifierModel(
-        id: "liquid/d1-ultra",
-        name: "Liquid d1 Ultra",
-        api: .typesafeSystemOne,
-        provider: "vercel-ai-gateway",
-        baseUrl: "https://ai-gateway.vercel.sh/typesafe/v1",
-        input: [.text],
-        cost: ModelCost(input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 32768
     ),
     "liquid/d1.2": ClassifierModel(
         id: "liquid/d1.2",
@@ -772,9 +805,9 @@ private let providerModels_classifier_vercel_ai_gateway: [String: ClassifierMode
         cost: ModelCost(input: 0.03, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 262144
     ),
-    "nace-ai/drex-v2.0": ClassifierModel(
-        id: "nace-ai/drex-v2.0",
-        name: "Drex 2.0",
+    "nace-ai/drex-max-v1.2": ClassifierModel(
+        id: "nace-ai/drex-max-v1.2",
+        name: "Drex Max v1.2",
         api: .typesafeSystemOne,
         provider: "vercel-ai-gateway",
         baseUrl: "https://ai-gateway.vercel.sh/typesafe/v1",

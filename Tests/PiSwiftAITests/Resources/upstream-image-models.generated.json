@@ -6,6 +6,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 9.820359,
         "input": 0,
         "output": 0
       },
@@ -37,6 +38,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 1.916168,
         "input": 0,
         "output": 0
       },
@@ -68,6 +70,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 14.648438,
         "input": 0,
         "output": 0
       },
@@ -99,6 +102,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 3.417969,
         "input": 0,
         "output": 0
       },
@@ -130,6 +134,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 17.089844,
         "input": 0,
         "output": 0
       },
@@ -161,6 +166,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 7.324219,
         "input": 0,
         "output": 0
       },
@@ -192,6 +198,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 9.580838,
         "input": 0,
         "output": 0
       },
@@ -223,6 +230,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 4.311377,
         "input": 0,
         "output": 0
       },
@@ -254,6 +262,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 8.383234,
         "input": 0,
         "output": 0
       },
@@ -285,6 +294,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 10.778443,
         "input": 0,
         "output": 0
       },
@@ -316,6 +326,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 4.790419,
         "input": 0,
         "output": 0
       },
@@ -347,6 +358,7 @@
       "cost": {
         "cacheRead": 0.03,
         "cacheWrite": 0.083333,
+        "imageOutput": 30,
         "input": 0.3,
         "output": 2.5
       },
@@ -379,6 +391,7 @@
       "cost": {
         "cacheRead": 0.2,
         "cacheWrite": 0.375,
+        "imageOutput": 120,
         "input": 2,
         "output": 12
       },
@@ -411,6 +424,7 @@
       "cost": {
         "cacheRead": 0.2,
         "cacheWrite": 0.375,
+        "imageOutput": 120,
         "input": 2,
         "output": 12
       },
@@ -443,6 +457,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 60,
         "input": 0.5,
         "output": 3
       },
@@ -475,6 +490,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 60,
         "input": 0.5,
         "output": 3
       },
@@ -507,6 +523,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 30,
         "input": 0.25,
         "output": 1.5
       },
@@ -539,6 +556,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 30,
         "input": 1.5,
         "output": 7.5
       },
@@ -571,6 +589,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 14.371257,
         "input": 0,
         "output": 0
       },
@@ -602,6 +621,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 14.371257,
         "input": 0,
         "output": 0
       },
@@ -633,6 +653,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 7.185629,
         "input": 0,
         "output": 0
       },
@@ -664,6 +685,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 3.592814,
         "input": 0,
         "output": 0
       },
@@ -695,6 +717,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 2.39521,
         "input": 0,
         "output": 0
       },
@@ -720,74 +743,13 @@
       "provider": "openrouter",
       "type": "image"
     },
-    "microsoft/mai-image-2.5": {
-      "api": "openrouter-images",
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 5,
-        "output": 0
-      },
-      "id": "microsoft/mai-image-2.5",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        }
-      },
-      "name": "Microsoft AI: MAI-Image-2.5",
-      "output": [
-        "image"
-      ],
-      "provider": "openrouter",
-      "type": "image"
-    },
-    "microsoft/mai-image-2.5-pro": {
-      "api": "openrouter-images",
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 5,
-        "output": 0
-      },
-      "id": "microsoft/mai-image-2.5-pro",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        }
-      },
-      "name": "Microsoft AI: MAI-Image-2.5 Pro",
-      "output": [
-        "image"
-      ],
-      "provider": "openrouter",
-      "type": "image"
-    },
     "microsoft/mai-image-2.6": {
       "api": "openrouter-images",
       "baseUrl": "https://openrouter.ai/api/v1",
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 38,
         "input": 5,
         "output": 0
       },
@@ -819,6 +781,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 19,
         "input": 1.75,
         "output": 0
       },
@@ -850,6 +813,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 34,
         "input": 5,
         "output": 0
       },
@@ -881,6 +845,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 10,
         "input": 1.75,
         "output": 0
       },
@@ -912,6 +877,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 3.8,
         "input": 2.3,
         "output": 0
       },
@@ -943,6 +909,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 7.6,
         "input": 2.3,
         "output": 0
       },
@@ -974,6 +941,7 @@
       "cost": {
         "cacheRead": 1.25,
         "cacheWrite": 0,
+        "imageOutput": 40,
         "input": 10,
         "output": 10
       },
@@ -1006,6 +974,7 @@
       "cost": {
         "cacheRead": 0.25,
         "cacheWrite": 0,
+        "imageOutput": 8,
         "input": 2.5,
         "output": 2
       },
@@ -1038,6 +1007,7 @@
       "cost": {
         "cacheRead": 2,
         "cacheWrite": 0,
+        "imageOutput": 30,
         "input": 8,
         "output": 15
       },
@@ -1070,6 +1040,7 @@
       "cost": {
         "cacheRead": 1.25,
         "cacheWrite": 0,
+        "imageOutput": 40,
         "input": 10,
         "output": 10
       },
@@ -1101,6 +1072,7 @@
       "cost": {
         "cacheRead": 0.25,
         "cacheWrite": 0,
+        "imageOutput": 8,
         "input": 2.5,
         "output": 2.5
       },
@@ -1132,6 +1104,7 @@
       "cost": {
         "cacheRead": 2,
         "cacheWrite": 0,
+        "imageOutput": 30,
         "input": 8,
         "output": 8
       },
@@ -1163,6 +1136,7 @@
       "cost": {
         "cacheRead": 2,
         "cacheWrite": 0,
+        "imageOutput": 30,
         "input": 8,
         "output": 8
       },
@@ -1194,6 +1168,7 @@
       "cost": {
         "cacheRead": 2,
         "cacheWrite": 0,
+        "imageOutput": 30,
         "input": 8,
         "output": 8
       },
@@ -1225,6 +1200,7 @@
       "cost": {
         "cacheRead": 2,
         "cacheWrite": 10,
+        "imageOutput": 30,
         "input": 8,
         "output": 8
       },
@@ -1256,6 +1232,7 @@
       "cost": {
         "cacheRead": 2,
         "cacheWrite": 10,
+        "imageOutput": 30,
         "input": 8,
         "output": 8
       },
@@ -1383,6 +1360,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 11.017964,
         "input": 0,
         "output": 0
       },
@@ -1414,6 +1392,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 4.407186,
         "input": 0,
         "output": 0
       },
@@ -1445,6 +1424,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 7.185629,
         "input": 0,
         "output": 0
       },
@@ -1476,6 +1456,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 9.580838,
         "input": 0,
         "output": 0
       },
@@ -1507,6 +1488,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 9.580838,
         "input": 0,
         "output": 0
       },
@@ -1538,6 +1520,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 9.580838,
         "input": 0,
         "output": 0
       },
@@ -1569,6 +1552,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 59.88024,
         "input": 0,
         "output": 0
       },
@@ -1600,6 +1584,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 71.856287,
         "input": 0,
         "output": 0
       },
@@ -1631,6 +1616,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 8.383234,
         "input": 0,
         "output": 0
       },
@@ -1662,6 +1648,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 23.952096,
         "input": 0,
         "output": 0
       },
@@ -1693,6 +1680,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 28.742515,
         "input": 0,
         "output": 0
       },
@@ -1724,6 +1712,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 11.976048,
         "input": 0,
         "output": 0
       },
@@ -1755,6 +1744,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 19.161677,
         "input": 0,
         "output": 0
       },
@@ -1786,6 +1776,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 8.383234,
         "input": 0,
         "output": 0
       },
@@ -1817,6 +1808,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 1.676647,
         "input": 0,
         "output": 0
       },
@@ -1837,6 +1829,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 1.676647,
         "input": 0,
         "output": 0
       },
@@ -1851,32 +1844,13 @@
       "provider": "openrouter",
       "type": "image"
     },
-    "recraft/recraft-v4.1-flash-v2:free": {
-      "api": "openrouter-images",
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 0,
-        "output": 0
-      },
-      "id": "recraft/recraft-v4.1-flash-v2:free",
-      "input": [
-        "text"
-      ],
-      "name": "Recraft: Recraft V4.1 Flash V2 (free)",
-      "output": [
-        "image"
-      ],
-      "provider": "openrouter",
-      "type": "image"
-    },
     "recraft/recraft-v4.1-pro": {
       "api": "openrouter-images",
       "baseUrl": "https://openrouter.ai/api/v1",
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 50.299401,
         "input": 0,
         "output": 0
       },
@@ -1908,6 +1882,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 71.856287,
         "input": 0,
         "output": 0
       },
@@ -1939,6 +1914,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 8.383234,
         "input": 0,
         "output": 0
       },
@@ -1970,6 +1946,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 50.299401,
         "input": 0,
         "output": 0
       },
@@ -2001,6 +1978,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 19.161677,
         "input": 0,
         "output": 0
       },
@@ -2032,6 +2010,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 4.790419,
         "input": 0,
         "output": 0
       },
@@ -2063,6 +2042,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 35.928144,
         "input": 0,
         "output": 0
       },
@@ -2094,6 +2074,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 4.550898,
         "input": 0,
         "output": 0
       },
@@ -2125,6 +2106,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 31.137725,
         "input": 0,
         "output": 0
       },
@@ -2156,6 +2138,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 31.137725,
         "input": 0,
         "output": 0
       },
@@ -2187,6 +2170,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 1.6,
         "input": 0,
         "output": 0
       },
@@ -2218,6 +2202,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 1.6,
         "input": 0,
         "output": 0
       },
@@ -2238,6 +2223,7 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
+        "imageOutput": 9.580838,
         "input": 0,
         "output": 0
       },

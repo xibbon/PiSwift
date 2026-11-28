@@ -16,7 +16,11 @@ import PiSwiftAI
         modelOverrides: ["openai/gpt-4-turbo": CompactionModelOverride(keepRecentTokens: 4_000)]
     )
     manager.applyOverrides(project)
-    let model = try #require(ModelRegistry(AuthStorage(":memory:"), "").find("openai", "gpt-4-turbo"))
+    // Keep the historical model for this settings merge path after its catalog ID was retired.
+    let model = Model(id: "gpt-4-turbo", name: "GPT-4 Turbo", api: .openAIResponses,
+        provider: "openai", baseUrl: "https://api.openai.com/v1", reasoning: false,
+        input: [.text, .image], cost: ModelCost(input: 10, output: 30, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 128_000, maxTokens: 4_096, compat: OpenAICompat(supportsStrictMode: true))
     let matching = try manager.validatedCompactionSettings(model: model)
     #expect(matching.reserveTokens == 3_000)
     #expect(matching.keepRecentTokens == 4_000)

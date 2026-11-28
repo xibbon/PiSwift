@@ -1,5 +1,5 @@
 {
-  "tag": "v1.6.0",
+  "tag": "v1.7.0",
   "source": "packages/coding-agent/src/core/model-resolver.ts",
   "entries": [
     [
@@ -8,7 +8,7 @@
     ],
     [
       "ant-ling",
-      "Ring-2.6-1T"
+      "Ling-3.1-flash"
     ],
     [
       "anthropic",
@@ -80,7 +80,7 @@
     ],
     [
       "mistral",
-      "devstral-medium-latest"
+      "mistral-medium-latest"
     ],
     [
       "minimax",
@@ -132,11 +132,11 @@
     ],
     [
       "cloudflare-workers-ai",
-      "@cf/moonshotai/kimi-k2.7-code"
+      "@cf/zai-org/glm-5.3"
     ],
     [
       "cloudflare-ai-gateway",
-      "workers-ai/@cf/moonshotai/kimi-k2.7-code"
+      "workers-ai/@cf/zai-org/glm-5.3"
     ],
     [
       "qwen-token-plan",

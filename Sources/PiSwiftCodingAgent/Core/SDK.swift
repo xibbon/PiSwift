@@ -278,7 +278,7 @@ private func writeStderr(_ message: String) {
 
 package let defaultModelPerProvider: [(KnownProvider, String)] = [
     (.amazonBedrock, "us.anthropic.claude-opus-5-5"),
-    (.antLing, "Ring-2.6-1T"),
+    (.antLing, "Ling-3.1-flash"),
     (.anthropic, "claude-opus-5-5"),
     (.openai, "gpt-6.2-sol"),
     (.azure, "gpt-6.2-sol"),
@@ -295,7 +295,7 @@ package let defaultModelPerProvider: [(KnownProvider, String)] = [
     (.cerebras, "gpt-oss-120b"),
     (.zai, "glm-5.3"),
     (.zaiCodingCn, "glm-5.3"),
-    (.mistral, "devstral-medium-latest"),
+    (.mistral, "mistral-medium-latest"),
     (.minimax, "MiniMax-M3"),
     (.minimaxCn, "MiniMax-M3"),
     (.moonshotai, "kimi-k2.7-code"),
@@ -308,8 +308,8 @@ package let defaultModelPerProvider: [(KnownProvider, String)] = [
     (.opencodeGo, "kimi-k3.1-pro"),
     (.kimiCoding, "kimi-for-coding"),
     (.meta, "muse-spark-1.3"),
-    (.cloudflareWorkersAi, "@cf/moonshotai/kimi-k2.7-code"),
-    (.cloudflareAiGateway, "workers-ai/@cf/moonshotai/kimi-k2.7-code"),
+    (.cloudflareWorkersAi, "@cf/zai-org/glm-5.3"),
+    (.cloudflareAiGateway, "workers-ai/@cf/zai-org/glm-5.3"),
     (.qwenTokenPlan, "qwen3.8-max"),
     (.qwenTokenPlanCn, "qwen3.8-max"),
     (.qwenTokenPlanIndividual, "qwen3.8-max"),
