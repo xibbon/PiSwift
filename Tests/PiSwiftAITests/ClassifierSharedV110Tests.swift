@@ -65,6 +65,7 @@ private actor SharedV110Client: ProviderHTTPClient {
         var status: Int = 200
         var headers: [String: String] = [:]
         var delayMs: Int = 0
+        var failBody = false
     }
     private var replies: [Reply]
     private var requests: [URLRequest] = []
@@ -79,6 +80,12 @@ private actor SharedV110Client: ProviderHTTPClient {
         for waiter in waiters { waiter.resume() }
         let reply = replies.isEmpty ? Reply(body: "unexpected request", status: 400) : replies.removeFirst()
         if reply.delayMs > 0 { try await Task.sleep(for: .milliseconds(reply.delayMs)) }
+        if reply.failBody {
+            return ProviderHTTPResponse(statusCode: reply.status, headers: reply.headers,
+                body: AsyncThrowingStream { continuation in
+                    continuation.finish(throwing: SharedV170BodyError())
+                })
+        }
         return ProviderHTTPResponse(statusCode: reply.status, headers: reply.headers, body: Data(reply.body.utf8))
     }
 
@@ -92,6 +99,10 @@ private actor SharedV110Client: ProviderHTTPClient {
 
 private struct SharedV110HookError: LocalizedError, Sendable {
     var errorDescription: String? { "Payload hook failed" }
+}
+
+private struct SharedV170BodyError: LocalizedError, Sendable {
+    var errorDescription: String? { "Response body failed" }
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: SharedV110Transport.allCases)
@@ -210,7 +221,7 @@ private func classifierSharedV110HooksAndHeadersAcrossRetries(_ transport: Share
         .init(body: transport.success(), headers: ["x-request-id": "second"])
     ])
     let payloadCalls = LockedState(0)
-    let responseCalls = LockedState(0)
+    let responseCalls = LockedState([Int]())
     let model = transport.model(headers: ["Authorization": "Bearer model", "Content-Type": "model/type", "X-Source": "model"])
     let result = await transport.classify(model: model, options: ClassifierOptions(
         apiKey: "secret", httpClient: client,
@@ -219,14 +230,15 @@ private func classifierSharedV110HooksAndHeadersAcrossRetries(_ transport: Share
             payloadCalls.withLock { $0 += 1 }
             return .object((payload.objectEntries ?? []) + [("tag", .string("hook"))])
         }, onResponse: { snapshot, callbackModel in
-            #expect(snapshot.statusCode == 200)
-            #expect(snapshot.headers["x-request-id"] == "second")
             #expect(callbackModel.id == "test-classifier")
-            responseCalls.withLock { $0 += 1 }
+            responseCalls.withLock { $0.append(snapshot.statusCode) }
+            if snapshot.statusCode == 200 {
+                #expect(snapshot.headers["x-request-id"] == "second")
+            }
         }, headers: ["authorization": nil, "content-type": "request/type", "x-source": "request"], maxRetries: 1))
     #expect(result.stopReason == .stop)
     #expect(payloadCalls.withLock { $0 } == 1)
-    #expect(responseCalls.withLock { $0 } == 1)
+    #expect(responseCalls.withLock { $0 } == [503, 200])
     let requests = await client.captured()
     #expect(requests.count == 2)
     for request in requests {
@@ -259,7 +271,7 @@ private func classifierSharedV110ModelHeadersOverrideDefaults(_ transport: Share
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: SharedV110Transport.allCases)
-private func classifierSharedV110MalformedJSONDoesNotCallResponseHook(_ transport: SharedV110Transport) async {
+private func classifierSharedV170MalformedJSONStillCallsResponseHook(_ transport: SharedV110Transport) async {
     let client = SharedV110Client([.init(body: "{broken")])
     let responseCalls = LockedState(0)
     let result = await transport.classify(options: ClassifierOptions(apiKey: "secret", httpClient: client,
@@ -267,8 +279,21 @@ private func classifierSharedV110MalformedJSONDoesNotCallResponseHook(_ transpor
     #expect(result.stopReason == .error)
     #expect(result.answers.isEmpty)
     #expect(result.usage == nil)
-    #expect(responseCalls.withLock { $0 } == 0)
+    #expect(responseCalls.withLock { $0 } == 1)
     #expect(await client.captured().count == 1)
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: SharedV110Transport.allCases)
+private func classifierSharedV170ReportsStatusBeforeBodyFails(_ transport: SharedV110Transport) async {
+    let client = SharedV110Client([.init(body: "", status: 200,
+        headers: ["x-request-id": "body-failed"], failBody: true)])
+    let snapshots = LockedState([ResponseSnapshot]())
+    let result = await transport.classify(options: ClassifierOptions(apiKey: "secret", httpClient: client,
+        onResponse: { snapshot, _ in snapshots.withLock { $0.append(snapshot) } }, maxRetries: 0))
+    #expect(result.stopReason == .error)
+    #expect(result.errorMessage == "Response body failed")
+    #expect(snapshots.withLock { $0.map(\.statusCode) } == [200])
+    #expect(snapshots.withLock { $0.first?.headers["x-request-id"] } == "body-failed")
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: SharedV110Transport.allCases)

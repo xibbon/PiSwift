@@ -67,7 +67,8 @@ func processRawOpenAIResponsesStream(
     let response = try await retryProviderRequest(
         maxRetries: maxRetries,
         maxRetryDelayMs: maxRetryDelayMs,
-        signal: signal
+        signal: signal,
+        onErrorResponse: { snapshot in onResponse?(snapshot) }
     ) {
         let response = try await client.send(request)
         guard (200..<300).contains(response.statusCode) else {

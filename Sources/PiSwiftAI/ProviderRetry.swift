@@ -109,6 +109,7 @@ public func retryProviderRequest<T: Sendable>(
     maxRetryDelayMs: Int? = nil,
     signal: CancellationToken? = nil,
     noRetryStatuses: [Int] = [],
+    onErrorResponse: (@Sendable (ResponseSnapshot) async throws -> Void)? = nil,
     request: @escaping @Sendable () async throws -> T
 ) async throws -> T {
     try await retryProviderRequestDriver(
@@ -117,6 +118,7 @@ public func retryProviderRequest<T: Sendable>(
         signal: signal,
         abortRequestOnSignal: true,
         noRetryStatuses: noRetryStatuses,
+        onErrorResponse: onErrorResponse,
         request: request
     )
 }
@@ -134,6 +136,7 @@ private func retryProviderRequestDriver<T: Sendable>(
     signal: CancellationToken?,
     abortRequestOnSignal: Bool,
     noRetryStatuses: [Int] = [],
+    onErrorResponse: (@Sendable (ResponseSnapshot) async throws -> Void)? = nil,
     onRetryScheduled: RetryScheduledHandler? = nil,
     onRetryAttemptStart: (@Sendable () async -> Void)? = nil,
     request: @escaping @Sendable () async throws -> T
@@ -151,11 +154,17 @@ private func retryProviderRequestDriver<T: Sendable>(
             if signal?.isCancelled == true {
                 throw StreamError.requestAborted
             }
+            let metadata = providerMetadata(error)
+            if let status = metadata?.statusCode {
+                try await onErrorResponse?(
+                    ResponseSnapshot(statusCode: status, headers: metadata?.headers ?? [:])
+                )
+            }
             guard retriesRemaining > 0, isRetryableProviderError(error) else {
                 throw error
             }
 
-            if let status = providerMetadata(error)?.statusCode, noRetryStatuses.contains(status) {
+            if let status = metadata?.statusCode, noRetryStatuses.contains(status) {
                 throw error
             }
 

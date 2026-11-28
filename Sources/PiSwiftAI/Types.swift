@@ -489,9 +489,10 @@ public struct PayloadSnapshot: Sendable {
 /// The provider waits for the handler; a thrown error stops the request.
 public typealias PayloadHandler = @Sendable (PayloadSnapshot) async throws -> PayloadSnapshot?
 
-/// v0.67.6: snapshot of the provider HTTP response surfaced via `onResponse`.
-/// Exposes status and headers so callers (e.g., extensions, telemetry) can inspect
-/// transport-level signals before stream consumption begins.
+/// Snapshot of an HTTP response surfaced via `onResponse`. The callback runs once
+/// for each received response, including failed attempts before a retry and terminal
+/// HTTP failures. A network error without a response has no snapshot. Successful
+/// responses are reported before their body stream is consumed.
 public struct ResponseSnapshot: Sendable {
     public let statusCode: Int
     public let headers: [String: String]
@@ -2399,6 +2400,7 @@ public enum GoogleApiThinkingLevel: String, Sendable {
     case low = "LOW"
     case medium = "MEDIUM"
     case high = "HIGH"
+    case xhigh = "XHIGH"
 }
 
 public struct GoogleOptions: Sendable {
@@ -2950,5 +2952,5 @@ public struct AnthropicAllowedFallbackModel: Sendable, Equatable, Codable {
 public typealias GoogleThinkingLevel = GoogleApiThinkingLevel
 
 public enum ResolvedGoogleThinkingLevel: String, Sendable {
-    case minimal, low, medium, high
+    case minimal, low, medium, high, xhigh
 }

@@ -339,7 +339,8 @@ func streamAnthropicResponse(
                     anthropicStream = try await retryProviderRequest(
                         maxRetries: options.maxRetries,
                         maxRetryDelayMs: options.maxRetryDelayMs,
-                        signal: options.signal
+                        signal: options.signal,
+                        onErrorResponse: { snapshot in options.onResponse?(snapshot) }
                     ) {
                         try await send(preparedThread?.body ?? rawRequestBody)
                     }
@@ -368,7 +369,9 @@ func streamAnthropicResponse(
                         }
                         anthropicStream = try await retryProviderRequest(
                             maxRetries: options.maxRetries, maxRetryDelayMs: options.maxRetryDelayMs,
-                            signal: options.signal) { try await send(fallbackBody) }
+                            signal: options.signal,
+                            onErrorResponse: { snapshot in options.onResponse?(snapshot) }
+                        ) { try await send(fallbackBody) }
                         if !rejection.startNew { AnthropicMessageThreadStore.shared.turnOff(preparedThread) }
                         recordedThread = fallbackThread
                         recordedFullBody = rawRequestBody

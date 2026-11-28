@@ -643,9 +643,6 @@ func buildGoogleThinkingConfigValidated(model: Model, options: SimpleStreamOptio
     let level = clampThinkingLevel(model: model, requested: ModelThinkingLevel(reasoning))
     guard level != .off else { return GoogleOptions.ThinkingConfig(enabled: false) }
     let resolved = try resolveGoogleThinkingLevel(model: model, level: level)
-    guard let clamped = ThinkingLevel(rawValue: resolved.rawValue) else {
-        return nil
-    }
     if usesGoogleThinkingLevel(model: model) {
         return GoogleOptions.ThinkingConfig(
             enabled: true,
@@ -653,38 +650,12 @@ func buildGoogleThinkingConfigValidated(model: Model, options: SimpleStreamOptio
             level: GoogleApiThinkingLevel(rawValue: resolved.rawValue.uppercased())
         )
     }
-    let budget = googleThinkingBudget(modelId: model.id, effort: clamped, customBudgets: options?.thinkingBudgets)
+    let budget = getGoogleBudget(model: model, resolvedLevel: resolved, customBudgets: options?.thinkingBudgets)
     return GoogleOptions.ThinkingConfig(
         enabled: true,
         budgetTokens: budget,
         level: nil
     )
-}
-
-func googleThinkingBudget(modelId: String, effort: ThinkingLevel, customBudgets: ThinkingBudgets?) -> Int {
-    if let custom = customBudgets?[effort] {
-        return custom
-    }
-    let clamped = clampThinkingLevel(effort) ?? effort
-    if modelId.contains("2.5-pro") {
-        let budgets: ThinkingBudgets = [
-            .minimal: 128,
-            .low: 2048,
-            .medium: 8192,
-            .high: 32768,
-        ]
-        return budgets[clamped] ?? -1
-    }
-    if modelId.contains("2.5-flash") {
-        let budgets: ThinkingBudgets = [
-            .minimal: 128,
-            .low: 2048,
-            .medium: 8192,
-            .high: 24576,
-        ]
-        return budgets[clamped] ?? -1
-    }
-    return -1
 }
 
 func mapBedrockSimpleOptions(model: Model, options: SimpleStreamOptions?) -> BedrockOptions {

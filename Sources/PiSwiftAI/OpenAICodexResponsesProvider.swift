@@ -540,7 +540,8 @@ public func streamOpenAICodexResponses(
             let response = try await retryProviderRequest(
                 maxRetries: options.maxRetries,
                 maxRetryDelayMs: options.maxRetryDelayMs,
-                signal: options.signal
+                signal: options.signal,
+                onErrorResponse: { snapshot in options.onResponse?(snapshot) }
             ) {
                 let response = try await client.send(retryRequest)
                 guard (200..<300).contains(response.statusCode) else {

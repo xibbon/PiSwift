@@ -147,7 +147,8 @@ private func performOpenRouterImagesRequest(
     return try await retryProviderRequest(
         maxRetries: options.maxRetries,
         maxRetryDelayMs: options.maxRetryDelayMs,
-        signal: options.signal
+        signal: options.signal,
+        onErrorResponse: { snapshot in options.onResponse?(snapshot) }
     ) {
         let response = try await client.send(request)
         let data = try await collectProviderHTTPBody(response.body)

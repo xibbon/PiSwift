@@ -36,10 +36,13 @@ func requiresToolCallId(_ modelId: String) -> Bool {
 }
 
 private func geminiMajorVersion(_ modelId: String) -> Int? {
-    guard let range = modelId.range(of: #"gemini-(\d+)"#, options: .regularExpression) else {
+    let lowered = modelId.lowercased()
+    guard let range = lowered.range(of: #"gemini(?:-live)?-(\d+)"#, options: .regularExpression) else {
         return nil
     }
-    return Int(modelId[range].dropFirst("gemini-".count))
+    let matched = lowered[range]
+    guard let separator = matched.lastIndex(of: "-") else { return nil }
+    return Int(matched[matched.index(after: separator)...])
 }
 
 func convertGoogleMessages(model: Model, context: Context) -> [[String: Any]] {
@@ -130,7 +133,7 @@ func convertGoogleMessages(model: Model, context: Context) -> [[String: Any]] {
                     }
                 case .toolCall(let toolCall):
                     let thoughtSignature = resolveThoughtSignature(isSameProviderAndModel: isSameProviderAndModel, signature: toolCall.thoughtSignature)
-                    let isGemini3 = model.id.lowercased().contains("gemini-3")
+                    let isGemini3 = geminiMajorVersion(model.id) == 3
                     // For Gemini 3 unsigned tool calls, use skip_thought_signature_validator sentinel
                     // to tell the API to skip signature validation instead of rejecting the function call
                     let effectiveSignature = thoughtSignature ?? (isGemini3 ? "skip_thought_signature_validator" : nil)
@@ -179,8 +182,9 @@ func convertGoogleMessages(model: Model, context: Context) -> [[String: Any]] {
 
             let hasText = !textResult.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let hasImages = !imageContent.isEmpty
-            // Gemini 3+ and Antigravity (Claude behind Gemini) support multimodal function responses
-            let supportsMultimodalFunctionResponse = model.id.contains("gemini-3") || model.provider == KnownProvider.googleAntigravity.rawValue
+            // Gemini 3+ and unversioned IDs support multimodal function responses.
+            let majorVersion = geminiMajorVersion(model.id)
+            let supportsMultimodalFunctionResponse = majorVersion.map { $0 >= 3 } ?? true
 
             let responseValue: String
             if hasText {
@@ -329,9 +333,31 @@ private func rewriteGoogleSchemaConsts(_ value: Any, nameMap: Bool = false) -> A
 func usesGoogleThinkingLevel(model: Model) -> Bool {
     let id = model.id.lowercased()
     return id.range(of: #"gemini-3(?:\.\d+)?-(?:pro|flash)"#, options: .regularExpression) != nil ||
-        id.range(of: #"gemini-(?:[4-9]|[1-9]\d)"#, options: .regularExpression) != nil ||
+        (geminiMajorVersion(id) ?? 0) >= 4 ||
         id == "gemini-flash-latest" || id == "gemini-flash-lite-latest" ||
         id.range(of: #"gemma-?4"#, options: .regularExpression) != nil
+}
+
+func getGoogleBudget(
+    model: Model,
+    resolvedLevel: ResolvedGoogleThinkingLevel,
+    customBudgets: ThinkingBudgets? = nil
+) -> Int {
+    let level: ThinkingLevel = resolvedLevel == .xhigh ? .high : ThinkingLevel(rawValue: resolvedLevel.rawValue) ?? .high
+    if let customBudget = customBudgets?[level] { return customBudget }
+    if model.id.contains("2.5-pro") {
+        let budgets: ThinkingBudgets = [.minimal: 128, .low: 2048, .medium: 8192, .high: 32768]
+        return budgets[level] ?? -1
+    }
+    if model.id.contains("2.5-flash-lite") {
+        let budgets: ThinkingBudgets = [.minimal: 512, .low: 2048, .medium: 8192, .high: 24576]
+        return budgets[level] ?? -1
+    }
+    if model.id.contains("2.5-flash") {
+        let budgets: ThinkingBudgets = [.minimal: 128, .low: 2048, .medium: 8192, .high: 24576]
+        return budgets[level] ?? -1
+    }
+    return -1
 }
 
 func googleDisabledThinkingConfig(model: Model) throws -> [String: Any] {
@@ -353,18 +379,8 @@ func mapGoogleToolChoice(_ choice: String) -> String {
     }
 }
 
-func supportsGoogleStrictToolSampling(_ modelId: String) -> Bool {
-    let pattern = #"(?:^|/)gemini-(\d+)"#
-    guard let expression = try? NSRegularExpression(pattern: pattern),
-          let match = expression.firstMatch(
-              in: modelId,
-              range: NSRange(modelId.startIndex..<modelId.endIndex, in: modelId)
-          ),
-          let range = Range(match.range(at: 1), in: modelId),
-          let major = Int(modelId[range]) else {
-        return false
-    }
-    return major >= 3
+func supportsGoogleStrictToolSampling(_ model: Model) -> Bool {
+    model.compat?.supportsStrictMode ?? ((geminiMajorVersion(model.id) ?? 0) >= 3)
 }
 
 func resolveGoogleFunctionCallingMode(
@@ -391,6 +407,24 @@ func mapGoogleStopReason(_ reason: String) -> StopReasonResult {
     default:
         return StopReasonResult(stopReason: .error, errorMessage: "Provider stopped with: \(reason)")
     }
+}
+
+func formatGooglePromptBlockError(providerName: String, feedback: GoogleStreamChunk.PromptFeedback) -> String {
+    var details = ["\(providerName) prompt blocked: \(feedback.blockReason ?? "unknown reason")"]
+    if let message = feedback.blockReasonMessage, !message.isEmpty {
+        details.append(message)
+    }
+    let ratings = (feedback.safetyRatings ?? []).compactMap { rating -> String? in
+        guard let category = rating.category, !category.isEmpty else { return nil }
+        if let probability = rating.probability, !probability.isEmpty {
+            return "\(category) (\(probability))"
+        }
+        return category
+    }
+    if !ratings.isEmpty {
+        details.append("Safety rating\(ratings.count == 1 ? "" : "s"): \(ratings.joined(separator: ", "))")
+    }
+    return details.joined(separator: ". ")
 }
 
 func googleThinkingLevel(for effort: ThinkingLevel, modelId: String) -> GoogleApiThinkingLevel {
@@ -421,6 +455,15 @@ func googleThinkingLevel(for effort: ThinkingLevel, modelId: String) -> GoogleAp
 }
 
 struct GoogleStreamChunk: Decodable {
+    struct PromptFeedback: Decodable {
+        struct SafetyRating: Decodable {
+            var category: String?
+            var probability: String?
+        }
+        var blockReason: String?
+        var blockReasonMessage: String?
+        var safetyRatings: [SafetyRating]?
+    }
     struct Candidate: Decodable {
         struct Content: Decodable {
             var parts: [Part]?
@@ -453,6 +496,7 @@ struct GoogleStreamChunk: Decodable {
     var candidates: [Candidate]?
     var usageMetadata: UsageMetadata?
     var responseId: String?
+    var promptFeedback: PromptFeedback?
 }
 
 struct GeminiCliStreamChunk: Decodable {
@@ -544,13 +588,15 @@ func retryGoogleRequest(
     httpClient: (any ProviderHTTPClient)?,
     maxRetries: Int?,
     maxRetryDelayMs: Int?,
-    signal: CancellationToken?
+    signal: CancellationToken?,
+    onResponse: ResponseHandler? = nil
 ) async throws -> ProviderHTTPResponse {
     let client = httpClient ?? DefaultProviderHTTPClient()
     return try await retryProviderRequest(
         maxRetries: maxRetries,
         maxRetryDelayMs: maxRetryDelayMs,
-        signal: signal
+        signal: signal,
+        onErrorResponse: { snapshot in onResponse?(snapshot) }
     ) {
         let response = try await client.send(request)
         guard (200..<300).contains(response.statusCode) else {

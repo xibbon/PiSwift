@@ -88,7 +88,7 @@ struct A2AnthropicStrictFallbackTests {
         #expect(result.stopReason == .stop)
         #expect(eventTypes == ["start", "done"])
         #expect(payloadCalls.withLock { $0 } == 2)
-        #expect(responseCalls.withLock { $0 } == 1)
+        #expect(responseCalls.withLock { $0 } == 2)
         let payloads = try await fallbackPayloads(client)
         #expect(payloads.count == 2)
         let first = try #require(payloads.first?["tools"] as? [[String: Any]])

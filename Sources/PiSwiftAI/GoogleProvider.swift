@@ -53,7 +53,8 @@ public func streamGoogle(
                 httpClient: options.httpClient ?? DefaultProviderHTTPClient(env: options.env),
                 maxRetries: options.maxRetries,
                 maxRetryDelayMs: options.maxRetryDelayMs,
-                signal: options.signal
+                signal: options.signal,
+                onResponse: options.onResponse
             )
             options.onResponse?(ResponseSnapshot(statusCode: response.statusCode, headers: response.headers))
 
@@ -62,6 +63,8 @@ public func streamGoogle(
             var currentBlockIndex: Int? = nil
             var currentBlockKind: String? = nil
             var knownToolCallIds = Set<String>()
+            var receivedChunkCount = 0
+            var promptBlockError: String? = nil
 
             func finishCurrentBlock() {
                 guard let index = currentBlockIndex else { return }
@@ -81,6 +84,10 @@ public func streamGoogle(
                 guard let data = payload.data(using: .utf8) else { continue }
                 try await emitProviderStreamEvent(json: data, model: model, handler: options.onProviderStreamEvent)
                 guard let chunk = try? JSONDecoder().decode(GoogleStreamChunk.self, from: data) else { continue }
+                receivedChunkCount += 1
+                if promptBlockError == nil, chunk.promptFeedback?.blockReason != nil, let feedback = chunk.promptFeedback {
+                    promptBlockError = formatGooglePromptBlockError(providerName: "Google", feedback: feedback)
+                }
 
                 if output.responseId == nil, let rid = chunk.responseId, !rid.isEmpty {
                     output.responseId = rid
@@ -189,7 +196,9 @@ public func streamGoogle(
             }
 
             if output.stopReason == .pending {
-                throw GoogleProviderError.apiError("Google stream ended without a finish reason")
+                if let promptBlockError { throw GoogleProviderError.apiError(promptBlockError) }
+                let chunkLabel = receivedChunkCount == 1 ? "chunk" : "chunks"
+                throw GoogleProviderError.apiError("Google stream ended without a finish reason after receiving \(receivedChunkCount) \(chunkLabel)")
             }
             if output.stopReason == .aborted {
                 throw GoogleProviderError.aborted
@@ -258,13 +267,13 @@ private func buildGoogleRequestBody(
         ]
     }
     if let tools = context.tools, !tools.isEmpty {
-        payload["tools"] = try convertGoogleTools(tools, supportsStrictMode: supportsGoogleStrictToolSampling(model.id))
+        payload["tools"] = try convertGoogleTools(tools, supportsStrictMode: supportsGoogleStrictToolSampling(model))
     }
     if let tools = context.tools, !tools.isEmpty,
        let mode = try resolveGoogleFunctionCallingMode(
            tools: tools,
            toolChoice: options.toolChoice,
-           supportsStrictMode: supportsGoogleStrictToolSampling(model.id)
+           supportsStrictMode: supportsGoogleStrictToolSampling(model)
        ) {
         payload["toolConfig"] = [
             "functionCallingConfig": [
