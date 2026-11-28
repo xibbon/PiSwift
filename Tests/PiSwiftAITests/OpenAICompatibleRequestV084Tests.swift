@@ -392,8 +392,15 @@ func qwenTokenPlanReasoningCompat(_ provider: String) async throws {
     #expect(model.compat?.requiresReasoningContentOnAssistantMessages == nil)
     #expect(model.compat?.supportsDeveloperRole == nil)
     #expect(model.compat?.supportsStore == false)
-    let payload = try #require(await captureCompletionsPayload(
-        model: model, options: OpenAICompletionsOptions(apiKey: "test-key"), systemPrompt: "Follow instructions."))
+    // The mock URL protocol is process-wide: take the same lock as every other user of it.
+    let captured: String? = await codexRequestLock.withLock {
+        guard let payload = await captureCompletionsPayload(
+            model: model, options: OpenAICompletionsOptions(apiKey: "test-key"), systemPrompt: "Follow instructions."),
+            let data = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+    let payload = try #require(captured.flatMap { $0.data(using: .utf8) }
+        .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
     let messages = try #require(payload["messages"] as? [[String: Any]])
     #expect(messages.first?["role"] as? String == "system")
 }
