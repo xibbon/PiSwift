@@ -2308,6 +2308,8 @@ public struct AzureOpenAIResponsesOptions: Sendable {
 }
 
 public struct OpenAICodexResponsesOptions: Sendable {
+    /// Internal marker for a simple request that selected the off level.
+    var simpleOffEffort = false
     public var env: [String: String]?
     public var temperature: Double?
     public var maxTokens: Int?

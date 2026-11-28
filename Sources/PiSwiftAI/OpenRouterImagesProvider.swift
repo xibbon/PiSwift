@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 private let openRouterImagesSessionFactory = LockedState<(@Sendable (URL?) -> URLSession)?>(nil)
 
@@ -55,7 +56,7 @@ public func generateImagesOpenRouter(
             throw OpenRouterImagesError.missingApiKey(model.provider)
         }
 
-        let payload = try buildOpenRouterImagesPayload(model: model, context: context)
+        let payload = try buildOpenRouterImagesPayload(model: model, context: context, options: options)
         let body = try await transformPayload(options.onPayload, jsonObject: payload)
 
         let request = try buildOpenRouterImagesRequest(model: model, apiKey: apiKey, options: options, body: body)
@@ -78,7 +79,7 @@ public func generateImagesOpenRouter(
     }
 }
 
-private func buildOpenRouterImagesPayload(model: ImageModel, context: ImagesContext) throws -> [String: Any] {
+private func buildOpenRouterImagesPayload(model: ImageModel, context: ImagesContext, options: ImagesOptions) throws -> [String: Any] {
     let content = context.input.compactMap { item -> [String: Any]? in
         switch item {
         case .text(let text):
@@ -98,7 +99,7 @@ private func buildOpenRouterImagesPayload(model: ImageModel, context: ImagesCont
         }
     }
 
-    return [
+    var payload: [String: Any] = [
         "model": model.id,
         "messages": [
             [
@@ -109,6 +110,11 @@ private func buildOpenRouterImagesPayload(model: ImageModel, context: ImagesCont
         "stream": false,
         "modalities": model.output.contains(.text) ? ["image", "text"] : ["image"],
     ]
+    var imageConfig: [String: String] = [:]
+    if let aspectRatio = options.aspectRatio, !aspectRatio.isEmpty { imageConfig["aspect_ratio"] = aspectRatio }
+    if let size = options.size, !size.isEmpty { imageConfig["image_size"] = size }
+    if !imageConfig.isEmpty { payload["image_config"] = imageConfig }
+    return payload
 }
 
 private func buildOpenRouterImagesRequest(
@@ -189,11 +195,30 @@ private func parseOpenRouterImagesResponse(_ data: Data, model: ImageModel, outp
         output.usage = parseOpenRouterImagesUsage(rawUsage, model: model)
     }
 
-    guard let choices = root["choices"] as? [[String: Any]],
-          let choice = choices.first,
-          let message = choice["message"] as? [String: Any] else {
+    guard let choice = (root["choices"] as? [[String: Any]])?.first else {
+        output.stopReason = .error
+        output.errorMessage = formatOpenRouterImagesError(root["error"]) ?? "Provider returned no choices"
         return
     }
+    if let choiceError = formatOpenRouterImagesError(choice["error"]) ?? formatOpenRouterImagesError(root["error"]) {
+        output.stopReason = .error
+        output.errorMessage = choiceError
+        return
+    }
+    if let reason = choice["finish_reason"] as? String, !reason.isEmpty, reason != "stop", reason != "end" {
+        output.stopReason = .error
+        let native = readOpenRouterNativeFinishReason(choice)
+        output.errorMessage = "Provider finish_reason: \(reason)" +
+            (native != nil && native != reason ? " (native_finish_reason: \(native!))" : "")
+        return
+    }
+    guard let rawMessage = choice["message"], !(rawMessage is NSNull) else {
+        output.stopReason = .error
+        let kind = choice["message"] == nil ? "undefined" : "null"
+        output.errorMessage = "Cannot read properties of \(kind) (reading 'content')"
+        return
+    }
+    let message = rawMessage as? [String: Any] ?? [:]
 
     if let content = message["content"] as? String, !content.isEmpty {
         output.output.append(.text(TextContent(text: content)))
@@ -219,6 +244,19 @@ private func parseOpenRouterImagesResponse(_ data: Data, model: ImageModel, outp
     }
 }
 
+private func formatOpenRouterImagesError(_ value: Any?) -> String? {
+    guard let error = value as? [String: Any] else { return nil }
+    if let message = error["message"] as? String {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+    }
+    if let code = error["code"], !(code is NSNull) {
+        let trimmed = String(describing: code).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return "Provider error (\(trimmed))" }
+    }
+    return nil
+}
+
 private func parseOpenRouterImagesUsage(_ rawUsage: [String: Any], model: ImageModel) -> Usage {
     let promptTokens = intValue(rawUsage["prompt_tokens"])
     let outputTokens = intValue(rawUsage["completion_tokens"])
@@ -227,20 +265,27 @@ private func parseOpenRouterImagesUsage(_ rawUsage: [String: Any], model: ImageM
     let cacheWriteTokens = intValue(details?["cache_write_tokens"])
     let cacheReadTokens = cacheWriteTokens > 0 ? max(0, reportedCachedTokens - cacheWriteTokens) : reportedCachedTokens
     let input = max(0, promptTokens - cacheReadTokens - cacheWriteTokens)
+    let completionDetails = rawUsage["completion_tokens_details"] as? [String: Any]
     var usage = Usage(
         input: input,
         output: outputTokens,
         cacheRead: cacheReadTokens,
         cacheWrite: cacheWriteTokens,
+        reasoning: intValue(completionDetails?["reasoning_tokens"]),
+        imageOutput: imageTokenCount(completionDetails?["image_tokens"]),
         totalTokens: input + outputTokens + cacheReadTokens + cacheWriteTokens
     )
-    usage.cost.input = (model.cost.input / 1_000_000) * Double(input)
-    usage.cost.output = (model.cost.output / 1_000_000) * Double(outputTokens)
-    usage.cost.cacheRead = (model.cost.cacheRead / 1_000_000) * Double(cacheReadTokens)
-    usage.cost.cacheWrite = (model.cost.cacheWrite / 1_000_000) * Double(cacheWriteTokens)
-    usage.cost.total = usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite
-    usage.cost.totalFromProvider = false
+    calculateCost(model: model, usage: &usage)
+    if let data = try? JSONSerialization.data(withJSONObject: rawUsage),
+       let reported = try? JSONDecoder().decode(OpenRouterUsageAccounting.self, from: data) {
+        applyOpenRouterReportedCost(reported, usage: &usage)
+    }
     return usage
+}
+
+private func imageTokenCount(_ value: Any?) -> Int? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+    return number.intValue
 }
 
 private func parseDataImageUrl(_ value: String) -> (mimeType: String, data: String)? {

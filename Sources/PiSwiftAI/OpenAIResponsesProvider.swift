@@ -1275,6 +1275,7 @@ struct ResponsesReplayMiddleware: OpenAIMiddleware {
             let type = item["type"] as? String
             let callId = item["call_id"] as? String ?? ""
             if type == "function_call" || type == "custom_tool_call" {
+                item["status"] = "completed"
                 if let namespace = namespaces[callId] { item["namespace"] = namespace }
                 else { item.removeValue(forKey: "namespace") }
             }

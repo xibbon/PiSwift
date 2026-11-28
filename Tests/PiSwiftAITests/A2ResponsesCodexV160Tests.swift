@@ -57,7 +57,7 @@ private func a2Terminal(_ transformations: Any? = nil, status: String = "complet
 
 private func a2CodexRun(_ messages: [Message], model: Model = a2Model(api: .openAICodexResponses),
                         prompt: String? = nil, effort: ThinkingLevel? = nil,
-                        maxTokens: Int? = nil, events: [[String: Any]]? = nil)
+                        maxTokens: Int? = nil, events: [[String: Any]]? = nil, simpleOff: Bool = false)
 async throws -> (AssistantMessage, [String: Any]) {
     let item: [String: Any] = ["type": "message", "id": "msg_a2", "role": "assistant",
         "content": [["type": "output_text", "text": "OK"]]]
@@ -68,9 +68,10 @@ async throws -> (AssistantMessage, [String: Any]) {
     ]
     let fixture = A2ResponseFixture(body: try a2SSE(events ?? defaultEvents))
     let context = normalizeContext(Context(systemPrompt: prompt, messages: messages))
-    let result = await streamOpenAICodexResponses(model: model, context: context,
-        options: OpenAICodexResponsesOptions(maxTokens: maxTokens, apiKey: try a2Token(),
-            httpClient: fixture, reasoningEffort: effort, transport: .sse, maxRetries: 0)).result()
+    var options = OpenAICodexResponsesOptions(maxTokens: maxTokens, apiKey: try a2Token(),
+        httpClient: fixture, reasoningEffort: effort, transport: .sse, maxRetries: 0)
+    options.simpleOffEffort = simpleOff
+    let result = await streamOpenAICodexResponses(model: model, context: context, options: options).result()
     let data = try #require(await fixture.captured().first)
     return (result, try #require(JSONSerialization.jsonObject(with: data) as? [String: Any]))
 }
@@ -221,15 +222,15 @@ func a2RecordsIncompleteAndFutureReasons(_ status: String, _ reason: String) asy
 }
 
 // openai-codex-stream.test.ts:1103,1132,1145.
-// max-thinking.test.ts:88-106: the tagged GPT-6.2 models send max in a configuration update.
-@Test("sends max as a configuration_update item to the Codex Responses API for GPT-6.2",
+// max-thinking.test.ts:94-103: the tagged GPT-6.2 models send max as the initial effort.
+@Test("sends max as the initial reasoning effort to the Codex Responses API for GPT-6.2",
       arguments: ["gpt-6.2-astra", "gpt-6.2-sol"])
 func a4CodexGPT62MaxConfigurationUpdate(_ id: String) async throws {
     let model = try #require(getModel(provider: "openai-codex", modelId: id))
     let (_, body) = try await a2CodexRun([a2User("Hello")], model: model, effort: .max)
     let input = try #require(body["input"] as? [[String: Any]])
-    #expect(input.last?["type"] as? String == "configuration_update")
-    #expect(input.last?["reasoning"] as? [String: String] == ["effort": "max"])
+    #expect((body["reasoning"] as? [String: String]) == ["effort": "max", "summary": "auto"])
+    #expect(!input.contains { $0["type"] as? String == "configuration_update" })
 }
 
 // openai-codex-stream.test.ts:1103,1132,1145.
@@ -243,25 +244,124 @@ func a4CodexGPT62MaxConfigurationUpdate(_ id: String) async throws {
     #expect(second.0.providerThinkingLevel == "high")
     for body in [first.1, second.1] {
         let reasoning = try #require(body["reasoning"] as? [String: String])
-        #expect(reasoning == ["effort": "medium", "summary": "auto"])
+        #expect(reasoning == ["effort": "low", "summary": "auto"])
     }
     let firstInput = try #require(first.1["input"] as? [[String: Any]])
     let secondInput = try #require(second.1["input"] as? [[String: Any]])
-    #expect(firstInput.map { $0["type"] as? String ?? $0["role"] as? String } == ["user", "configuration_update"])
-    #expect((firstInput.last?["reasoning"] as? [String: String]) == ["effort": "low"])
+    #expect(firstInput.map { $0["type"] as? String ?? $0["role"] as? String } == ["user"])
     #expect(secondInput.map { $0["type"] as? String ?? $0["role"] as? String } ==
-        ["user", "configuration_update", "message", "user", "configuration_update"])
-    #expect((secondInput[1]["reasoning"] as? [String: String]) == ["effort": "low"])
+        ["user", "message", "user", "configuration_update"])
     #expect((secondInput.last?["reasoning"] as? [String: String]) == ["effort": "high"])
     let off = try await a2CodexRun([a2User("Say hello")], model: model)
-    #expect(off.0.providerThinkingLevel == "none")
-    #expect((off.1["reasoning"] as? [String: String]) == ["effort": "medium", "summary": "auto"])
+    #expect(off.0.providerThinkingLevel == nil)
+    #expect((off.1["reasoning"] as? [String: String]) == ["effort": "none"])
     let offInput = try #require(off.1["input"] as? [[String: Any]])
-    #expect((offInput.last?["reasoning"] as? [String: String]) == ["effort": "none"])
+    #expect(offInput.count == 1)
+    let explicitOff = try await a2CodexRun([a2User("Say hello")], model: model, simpleOff: true)
+    #expect(explicitOff.0.providerThinkingLevel == "none")
+    #expect((explicitOff.1["reasoning"] as? [String: String]) == ["effort": "none", "summary": "auto"])
+    #expect((explicitOff.1["input"] as? [[String: Any]])?.count == 1)
     let legacy = try await a2CodexRun([a2User("Say hello")], effort: .high)
     #expect(legacy.0.providerThinkingLevel == nil)
     #expect((legacy.1["reasoning"] as? [String: String]) == ["effort": "high", "summary": "auto"])
     #expect((legacy.1["input"] as? [[String: Any]])?.count == 1)
+}
+
+// openai-codex-stream.test.ts:1099-1130, "reconstructs the initial request effort and emits only level changes".
+@Test func codexV170InitialEffortAndOnlyChanges() async throws {
+    let model = a2Model(api: .openAICodexResponses,
+        compat: OpenAICompat(supportsMidConvoEffort: true))
+    var history: [Message] = []
+    var bodies: [[String: Any]] = []
+    for effort in [ThinkingLevel.high, .high, .low, .low] {
+        history.append(a2User("Again"))
+        let (reply, body) = try await a2CodexRun(history, model: model, effort: effort)
+        bodies.append(body)
+        history.append(.assistant(reply))
+    }
+    for body in bodies {
+        #expect((body["reasoning"] as? [String: String]) == ["effort": "high", "summary": "auto"])
+    }
+    let kinds = bodies.map { body in
+        (body["input"] as? [[String: Any]] ?? []).map { $0["type"] as? String ?? $0["role"] as? String ?? "" }
+    }
+    #expect(kinds == [
+        ["user"], ["user", "message", "user"],
+        ["user", "message", "user", "message", "user", "configuration_update"],
+        ["user", "message", "user", "message", "user", "configuration_update", "message", "user"]
+    ])
+    #expect((bodies[2]["input"] as? [[String: Any]])?.last?["reasoning"] as? [String: String] == ["effort": "low"])
+}
+
+// openai-codex-stream.test.ts:1132-1150, "uses only retained replies from the requested model to establish the baseline".
+@Test func codexV170BaselineFollowsRetainedModelReplies() async throws {
+    let compat = OpenAICompat(supportsMidConvoEffort: true)
+    let model = a2Model(id: "gpt-6-sol", api: .openAICodexResponses, compat: compat)
+    let other = a2Model(id: "gpt-6-luna", api: .openAICodexResponses, compat: compat)
+    let (foreign, _) = try await a2CodexRun([a2User("Again")], model: other, effort: .low)
+    let history: [Message] = [a2User("Again"), .assistant(foreign), a2User("Again")]
+    let (same, first) = try await a2CodexRun(history, model: model, effort: .high)
+    let (_, resumed) = try await a2CodexRun(history + [.assistant(same), a2User("Again")], model: model, effort: .low)
+    let (_, compacted) = try await a2CodexRun([a2User("Again")], model: model, effort: .low)
+    #expect((first["reasoning"] as? [String: String]) == ["effort": "high", "summary": "auto"])
+    #expect((resumed["reasoning"] as? [String: String]) == ["effort": "high", "summary": "auto"])
+    #expect((compacted["reasoning"] as? [String: String]) == ["effort": "low", "summary": "auto"])
+    #expect((resumed["input"] as? [[String: Any]])?.last?["type"] as? String == "configuration_update")
+    #expect(!(compacted["input"] as? [[String: Any]] ?? []).contains { $0["type"] as? String == "configuration_update" })
+}
+
+// openai-codex-stream.test.ts:1188.
+// openai-responses-tool-call-replay.test.ts:36-75, "replays function and custom tool calls with the status the API returned".
+@Test func responsesV170ReplaysCompletedFunctionAndCustomCalls() throws {
+    let model = a2Model(api: .openAICodexResponses,
+        compat: OpenAICompat(supportsOpenAIGrammarTools: true))
+    let assistant = AssistantMessage(content: [
+        .toolCall(ToolCall(id: "call_1|fc_1", name: "read", arguments: ["path": AnyCodable("calc.py")])),
+        .toolCall(ToolCall(id: "call_2|ctc_2", name: "codemode", arguments: ["code": AnyCodable("text(1)")]))
+    ], api: model.api, provider: model.provider, model: model.id,
+        usage: Usage(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0),
+        stopReason: .toolUse)
+    let context = Context(messages: [a2User("Use the tools"), .assistant(assistant)])
+    let input = try convertCodexMessages(model: model, context: context,
+        grammarToolInputProperties: ["codemode": "code"]) as? [[String: Any]] ?? []
+    let calls = input.filter { ["function_call", "custom_tool_call"].contains($0["type"] as? String ?? "") }
+    #expect(calls.count == 2)
+    #expect(calls.allSatisfy { $0["status"] as? String == "completed" })
+    #expect(calls[0]["type"] as? String == "function_call")
+    #expect(calls[1]["type"] as? String == "custom_tool_call")
+    let replay = try makeResponsesReplayMiddleware(model: model, context: context)
+    let rewritten = replay.rewriteInput(calls)
+    #expect(rewritten.allSatisfy { $0["status"] as? String == "completed" })
+    var request = URLRequest(url: URL(string: "https://example.invalid/responses")!)
+    request.httpBody = try JSONSerialization.data(withJSONObject: ["input": [
+        ["type": "function_call", "id": "ctc_2", "call_id": "call_2", "name": "codemode",
+         "arguments": #"{"code":"text(1)"}"#, "status": "completed"]
+    ]])
+    request = OpenAIResponsesConstrainedSamplingMiddleware(supportsStrictMode: true,
+        grammarTools: [:], grammarToolInputProperties: ["codemode": "code"]).intercept(request: request)
+    let wire = try #require(request.httpBody)
+    let payload = try #require(JSONSerialization.jsonObject(with: wire) as? [String: Any])
+    let converted = try #require((payload["input"] as? [[String: Any]])?.first)
+    #expect(converted["type"] as? String == "custom_tool_call")
+    #expect(converted["status"] as? String == "completed")
+}
+
+// openai-codex-stream.test.ts:1188.
+// openai-codex-stream.test.ts:1151-1164, "sends the off level, an omitted reasoning option, as the request baseline".
+@Test func codexV170SimpleOffStartsAtNone() async throws {
+    let model = a2Model(api: .openAICodexResponses,
+        compat: OpenAICompat(supportsMidConvoEffort: true),
+        thinkingLevelMap: [.off: "none"])
+    let fixture = A2ResponseFixture(body: try a2SSE([a2Terminal(type: "response.done")]))
+    let stream = try streamSimple(model: model,
+        context: normalizeContext(Context(messages: [a2User("Say hello")])),
+        options: SimpleStreamOptions(apiKey: a2Token(), httpClient: fixture, transport: .sse, maxRetries: 0))
+    let reply = await stream.result()
+    let data = try #require(await fixture.captured().first)
+    let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(reply.providerThinkingLevel == "none")
+    #expect((body["reasoning"] as? [String: String]) == ["effort": "none", "summary": "auto"])
+    #expect(!(body["input"] as? [[String: Any]] ?? []).contains { $0["type"] as? String == "configuration_update" })
 }
 
 // openai-codex-stream.test.ts:1188.
@@ -280,19 +380,19 @@ func a4CodexGPT62MaxConfigurationUpdate(_ id: String) async throws {
     #expect(negative.1["max_output_tokens"] as? Int == 16)
 }
 
-// max-thinking.test.ts:88–106. Catalog metadata is supplied here until A4 regenerates it.
+// max-thinking.test.ts:94–103. Catalog metadata is supplied here until P7 regenerates it.
 @Test(arguments: ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol",
                   "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"])
-func a2CodexSendsMaxAsConfigurationUpdateForSupportedModels(_ id: String) async throws {
+func a2CodexSendsMaxAsInitialEffortForSupportedModels(_ id: String) async throws {
     let model = a2Model(id: id, api: .openAICodexResponses,
         compat: OpenAICompat(supportsMidConvoEffort: true),
         thinkingLevelMap: [.off: "none", .max: "max"])
     let (_, body) = try await a2CodexRun([a2User("Hello")], model: model,
         prompt: "You are a helpful assistant.", effort: .max)
-    #expect((body["reasoning"] as? [String: String]) == ["effort": "medium", "summary": "auto"])
+    #expect((body["reasoning"] as? [String: String]) == ["effort": "max", "summary": "auto"])
     let input = try #require(body["input"] as? [[String: Any]])
     #expect(input.first?["content"] as? String == "You are a helpful assistant.")
-    #expect((input.last?["reasoning"] as? [String: String]) == ["effort": "max"])
+    #expect(!input.contains { $0["type"] as? String == "configuration_update" })
 }
 
 @Test func a2CodexSendsMaxAsRequestEffortWithoutCompat() async throws {
@@ -734,23 +834,23 @@ struct A2CodexWebSocketLifetimeTests {
             let body = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
             return (body["input"] as? [[String: Any]])?.count ?? -1
         }
-        #expect(snapshotInputs == [3, 6, 9])
+        #expect(snapshotInputs == [2, 5, 7])
         #expect(bodies[0]["previous_response_id"] == nil)
         #expect(bodies[1]["previous_response_id"] as? String == "resp_1")
         #expect(bodies[2]["previous_response_id"] as? String == "resp_2")
         for body in bodies {
-            #expect((body["reasoning"] as? [String: String]) == ["effort": "medium", "summary": "auto"])
+            #expect((body["reasoning"] as? [String: String]) == ["effort": "low", "summary": "auto"])
         }
         let first = try #require(bodies[0]["input"] as? [[String: Any]])
         #expect(first.first?["role"] as? String == "developer")
         #expect(first.first?["content"] as? String == "Be terse.")
-        #expect(first.last?["type"] as? String == "configuration_update")
+        #expect(first.last?["role"] as? String == "user")
         let second = try #require(bodies[1]["input"] as? [[String: Any]])
         let third = try #require(bodies[2]["input"] as? [[String: Any]])
         #expect(second.count == 2)
-        #expect(third.count == 2)
+        #expect(third.count == 1)
         #expect((second.last?["reasoning"] as? [String: String]) == ["effort": "high"])
-        #expect((third.last?["reasoning"] as? [String: String]) == ["effort": "high"])
+        #expect(third.last?["role"] as? String == "user")
         cache.close(sessionId: nil)
     }
 }

@@ -5,15 +5,17 @@ import CoreFoundation
 public struct OpenRouterPricing: Sendable, Codable {
     public var prompt: String?
     public var completion: String?
+    public var imageOutput: String?
     public var inputCacheRead: String?
     public var inputCacheWrite: String?
     public var overrides: [OpenRouterPricingOverride]?
 
-    public init(prompt: String? = nil, completion: String? = nil,
+    public init(prompt: String? = nil, completion: String? = nil, imageOutput: String? = nil,
                 inputCacheRead: String? = nil, inputCacheWrite: String? = nil,
                 overrides: [OpenRouterPricingOverride]? = nil) {
         self.prompt = prompt
         self.completion = completion
+        self.imageOutput = imageOutput
         self.inputCacheRead = inputCacheRead
         self.inputCacheWrite = inputCacheWrite
         self.overrides = overrides
@@ -21,6 +23,7 @@ public struct OpenRouterPricing: Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case prompt, completion, overrides
+        case imageOutput = "image_output"
         case inputCacheRead = "input_cache_read", inputCacheWrite = "input_cache_write"
     }
 }
@@ -76,6 +79,15 @@ public func openRouterCost(_ pricing: OpenRouterPricing?) -> ModelCost {
     }
     if !tiers.isEmpty { base.tiers = tiers }
     return base
+}
+
+/// Price image tokens separately when OpenRouter supplies `image_output`.
+public func openRouterImageCost(_ pricing: OpenRouterPricing?) -> ModelCost {
+    var cost = openRouterCost(pricing)
+    if let imageOutput = pricing?.imageOutput {
+        cost.imageOutput = openRouterPerMillion(imageOutput, fallback: cost.output)
+    }
+    return cost
 }
 
 private func openRouterPerMillion(_ value: String?, fallback: Double) -> Double {

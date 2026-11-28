@@ -13,7 +13,7 @@ public func streamOpenAICodexResponses(
     Task {
         let configurationUpdateEffort = responsesConfigurationUpdateEffort(
             model: model, requestedEffort: options.reasoningEffort, apiKey: options.apiKey
-        ) ?? (model.reasoning && options.reasoningEffort == nil && model.compat?.supportsMidConvoEffort == true
+        ) ?? (options.simpleOffEffort && model.compat?.supportsMidConvoEffort == true
             ? mappedOffThinkingLevel(model: model) : nil)
         var output = AssistantMessage(
             content: [],
@@ -49,14 +49,14 @@ public func streamOpenAICodexResponses(
                 tools: responsesToolDeclarations(context),
                 supportsOpenAIGrammarTools: supportsGrammar
             )
+            let prompt = try prepareCodexMessages(
+                model: model, context: context,
+                grammarToolInputProperties: grammarToolInputProperties,
+                configurationUpdateEffort: configurationUpdateEffort
+            )
             var body: [String: Any] = [
                 "model": model.id,
-                "input": try convertCodexMessages(
-                    model: model,
-                    context: context,
-                    grammarToolInputProperties: grammarToolInputProperties,
-                    configurationUpdateEffort: configurationUpdateEffort
-                ),
+                "input": prompt.input,
                 "stream": true,
                 "tool_choice": options.toolChoice.map(responsesToolChoicePayload) ?? "auto",
                 "parallel_tool_calls": true,
@@ -90,8 +90,10 @@ public func streamOpenAICodexResponses(
                 include: options.include
             )
             transformCodexRequestBody(&body, options: requestOptions, prompt: nil, model: model)
-            if configurationUpdateEffort != nil {
-                body["reasoning"] = ["effort": "medium", "summary": options.reasoningSummary?.rawValue ?? "auto"]
+            if options.simpleOffEffort, let effort = prompt.effortBaseline ?? mappedOffThinkingLevel(model: model) {
+                body["reasoning"] = ["effort": effort, "summary": options.reasoningSummary?.rawValue ?? "auto"]
+            } else if options.reasoningEffort != nil, let baseline = prompt.effortBaseline {
+                body["reasoning"] = ["effort": baseline, "summary": options.reasoningSummary?.rawValue ?? "auto"]
             }
             if let maxTokens = options.maxTokens, maxTokens != 0,
                model.compat?.supportsMaxOutputTokens != false {
@@ -1180,13 +1182,21 @@ private func collectCodexData(from bytes: URLSession.AsyncBytes) async throws ->
     return data
 }
 
-func convertCodexMessages(
+func prepareCodexMessages(
     model: Model,
     context: Context,
     grammarToolInputProperties: [String: String],
     configurationUpdateEffort: String? = nil
-) throws -> [Any] {
+) throws -> (input: [Any], effortBaseline: String?) {
     var messages: [Any] = []
+    var effortBaseline: String?
+    var previousEffort: String?
+    func pushEffort(_ effort: String) {
+        guard previousEffort != effort else { return }
+        previousEffort = effort
+        if effortBaseline == nil { effortBaseline = effort }
+        else { messages.append(responsesConfigurationUpdateItem(effort)) }
+    }
     let codexToolCallProviders: Set<String> = ["openai", "openai-codex", "opencode"]
 
     let normalizeToolCallId: @Sendable (String, Model, AssistantMessage) -> String = { id, model, source in
@@ -1305,6 +1315,7 @@ func convertCodexMessages(
                             "id": itemId,
                             "call_id": callId,
                             "name": toolCall.name,
+                            "status": "completed",
                             "input": sanitizeSurrogates(try getGrammarToolInput(
                                 toolName: toolCall.name,
                                 arguments: toolCall.arguments,
@@ -1317,6 +1328,7 @@ func convertCodexMessages(
                             "id": itemId,
                             "call_id": callId,
                             "name": toolCall.name,
+                            "status": "completed",
                             "arguments": jsonString(from: toolCall.arguments),
                         ])
                     }
@@ -1328,7 +1340,7 @@ func convertCodexMessages(
                 if configurationUpdateEffort != nil,
                    assistant.provider == model.provider, assistant.api == model.api, assistant.model == model.id,
                    let effort = assistant.providerThinkingLevel {
-                    messages.append(responsesConfigurationUpdateItem(effort))
+                    pushEffort(effort)
                 }
                 messages.append(contentsOf: outputItems)
             }
@@ -1374,9 +1386,20 @@ func convertCodexMessages(
         if !(index == 0 && message.transcriptSystemMessage != nil) { msgIndex += 1 }
     }
 
-    if let configurationUpdateEffort { messages.append(responsesConfigurationUpdateItem(configurationUpdateEffort)) }
+    if let configurationUpdateEffort { pushEffort(configurationUpdateEffort) }
     let replay = try makeResponsesReplayMiddleware(model: model, context: context)
-    return replay.rewriteInput(messages.compactMap { $0 as? [String: Any] })
+    return (replay.rewriteInput(messages.compactMap { $0 as? [String: Any] }), effortBaseline)
+}
+
+func convertCodexMessages(
+    model: Model,
+    context: Context,
+    grammarToolInputProperties: [String: String],
+    configurationUpdateEffort: String? = nil
+) throws -> [Any] {
+    try prepareCodexMessages(model: model, context: context,
+        grammarToolInputProperties: grammarToolInputProperties,
+        configurationUpdateEffort: configurationUpdateEffort).input
 }
 
 func convertCodexMessages(model: Model, context: Context) -> [Any] {

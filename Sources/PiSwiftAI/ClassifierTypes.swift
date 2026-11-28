@@ -100,6 +100,7 @@ public struct ClassifierResult: Sendable {
     public var api: ClassifierApi
     public var provider: Provider
     public var model: String
+    public var responseId: String?
     public var answers: [String: ClassifierAnswer]
     public var usage: Usage?
     public var stopReason: ClassifierStopReason
@@ -108,11 +109,13 @@ public struct ClassifierResult: Sendable {
 
     public init(api: ClassifierApi, provider: Provider, model: String,
                 answers: [String: ClassifierAnswer] = [:], usage: Usage? = nil,
+                responseId: String? = nil,
                 stopReason: ClassifierStopReason = .stop, errorMessage: String? = nil,
                 timestamp: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
         self.api = api
         self.provider = provider
         self.model = model
+        self.responseId = responseId
         self.answers = answers
         self.usage = usage
         self.stopReason = stopReason

@@ -474,7 +474,7 @@ func mapOpenAIResponsesSimpleOptions(model: Model, options: SimpleStreamOptions?
 func mapOpenAICodexResponsesSimpleOptions(model: Model, options: SimpleStreamOptions?, apiKey: String) -> OpenAICodexResponsesOptions {
     let maxTokens = options?.maxTokens ?? model.maxTokens
     let reasoningEffort = clampThinkingLevel(model: model, requested: options?.reasoning)
-    return OpenAICodexResponsesOptions(
+    var mapped = OpenAICodexResponsesOptions(
         env: options?.env,
         temperature: options?.temperature,
         maxTokens: maxTokens,
@@ -497,6 +497,8 @@ func mapOpenAICodexResponsesSimpleOptions(model: Model, options: SimpleStreamOpt
         websocketConnectTimeoutMs: options?.websocketConnectTimeoutMs,
         toolChoice: options?.toolChoice.map { $0 == .auto ? OpenAIToolChoice.auto : .none }
     )
+    mapped.simpleOffEffort = reasoningEffort == nil && model.reasoning
+    return mapped
 }
 
 func mapAzureOpenAIResponsesSimpleOptions(model: Model, options: SimpleStreamOptions?, apiKey: String) -> AzureOpenAIResponsesOptions {

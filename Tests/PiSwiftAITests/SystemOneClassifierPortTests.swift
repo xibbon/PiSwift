@@ -50,6 +50,41 @@ private func systemOneModel(api: ClassifierApi = .typesafeSystemOne, provider: S
     #expect(!body.contains("temperature"))
 }
 
+// typesafe-system-one.test.ts:82-120, "posts OpenRouter System One requests to its TypeSafe-compatible endpoint".
+@Test func systemOneV170OpenRouterBilledResponse() async {
+    let client = SystemOneTestClient([systemOneReply(#"{"id":"gen-dec-1795523851-QIfD0w71U1hnQQndirYC","answers":\#(systemOneAnswers),"usage":{"input_tokens":304,"output_tokens":20,"cost":0.000012768,"is_byok":false}}"#)])
+    let model = systemOneModel(provider: "openrouter", baseURL: "https://openrouter.ai/api/v1")
+    let result = await classify(model: model, context: systemOneContext(),
+        options: ClassifierOptions(apiKey: "secret", httpClient: client))
+    #expect(result.stopReason == .stop)
+    #expect(result.responseId == "gen-dec-1795523851-QIfD0w71U1hnQQndirYC")
+    #expect(result.usage?.totalTokens == 324)
+    #expect(result.usage?.cost.total == 0.000012768)
+    #expect(result.usage?.cost.totalFromProvider == true)
+}
+
+// typesafe-system-one.test.ts:121-170, "trusts OpenRouter's System One cost only with its BYOK accounting, like chat usage".
+@Test func systemOneV170BYOKAndNativeBilling() async {
+    let model = systemOneModel(provider: "openrouter", baseURL: "https://openrouter.ai/api/v1")
+    func result(_ usage: String, model: ClassifierModel) async -> ClassifierResult {
+        let client = SystemOneTestClient([systemOneReply(#"{"id":"gen-dec-2","answers":\#(systemOneAnswers),"usage":\#(usage)}"#)])
+        return await classify(model: model, context: systemOneContext(),
+            options: ClassifierOptions(apiKey: "secret", httpClient: client))
+    }
+    let billed = await result(#"{"input_tokens":308,"output_tokens":23,"cost":0.00002,"is_byok":false}"#, model: model)
+    let bare = await result(#"{"input_tokens":308,"output_tokens":23,"cost":0.00002}"#, model: model)
+    let byok = await result(#"{"input_tokens":308,"output_tokens":23,"cost":0.000001,"is_byok":true,"cost_details":{"upstream_inference_cost":0.00002}}"#, model: model)
+    let native = await result(#"{"input_tokens":308,"output_tokens":23,"cost":0.00002,"is_byok":false}"#, model: systemOneModel())
+    #expect(billed.usage?.cost.total == 0.00002)
+    #expect(billed.usage?.cost.totalFromProvider == true)
+    #expect(abs((bare.usage?.cost.total ?? 0) - 0.000012936) < 0.000000000001)
+    #expect(bare.usage?.cost.totalFromProvider == false)
+    #expect(abs((byok.usage?.cost.total ?? 0) - 0.000021) < 0.000000000001)
+    #expect(byok.usage?.cost.totalFromProvider == true)
+    #expect(native.usage?.cost.totalFromProvider == false)
+    #expect(native.responseId == "gen-dec-2")
+}
+
 @Test(.timeLimit(.minutes(1))) func systemOneStrictParsingKeepsUsage() async {
     let client = SystemOneTestClient([systemOneReply(#"{"answers":{},"usage":{"input_tokens":10,"output_tokens":2}}"#)])
     let result = await classify(model: systemOneModel(), context: systemOneContext(),
@@ -58,6 +93,18 @@ private func systemOneModel(api: ClassifierApi = .typesafeSystemOne, provider: S
     #expect(result.errorMessage?.contains("did not return an answer for category") == true)
     #expect(result.usage?.input == 10)
     #expect(result.answers.isEmpty)
+}
+
+// system-one-shared.ts:230-243, ID and billed usage precede answer validation.
+@Test func systemOneV170MalformedAnswersRetainBillAndId() async {
+    let client = SystemOneTestClient([systemOneReply(#"{"id":"gen-bad","answers":{},"usage":{"input_tokens":10,"output_tokens":2,"cost":0,"is_byok":false}}"#)])
+    let model = systemOneModel(provider: "openrouter", baseURL: "https://openrouter.ai/api/v1")
+    let result = await classify(model: model, context: systemOneContext(),
+        options: ClassifierOptions(apiKey: "secret", httpClient: client))
+    #expect(result.stopReason == .error)
+    #expect(result.responseId == "gen-bad")
+    #expect(result.usage?.cost.total == 0)
+    #expect(result.usage?.cost.totalFromProvider == true)
 }
 
 @Test(.timeLimit(.minutes(1))) func systemOneCloudflareResolvesAccountAndParsesEnvelope() async throws {

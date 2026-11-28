@@ -202,7 +202,16 @@ func classifySystemOne(model: ClassifierModel, context: ClassifierContext,
             url: { try systemOneURL(model: resolved, transport: transport) }, model: resolved,
             payload: payload, options: options)
         let result = try systemOneOutput(body.value, transport: transport)
-        output.usage = parseClassifierUsage(result["usage"], model: resolved)
+        if let id = result["id"] as? String, !id.isEmpty { output.responseId = id }
+        if var usage = parseClassifierUsage(result["usage"], model: resolved) {
+            if isOpenRouterModel(provider: resolved.provider, baseUrl: resolved.baseUrl),
+               let raw = result["usage"] as? [String: Any],
+               let data = try? JSONSerialization.data(withJSONObject: raw),
+               let reported = try? JSONDecoder().decode(OpenRouterUsageAccounting.self, from: data) {
+                applyOpenRouterReportedCost(reported, usage: &usage)
+            }
+            output.usage = usage
+        }
         output.answers = try parseSystemOneAnswers(result["answers"], context: context, label: transport.label)
     } catch {
         output.stopReason = options?.signal?.isCancelled == true ? .aborted : .error

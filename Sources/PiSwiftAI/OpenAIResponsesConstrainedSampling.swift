@@ -68,7 +68,6 @@ struct OpenAIResponsesConstrainedSamplingMiddleware: OpenAIMiddleware {
                     }
                     input[index]["input"] = sanitizeSurrogates(grammarInput)
                     input[index].removeValue(forKey: "arguments")
-                    input[index].removeValue(forKey: "status")
                 }
                 for index in input.indices {
                     guard input[index]["type"] as? String == "function_call_output",
