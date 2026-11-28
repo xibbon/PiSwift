@@ -234,10 +234,12 @@ public func streamOpenAIResponses(
         thinkingLevel: options.reasoningEffort.map { ModelThinkingLevel($0) } ?? (options.reasoningSummary != nil ? .medium : .off),
         request: options.samplingParams
     )
+    let copilotHeaders = model.provider == "github-copilot"
+        ? buildCopilotDynamicHeaders(messages: context.messages) : nil
     options.headers = openCodeSessionHeaders(
         model: model,
         sessionId: options.sessionId,
-        headers: mergeProviderHeaders(model.headers, options.headers)
+        headers: mergeProviderHeaders(mergeProviderHeaders(model.headers, copilotHeaders), options.headers)
     )
     let stream = AssistantMessageEventStream()
 

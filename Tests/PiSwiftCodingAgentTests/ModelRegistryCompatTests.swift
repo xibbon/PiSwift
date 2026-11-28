@@ -338,13 +338,17 @@ import PiSwiftCodingAgent
         return
     }
 
+    // v1.7.0 (P3): upstream has no runtime Copilot compat defaults; the catalog rules
+    // (`catalog/providers/github-copilot.ts`, e.g. `openai-responses: { supportsStrictMode: true }`)
+    // decide, so the registry keeps the catalog's compat for a Copilot Responses model.
+    let catalog = getModel(provider: .githubCopilot, modelId: "gpt-6.1-sol")
     #expect(model.api == .openAIResponses)
-    #expect(model.compat?.supportsStore == false)
-    #expect(model.compat?.supportsDeveloperRole == false)
-    #expect(model.compat?.supportsReasoningEffort == false)
-    #expect(model.compat?.supportsUsageInStreaming == false)
-    #expect(model.compat?.supportsStrictMode == false)
-    #expect(model.compat?.sendSessionIdHeader == false)
+    #expect(model.compat?.supportsStore == catalog.compat?.supportsStore)
+    #expect(model.compat?.supportsDeveloperRole == catalog.compat?.supportsDeveloperRole)
+    #expect(model.compat?.supportsReasoningEffort == catalog.compat?.supportsReasoningEffort)
+    #expect(model.compat?.supportsUsageInStreaming == catalog.compat?.supportsUsageInStreaming)
+    #expect(model.compat?.supportsStrictMode == catalog.compat?.supportsStrictMode)
+    #expect(model.compat?.sendSessionIdHeader == catalog.compat?.sendSessionIdHeader)
 }
 
 @Test func modelRegistryPreservesGitHubCopilotClaudeCatalogAPI() throws {

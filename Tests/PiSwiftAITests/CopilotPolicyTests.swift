@@ -27,6 +27,77 @@ func copilotCatalogFallbackIsIndividualOnly(_ individual: Bool) throws {
     #expect(catalog.policyModelIds == (individual ? [known] : []))
 }
 
+@Suite(.serialized, .timeLimit(.minutes(1))) struct CopilotOAuthCatalogV170Tests {
+    // github-copilot-oauth.test.ts:180, with separate coverage for the login path.
+    @Test(arguments: [false, true])
+    func copilotOAuthRecordsDecisionModelsFromAccountCatalog(login: Bool) async throws {
+        try await codexRequestLock.withLock {
+            let token = "tid=test;exp=9999999999;proxy-ep=proxy.business.githubcopilot.com;"
+            let urls = LockedState<[String]>([])
+            MockURLProtocol.allowedHosts.withLock { $0 = ["github.com", "api.github.com", "api.business.githubcopilot.com"] }
+            MockURLProtocol.requestHandler.withLock { $0 = { request in
+                guard let url = request.url else { throw URLError(.badURL) }
+                urls.withLock { $0.append(url.absoluteString) }
+                let body: String
+                switch (url.host, url.path) {
+                case ("github.com", "/login/device/code"):
+                    #expect(login)
+                    body = #"{"device_code":"device","user_code":"code","verification_uri":"https://github.com/login/device","interval":1,"expires_in":60}"#
+                case ("github.com", "/login/oauth/access_token"):
+                    #expect(login)
+                    body = #"{"access_token":"refresh"}"#
+                case ("api.github.com", "/copilot_internal/v2/token"):
+                    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer refresh")
+                    body = #"{"token":"\#(token)","expires_at":2000000000}"#
+                case ("api.business.githubcopilot.com", "/models"):
+                    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)")
+                    body = """
+                        {"data":[
+                            {"id":"gpt-6-luna","model_picker_enabled":true,"capabilities":{"type":"chat","supports":{"tool_calls":true}}},
+                            {"id":"gpt-6-luna-decisions","model_picker_enabled":false,"capabilities":{"type":"decisions","supports":{}}},
+                            {"id":"disabled-decisions","model_picker_enabled":false,"policy":{"state":"disabled"},"capabilities":{"type":"decisions","supports":{}}}
+                        ]}
+                        """
+                default:
+                    throw URLError(.badURL)
+                }
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+            } }
+            URLProtocol.registerClass(MockURLProtocol.self)
+            defer {
+                URLProtocol.unregisterClass(MockURLProtocol.self)
+                MockURLProtocol.allowedHosts.withLock { $0 = [] }
+                MockURLProtocol.requestHandler.withLock { $0 = nil }
+            }
+
+            let credentials: OAuthCredentials
+            if login {
+                credentials = try await loginGitHubCopilot(OAuthLoginCallbacks(onAuth: { _ in }, onPrompt: { _ in "" }))
+            } else {
+                credentials = try await refreshGitHubCopilotToken("refresh", enterpriseDomain: nil)
+            }
+            #expect(credentials.availableModelIds == ["gpt-6-luna"])
+            #expect(credentials.availableClassifierModelIds == ["gpt-6-luna-decisions"])
+            let loginURLs = login ? ["https://github.com/login/device/code", "https://github.com/login/oauth/access_token"] : []
+            #expect(urls.withLock { $0 } == loginURLs + [
+                "https://api.github.com/copilot_internal/v2/token", "https://api.business.githubcopilot.com/models"
+            ])
+        }
+    }
+}
+
+@Test func copilotOAuthCredentialsDecodeOldAndNewCatalogs() throws {
+    let old = Data(#"{"refresh":"r","access":"a","expires":1234,"availableModelIds":["gpt-6-luna"]}"#.utf8)
+    var credentials = try JSONDecoder().decode(OAuthCredentials.self, from: old)
+    #expect(credentials.availableModelIds == ["gpt-6-luna"])
+    #expect(credentials.availableClassifierModelIds == nil)
+    credentials.availableClassifierModelIds = ["gpt-6-luna-decisions"]
+    let current = try JSONEncoder().encode(credentials)
+    let json = try #require(JSONSerialization.jsonObject(with: current) as? [String: Any])
+    #expect(json["availableClassifierModelIds"] as? [String] == ["gpt-6-luna-decisions"])
+    #expect(try JSONDecoder().decode(OAuthCredentials.self, from: current).availableClassifierModelIds == ["gpt-6-luna-decisions"])
+}
+
 private actor CopilotRetryState {
     var attempts = 0
     var delays: [Double] = []

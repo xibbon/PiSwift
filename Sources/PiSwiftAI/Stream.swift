@@ -314,51 +314,10 @@ public func cancelDeferred(model: Model, handle: DeferredHandle, options: Deferr
 
 func mapAnthropicSimpleOptions(model: Model, context: TranscriptContext, options: SimpleStreamOptions?, apiKey: String) -> AnthropicOptions {
     let baseMaxTokens = options?.maxTokens ?? model.maxTokens
-
-    if options?.reasoning == nil {
-        return AnthropicOptions(
-            env: options?.env,
-            temperature: options?.temperature,
-            maxTokens: baseMaxTokens,
-            signal: options?.signal,
-            telemetry: options?.telemetry,
-            identity: options?.identity,
-            apiKey: apiKey,
-            httpClient: options?.httpClient,
-            cacheRetention: options?.cacheRetention,
-            sessionId: options?.sessionId,
-            disableContinuation: options?.disableContinuation,
-            thinkingEnabled: false,
-            toolChoice: options?.toolChoice.map { $0 == .auto ? AnthropicToolChoice.auto : .none },
-        metadata: options?.metadata,
-            headers: options?.headers,
-            onPayload: options?.onPayload,
-            onResponse: options?.onResponse,
-            onProviderStreamEvent: options?.onProviderStreamEvent,
-            timeoutMs: options?.timeoutMs,
-            maxRetries: options?.maxRetries,
-            maxRetryDelayMs: options?.maxRetryDelayMs
-        )
-    }
-
-    let effort = clampThinkingLevel(model: model, requested: options?.reasoning) ?? .medium
-    let adaptiveEffort = mapAnthropicAdaptiveThinkingEffort(model: model, level: effort)
-    let adjusted = adjustMaxTokensForThinking(
-        baseMaxTokens: baseMaxTokens,
-        modelMaxTokens: model.maxTokens,
-        reasoningLevel: effort,
-        customBudgets: options?.thinkingBudgets
-    )
-    // v0.80.x (#5595): the thinking budget is added on top of the base output cap, so
-    // re-clamp the inflated total against the context window and fit the thinking budget
-    // inside it, mirroring upstream `anthropic-messages.ts` clampMaxTokensToContext.
-    let clampedMaxTokens = clampSimpleMaxTokensToContext(model: model, context: context, maxTokens: adjusted.maxTokens)
-    let clampedThinkingBudget = min(adjusted.thinkingBudget, max(0, clampedMaxTokens - minimumAnswerTokens))
-
-    return AnthropicOptions(
+    var mapped = AnthropicOptions(
         env: options?.env,
         temperature: options?.temperature,
-        maxTokens: clampedMaxTokens,
+        maxTokens: baseMaxTokens,
         signal: options?.signal,
         telemetry: options?.telemetry,
         identity: options?.identity,
@@ -367,9 +326,7 @@ func mapAnthropicSimpleOptions(model: Model, context: TranscriptContext, options
         cacheRetention: options?.cacheRetention,
         sessionId: options?.sessionId,
         disableContinuation: options?.disableContinuation,
-        thinkingEnabled: true,
-        thinkingBudgetTokens: clampedThinkingBudget,
-        effort: model.compat?.forceAdaptiveThinking == true ? adaptiveEffort : nil,
+        thinkingEnabled: options?.reasoning != nil,
         toolChoice: options?.toolChoice.map { $0 == .auto ? AnthropicToolChoice.auto : .none },
         metadata: options?.metadata,
         headers: options?.headers,
@@ -380,6 +337,25 @@ func mapAnthropicSimpleOptions(model: Model, context: TranscriptContext, options
         maxRetries: options?.maxRetries,
         maxRetryDelayMs: options?.maxRetryDelayMs
     )
+    guard let reasoning = options?.reasoning else { return mapped }
+
+    let effort = clampThinkingLevel(model: model, requested: reasoning) ?? .medium
+    if model.compat?.forceAdaptiveThinking == true {
+        mapped.effort = mapAnthropicAdaptiveThinkingEffort(model: model, level: effort)
+        return mapped
+    }
+
+    let adjusted = adjustMaxTokensForThinking(
+        baseMaxTokens: baseMaxTokens,
+        modelMaxTokens: model.maxTokens,
+        reasoningLevel: effort,
+        customBudgets: options?.thinkingBudgets
+    )
+    // The thinking budget counts against the context window.
+    let clampedMaxTokens = clampSimpleMaxTokensToContext(model: model, context: context, maxTokens: adjusted.maxTokens)
+    mapped.maxTokens = clampedMaxTokens
+    mapped.thinkingBudgetTokens = min(adjusted.thinkingBudget, max(0, clampedMaxTokens - minimumAnswerTokens))
+    return mapped
 }
 
 /// Resolves catalog aliases such as Opus 4.6's `xhigh -> max` before Anthropic
@@ -713,10 +689,12 @@ func googleThinkingBudget(modelId: String, effort: ThinkingLevel, customBudgets:
 
 func mapBedrockSimpleOptions(model: Model, options: SimpleStreamOptions?) -> BedrockOptions {
     let baseMaxTokens = options?.maxTokens ?? model.maxTokens
-    let reasoning = clampThinkingLevel(model: model, requested: options?.reasoning)
+    let format = BedrockReasoningFormat(model: model)
+    let reasoning = format == .mappedFlat && model.reasoning
+        ? options?.reasoning
+        : clampThinkingLevel(model: model, requested: options?.reasoning)
 
-    let bedrockClaudeIdentifier = "\(model.id) \(model.name)".lowercased()
-    if let reasoning, (bedrockClaudeIdentifier.contains("anthropic.claude") || bedrockClaudeIdentifier.contains("anthropic/claude") || bedrockClaudeIdentifier.contains("claude")) {
+    if let reasoning, format == .claude {
         let adjusted = adjustMaxTokensForThinking(
             baseMaxTokens: baseMaxTokens,
             modelMaxTokens: model.maxTokens,

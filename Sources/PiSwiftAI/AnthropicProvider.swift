@@ -186,8 +186,11 @@ func streamAnthropicResponse(
                 ? Set(initialTools.map { isOAuthToken ? toClaudeCodeName($0.name) : $0.name })
                 : Set<String>()
             var disablePreferredStrictTools = hasExceededStrictToolLimits(options.sessionId)
-            let threadSessionId = resolveCacheRetention(options.cacheRetention, env: options.env) == .none
-                ? nil : (compat.supportsMessageThreads ? options.sessionId : nil)
+            let cacheRetention = resolveCacheRetention(options.cacheRetention, env: options.env)
+            let cacheTtl = anthropicCacheTtl(baseUrl: model.baseUrl, provider: model.provider,
+                supportsLongCacheRetention: compat.supportsLongCacheRetention, cacheRetention: cacheRetention)
+            let cacheEnabled = cacheRetention != .none
+            let threadSessionId = cacheEnabled && compat.supportsMessageThreads ? options.sessionId : nil
             let anthropicStream: AsyncThrowingStream<AnthropicDecodedMessageEvent, Error>
             var recordedThread: AnthropicThreadRequest?
             var recordedFullBody: Data?
@@ -213,7 +216,7 @@ func streamAnthropicResponse(
                     logAnthropicDebug("anthropic betaHeaders=none")
                 }
                 var affinityHeaders: ProviderHeaders?
-                if options.cacheRetention != CacheRetention.none, let sessionId = options.sessionId,
+                if cacheEnabled, let sessionId = options.sessionId,
                    !sessionId.isEmpty, compat.sendSessionAffinityHeaders {
                     let name = compat.sessionAffinityFormat == .openrouter ? "x-session-id" : "x-session-affinity"
                     affinityHeaders = [name: sessionId]
@@ -255,9 +258,9 @@ func streamAnthropicResponse(
                 ), model: model, messages: context.messages)
                 let constrainedBody = injectAnthropicRequestBody(
                     body: encodedBody,
-                    ttl: anthropicCacheTtl(baseUrl: model.baseUrl, supportsLongCacheRetention: compat.supportsLongCacheRetention,
-                        cacheRetention: options.cacheRetention, env: options.env),
+                    ttl: cacheTtl,
                     metadataUserId: extractAnthropicMetadataUserId(options.metadata),
+                    cacheEnabled: cacheEnabled,
                     supportsEagerToolInputStreaming: compat.supportsEagerToolInputStreaming,
                     supportsCacheControlOnTools: compat.supportsCacheControlOnTools,
                     thinkingDisabled: anthropicThinkingDisabled(model: model, options: options),
@@ -279,11 +282,9 @@ func streamAnthropicResponse(
                     isOAuthToken: isOAuthToken,
                     isFederated: federation != nil,
                     extraHeaders: mergedHeaders ?? [:],
-                    baseUrl: model.baseUrl,
                     metadataUserId: extractAnthropicMetadataUserId(options.metadata),
-                    supportsLongCacheRetention: compat.supportsLongCacheRetention,
-                    cacheRetention: options.cacheRetention,
-                    env: options.env,
+                    cacheTtl: cacheTtl,
+                    cacheEnabled: cacheEnabled,
                     supportsEagerToolInputStreaming: compat.supportsEagerToolInputStreaming,
                     supportsCacheControlOnTools: compat.supportsCacheControlOnTools,
                     thinkingDisabled: anthropicThinkingDisabled(model: model, options: options),
@@ -301,7 +302,8 @@ func streamAnthropicResponse(
                 debugParameters = parameters
                 let toolCount = currentTools.count
                 logAnthropicDebug("anthropic request model=\(model.id) maxTokens=\(parameters.maxTokens) messages=\(parameters.messages.count) system=\(parameters.system != nil) tools=\(toolCount) thinking=\(parameters.thinking != nil)")
-                let usesBearerTransport = usesAnthropicBearerTransport(apiKey, env: options.env)
+                let usesBearerTransport = model.provider == "github-copilot"
+                    || usesAnthropicBearerTransport(apiKey, env: options.env)
                     || providerHeaderValue(mergedHeaders, name: "Authorization")?
                         .lowercased().hasPrefix("bearer ") == true
                 let hasPreferredStrictTools = zip(orderedTools, toolDefinitions).contains {
@@ -316,10 +318,10 @@ func streamAnthropicResponse(
                         let requestClient = buildAnthropicHttpClient(
                             providerHTTPClient: options.httpClient ?? (options.env == nil ? nil : DefaultProviderHTTPClient(env: options.env)),
                             isOAuthToken: isOAuthToken, isFederated: federation != nil,
-                            extraHeaders: requestHeaders, baseUrl: model.baseUrl,
+                            extraHeaders: requestHeaders,
                             metadataUserId: extractAnthropicMetadataUserId(options.metadata),
-                            supportsLongCacheRetention: compat.supportsLongCacheRetention,
-                            cacheRetention: options.cacheRetention, env: options.env,
+                            cacheTtl: cacheTtl,
+                            cacheEnabled: cacheEnabled,
                             supportsEagerToolInputStreaming: compat.supportsEagerToolInputStreaming,
                             supportsCacheControlOnTools: compat.supportsCacheControlOnTools,
                             thinkingDisabled: anthropicThinkingDisabled(model: model, options: options),
@@ -1427,7 +1429,7 @@ private func convertAnthropicToolChoice(_ choice: AnthropicToolChoice, isOAuthTo
     }
 }
 
-func anthropicCacheTtl(baseUrl: String, supportsLongCacheRetention: Bool = true,
+func anthropicCacheTtl(baseUrl: String, provider: String = "", supportsLongCacheRetention: Bool = true,
                        cacheRetention: CacheRetention? = nil, env: [String: String]? = nil) -> String? {
     let isLong: Bool
     if let cacheRetention {
@@ -1437,7 +1439,7 @@ func anthropicCacheTtl(baseUrl: String, supportsLongCacheRetention: Bool = true,
     }
     guard isLong else { return nil }
     guard supportsLongCacheRetention else { return nil }
-    guard baseUrl.contains("api.anthropic.com") else { return nil }
+    guard provider == "github-copilot" || baseUrl.contains("api.anthropic.com") else { return nil }
     return "1h"
 }
 
@@ -1446,11 +1448,9 @@ private func buildAnthropicHttpClient(
     isOAuthToken: Bool,
     isFederated: Bool,
     extraHeaders: ProviderHeaders,
-    baseUrl: String,
     metadataUserId: String?,
-    supportsLongCacheRetention: Bool,
-    cacheRetention: CacheRetention?,
-    env: [String: String]?,
+    cacheTtl: String?,
+    cacheEnabled: Bool,
     supportsEagerToolInputStreaming: Bool,
     supportsCacheControlOnTools: Bool,
     thinkingDisabled: Bool,
@@ -1466,8 +1466,6 @@ private func buildAnthropicHttpClient(
             merged.updateValue("cli", forKey: "x-app")
         }
     }
-    let cacheTtl = anthropicCacheTtl(baseUrl: baseUrl, supportsLongCacheRetention: supportsLongCacheRetention,
-        cacheRetention: cacheRetention, env: env)
     let base: any HTTPClient = if let providerHTTPClient {
         ProviderAnthropicHTTPClient(base: providerHTTPClient)
     } else {
@@ -1477,6 +1475,7 @@ private func buildAnthropicHttpClient(
         base: base,
         extraHeaders: merged,
         cacheTtl: cacheTtl,
+        cacheEnabled: cacheEnabled,
         metadataUserId: metadataUserId,
         supportsEagerToolInputStreaming: supportsEagerToolInputStreaming,
         supportsCacheControlOnTools: supportsCacheControlOnTools,
@@ -1591,7 +1590,7 @@ private func inferCopilotInitiator(_ messages: [Message]) -> String {
 }
 
 /// Builds dynamic headers for GitHub Copilot requests.
-private func buildCopilotDynamicHeaders(messages: [Message]) -> [String: String] {
+func buildCopilotDynamicHeaders(messages: [Message]) -> [String: String] {
     var headers: [String: String] = [
         "X-Initiator": inferCopilotInitiator(messages),
         "Openai-Intent": "conversation-edits",
@@ -1606,6 +1605,7 @@ private struct AnthropicHeaderInjectingHTTPClient: HTTPClient {
     let base: HTTPClient
     let extraHeaders: ProviderHeaders
     let cacheTtl: String?
+    let cacheEnabled: Bool
     let metadataUserId: String?
     let supportsEagerToolInputStreaming: Bool
     let supportsCacheControlOnTools: Bool
@@ -1667,6 +1667,7 @@ private struct AnthropicHeaderInjectingHTTPClient: HTTPClient {
             body: body,
             ttl: cacheTtl,
             metadataUserId: metadataUserId,
+            cacheEnabled: cacheEnabled,
             supportsEagerToolInputStreaming: supportsEagerToolInputStreaming,
             supportsCacheControlOnTools: supportsCacheControlOnTools,
             thinkingDisabled: thinkingDisabled,
@@ -1687,6 +1688,7 @@ func injectAnthropicRequestBody(
     body: Data?,
     ttl: String?,
     metadataUserId: String?,
+    cacheEnabled: Bool = true,
     supportsEagerToolInputStreaming: Bool = false,
     supportsCacheControlOnTools: Bool = true,
     thinkingDisabled: Bool = false,
@@ -1703,7 +1705,7 @@ func injectAnthropicRequestBody(
         return nil
     }
 
-    if let system = payload["system"] {
+    if cacheEnabled, let system = payload["system"] {
         if let text = system as? String {
             payload["system"] = [cacheTextObject(text: text, ttl: ttl)]
         } else if var list = system as? [[String: Any]] {
@@ -1750,7 +1752,7 @@ func injectAnthropicRequestBody(
         payload["messages"] = messages
     }
 
-    if var messages = payload["messages"] as? [[String: Any]],
+    if cacheEnabled, var messages = payload["messages"] as? [[String: Any]],
        let lastIndex = messages.indices.last {
         var last = messages[lastIndex]
         if (last["role"] as? String) == "user" || (last["role"] as? String) == "system" {
@@ -1798,7 +1800,7 @@ func injectAnthropicRequestBody(
                 guard let name = tools[index]["name"] as? String else { return false }
                 return initialToolNames.contains(name)
             }
-            if supportsCacheControlOnTools, let initialLastIndex {
+            if cacheEnabled, supportsCacheControlOnTools, let initialLastIndex {
                 tools[initialLastIndex] = ensureCacheControl(in: tools[initialLastIndex], ttl: ttl)
             }
             let placeholder: [String: Any] = [
@@ -1808,7 +1810,7 @@ func injectAnthropicRequestBody(
                 "defer_loading": true,
             ]
             tools.insert(placeholder, at: (initialLastIndex ?? -1) + 1)
-        } else if supportsCacheControlOnTools, let lastToolIndex = tools.indices.last {
+        } else if cacheEnabled, supportsCacheControlOnTools, let lastToolIndex = tools.indices.last {
             let lastTool = tools[lastToolIndex]
             if lastTool["cache_control"] == nil {
                 tools[lastToolIndex] = ensureCacheControl(in: lastTool, ttl: ttl)

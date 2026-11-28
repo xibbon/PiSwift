@@ -16,6 +16,8 @@ public struct OAuthCredentials: Sendable, Codable {
     public var email: String?
     public var accountId: String?
     public var availableModelIds: [String]?
+    /// Classifier IDs from the account catalog. `nil` means the credential has no recorded list.
+    public var availableClassifierModelIds: [String]?
     public var clientId: String?
     public var scopes: [String]?
     public var env: [String: String]?
@@ -29,6 +31,7 @@ public struct OAuthCredentials: Sendable, Codable {
         email: String? = nil,
         accountId: String? = nil,
         availableModelIds: [String]? = nil,
+        availableClassifierModelIds: [String]? = nil,
         clientId: String? = nil,
         scopes: [String]? = nil,
         env: [String: String]? = nil
@@ -41,6 +44,7 @@ public struct OAuthCredentials: Sendable, Codable {
         self.email = email
         self.accountId = accountId
         self.availableModelIds = availableModelIds
+        self.availableClassifierModelIds = availableClassifierModelIds
         self.clientId = clientId
         self.scopes = scopes
         self.env = env
@@ -1225,11 +1229,15 @@ public func refreshGitHubCopilotToken(
         enterpriseDomain: enterpriseDomain,
         signal: signal
     )
-    credentials.availableModelIds = try await fetchAvailableGitHubCopilotModelIds(
+    let models = try await fetchGitHubCopilotModels(
         token: credentials.access,
         enterpriseDomain: enterpriseDomain,
-        signal: signal
+        signal: signal,
+        maxRetries: 0,
+        maxElapsedMs: 0
     )
+    credentials.availableModelIds = models.availableModelIds
+    credentials.availableClassifierModelIds = models.classifierModelIds
     return credentials
 }
 
@@ -1277,6 +1285,7 @@ func parseAvailableCopilotModelIds(_ raw: Any, allowPolicyFallback: Bool) throws
 
 struct GitHubCopilotModelCatalog: Sendable {
     let availableModelIds: [String]
+    let classifierModelIds: [String]
     let policyModelIds: [String]
 }
 
@@ -1285,22 +1294,21 @@ func parseGitHubCopilotModelCatalog(_ raw: Any, allowPolicyFallback: Bool) throw
         throw OAuthError.tokenExchangeFailed("Invalid Copilot models response")
     }
     let knownIds = Set(getModels(provider: .githubCopilot).map(\.id))
-    let models: [(id: String, picker: Bool, policy: String?)] = data.compactMap { rawItem in
+    let models: [(id: String, type: String?, picker: Bool, policy: String?)] = data.compactMap { rawItem in
         guard let item = rawItem as? [String: Any], let id = item["id"] as? String else { return nil }
-        let supports = (item["capabilities"] as? [String: Any])?["supports"] as? [String: Any]
+        let capabilities = item["capabilities"] as? [String: Any]
+        let supports = capabilities?["supports"] as? [String: Any]
         guard jsonBoolean(supports?["tool_calls"]) != false else { return nil }
-        return (id, jsonBoolean(item["model_picker_enabled"]) == true, (item["policy"] as? [String: Any])?["state"] as? String)
+        return (id, capabilities?["type"] as? String, jsonBoolean(item["model_picker_enabled"]) == true,
+                (item["policy"] as? [String: Any])?["state"] as? String)
     }
     let pickerIds = models.filter { $0.picker && $0.policy != "disabled" }.map(\.id)
     let usePolicyFallback = allowPolicyFallback && pickerIds.isEmpty
     return GitHubCopilotModelCatalog(
         availableModelIds: usePolicyFallback ? models.filter { $0.policy == "enabled" }.map(\.id) : pickerIds,
+        classifierModelIds: models.filter { $0.type == "decisions" && $0.policy != "disabled" }.map(\.id),
         policyModelIds: models.filter { $0.policy == "unconfigured" && knownIds.contains($0.id) && ($0.picker || usePolicyFallback) }.map(\.id)
     )
-}
-
-private func fetchAvailableGitHubCopilotModelIds(token: String, enterpriseDomain: String?, signal: CancellationToken?) async throws -> [String] {
-    try await fetchGitHubCopilotModels(token: token, enterpriseDomain: enterpriseDomain, signal: signal, maxRetries: 0, maxElapsedMs: 0).availableModelIds
 }
 
 private func fetchGitHubCopilotModels(token: String, enterpriseDomain: String?, signal: CancellationToken?, maxRetries: Int, maxElapsedMs: Int) async throws -> GitHubCopilotModelCatalog {
@@ -1408,6 +1416,7 @@ public func loginGitHubCopilot(_ callbacks: OAuthLoginCallbacks) async throws ->
     }
     var seen = Set<String>()
     credentials.availableModelIds = (models.availableModelIds + enabledModelIds).filter { seen.insert($0).inserted }
+    credentials.availableClassifierModelIds = models.classifierModelIds
 
     return credentials
 }

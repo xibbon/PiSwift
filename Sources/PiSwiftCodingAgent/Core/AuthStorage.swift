@@ -23,6 +23,8 @@ public struct OAuthCredential: Sendable {
     public var email: String?
     public var accountId: String?
     public var availableModelIds: [String]?
+    /// Classifier IDs from the account catalog. `nil` means the credential has no recorded list.
+    public var availableClassifierModelIds: [String]?
     public var clientId: String?
     public var scopes: [String]?
     public var env: [String: String]?
@@ -36,6 +38,7 @@ public struct OAuthCredential: Sendable {
         email: String? = nil,
         accountId: String? = nil,
         availableModelIds: [String]? = nil,
+        availableClassifierModelIds: [String]? = nil,
         clientId: String? = nil,
         scopes: [String]? = nil,
         env: [String: String]? = nil
@@ -48,6 +51,7 @@ public struct OAuthCredential: Sendable {
         self.email = email
         self.accountId = accountId
         self.availableModelIds = availableModelIds
+        self.availableClassifierModelIds = availableClassifierModelIds
         self.clientId = clientId
         self.scopes = scopes
         self.env = env
@@ -950,6 +954,7 @@ public final class AuthStorage: Sendable {
                 let email = dict["email"] as? String
                 let accountId = dict["accountId"] as? String
                 let availableModelIds = dict["availableModelIds"] as? [String]
+                let availableClassifierModelIds = dict["availableClassifierModelIds"] as? [String]
                 let clientId = dict["clientId"] as? String
                 let scopes = dict["scopes"] as? [String]
                 loaded[provider] = .oauth(OAuthCredential(
@@ -961,6 +966,7 @@ public final class AuthStorage: Sendable {
                     email: email,
                     accountId: accountId,
                     availableModelIds: availableModelIds,
+                    availableClassifierModelIds: availableClassifierModelIds,
                     clientId: clientId,
                     scopes: scopes,
                     env: dict["env"] as? [String: String]
@@ -988,6 +994,7 @@ public final class AuthStorage: Sendable {
                 if let email = oauth.email { entry["email"] = email }
                 if let accountId = oauth.accountId { entry["accountId"] = accountId }
                 if let availableModelIds = oauth.availableModelIds { entry["availableModelIds"] = availableModelIds }
+                if let ids = oauth.availableClassifierModelIds { entry["availableClassifierModelIds"] = ids }
                 if let clientId = oauth.clientId { entry["clientId"] = clientId }
                 if let scopes = oauth.scopes { entry["scopes"] = scopes }
                 if let env = oauth.env { entry["env"] = env }
@@ -1094,6 +1101,7 @@ public final class AuthStorage: Sendable {
                         email: oauth.email,
                         accountId: oauth.accountId,
                         availableModelIds: oauth.availableModelIds,
+                        availableClassifierModelIds: oauth.availableClassifierModelIds,
                         clientId: oauth.clientId,
                         scopes: oauth.scopes,
                         env: oauth.env
@@ -1154,6 +1162,7 @@ public final class AuthStorage: Sendable {
                 email: oauth.email,
                 accountId: oauth.accountId,
                 availableModelIds: oauth.availableModelIds,
+                availableClassifierModelIds: oauth.availableClassifierModelIds,
                 clientId: oauth.clientId,
                 scopes: oauth.scopes,
                 env: oauth.env
@@ -1207,6 +1216,7 @@ private extension OAuthCredential {
             email: credentials.email,
             accountId: credentials.accountId,
             availableModelIds: credentials.availableModelIds,
+            availableClassifierModelIds: credentials.availableClassifierModelIds,
             clientId: credentials.clientId,
             scopes: credentials.scopes,
             env: credentials.env
@@ -1225,6 +1235,7 @@ private extension OAuthCredential {
             email: email,
             accountId: accountId,
             availableModelIds: availableModelIds,
+            availableClassifierModelIds: availableClassifierModelIds,
             clientId: clientId,
             scopes: scopes,
             env: env

@@ -808,11 +808,10 @@ func findModelDefaults(_ models: [Model], modelId: String, api: Api? = nil) -> M
 }
 
 private func normalizeProviderModel(_ model: Model) -> Model {
-    guard model.provider == OAuthProvider.githubCopilot.rawValue else { return model }
+    // Copilot Responses uses the compatibility values supplied by the model catalog.
+    guard model.provider == OAuthProvider.githubCopilot.rawValue, model.api != .openAIResponses else { return model }
 
-    let api = model.api
     let copilotCompat = mergeCompat(
-        model.compat,
         OpenAICompat(
             supportsStore: false,
             supportsDeveloperRole: false,
@@ -820,13 +819,14 @@ private func normalizeProviderModel(_ model: Model) -> Model {
             supportsUsageInStreaming: false,
             supportsStrictMode: false,
             sendSessionIdHeader: false
-        )
+        ),
+        model.compat
     )
 
     return Model(
         id: model.id,
         name: model.name,
-        api: api,
+        api: model.api,
         provider: model.provider,
         baseUrl: model.baseUrl,
         reasoning: model.reasoning,
@@ -1366,8 +1366,16 @@ public final class ModelRegistry: Sendable {
             return false
         }
         if case .chat(let chat) = model { return await isAvailable(chat) }
+        guard isAllowedByCopilotCatalog(model) else { return false }
         if requestConfiguration(provider: model.provider).key != nil { return hasProviderConfiguredAuth(model.provider) }
         return hasProviderConfiguredAuth(model.provider) || !(model.catalog.headers?.isEmpty ?? true)
+    }
+
+    private func isAllowedByCopilotCatalog(_ model: AnyModel) -> Bool {
+        guard model.provider == OAuthProvider.githubCopilot.rawValue,
+              case .oauth(let oauth) = authStorage.get(model.provider) else { return true }
+        let ids = model.type == .classifier ? oauth.availableClassifierModelIds : oauth.availableModelIds
+        return ids?.contains(model.id) ?? true
     }
 
     /// Merge the registry default below the request identity.
@@ -1408,6 +1416,7 @@ public final class ModelRegistry: Sendable {
                                     stopReason: options?.signal?.isCancelled == true ? .aborted : .error,
                                     errorMessage: auth.error)
         }
+        // As upstream models.ts: the account's Copilot classifier list filters availability only; a direct call is sent.
         var request = withClientIdentity(options ?? ClassifierOptions(), resolveClientIdentity())
         request.env = mergeConfigEnvironment(auth.env, request.env)
         request.apiKey = request.apiKey ?? auth.apiKey

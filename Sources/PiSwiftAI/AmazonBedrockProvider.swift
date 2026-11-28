@@ -763,17 +763,6 @@ private func buildSystemPrompt(_ systemPrompt: String?, model: Model, cacheReten
     return blocks
 }
 
-/// v0.70.3: when the Bedrock `model.id` is an inference-profile ARN (no "claude" in the ARN),
-/// fall back to `model.name` for capability detection so prompt-caching and adaptive-thinking
-/// checks still match the underlying Claude model.
-private func bedrockCapabilityIdentifier(_ model: Model) -> String {
-    let id = model.id.lowercased()
-    if id.hasPrefix("arn:") || id.contains("inference-profile") {
-        return model.name.lowercased()
-    }
-    return id
-}
-
 func supportsPromptCaching(model: Model, env: [String: String]? = nil) -> Bool {
     let candidates = bedrockModelMatchCandidates(model)
     guard candidates.contains(where: { $0.contains("claude") }) else {
@@ -785,9 +774,26 @@ func supportsPromptCaching(model: Model, env: [String: String]? = nil) -> Bool {
     }
 }
 
-private func supportsThinkingSignature(model: Model) -> Bool {
-    let id = bedrockCapabilityIdentifier(model)
-    return id.contains("anthropic.claude") || id.contains("anthropic/claude") || id.contains("claude")
+enum BedrockReasoningFormat {
+    case claude
+    case gpt
+    case gptOSS
+    case mappedFlat
+
+    init(model: Model) {
+        if isAnthropicClaudeModel(model) {
+            self = .claude
+            return
+        }
+        let candidates = bedrockModelMatchCandidates(model)
+        if candidates.contains(where: { $0.contains("gpt-oss") }) {
+            self = .gptOSS
+        } else if candidates.contains(where: { $0.contains("gpt-") }) {
+            self = .gpt
+        } else {
+            self = .mappedFlat
+        }
+    }
 }
 
 private func bedrockModelMatchCandidates(_ model: Model) -> [String] {
@@ -967,31 +973,28 @@ private func convertAssistantContent(_ blocks: [ContentBlock], model: Model) -> 
             ]
             converted.append(BedrockContentBlock(payload: AnyCodable(payload)))
         case .thinking(let thinking):
+            guard model.compat?.supportsReasoningReplay != false else { continue }
             if thinking.redacted == true {
                 if let signature = thinking.thinkingSignature, let bytes = Data(base64Encoded: signature), !bytes.isEmpty {
                     converted.append(BedrockContentBlock(payload: AnyCodable(["reasoningContent": ["redactedContent": bytes.base64EncodedString()]])))
                 }
                 continue
             }
-            let trimmed = thinking.thinking.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty { continue }
-            // If thinking signature is missing/empty, fall back to plain text block
-            // to prevent API rejection on replayed messages.
-            if supportsThinkingSignature(model: model),
-               let signature = thinking.thinkingSignature,
-               !signature.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let reasoningText: [String: Any] = ["text": sanitizeSurrogates(thinking.thinking), "signature": signature]
-                let payload: [String: Any] = [
-                    "reasoningContent": [
-                        "reasoningText": reasoningText,
-                    ],
-                ]
-                converted.append(BedrockContentBlock(payload: AnyCodable(payload)))
-            } else {
-                // Fallback: emit as plain text when no valid signature
-                let textPayload: [String: Any] = ["text": sanitizeSurrogates(thinking.thinking)]
-                converted.append(BedrockContentBlock(payload: AnyCodable(textPayload)))
+            let text = sanitizeSurrogates(thinking.thinking)
+            guard !trimJavaScriptWhitespace(text).isEmpty else { continue }
+
+            var reasoningText = ["text": text]
+            if isAnthropicClaudeModel(model) {
+                // Claude requires a signature to replay reasoning as a reasoning block.
+                guard let signature = thinking.thinkingSignature, !trimJavaScriptWhitespace(signature).isEmpty else {
+                    converted.append(BedrockContentBlock(payload: AnyCodable(["text": text])))
+                    continue
+                }
+                reasoningText["signature"] = signature
             }
+            converted.append(BedrockContentBlock(payload: AnyCodable([
+                "reasoningContent": ["reasoningText": reasoningText],
+            ])))
         default:
             break
         }
@@ -1084,26 +1087,29 @@ private func convertToolConfig(
 }
 
 func buildAdditionalModelRequestFields(model: Model, options: BedrockOptions) -> [String: AnyCodable]? {
-    guard let reasoning = options.reasoning, model.reasoning else { return nil }
-    // v0.70.3: use capability identifier so inference-profile ARNs still detect Claude.
-    let capabilityId = bedrockCapabilityIdentifier(model)
-    guard isAnthropicClaudeModel(model) || capabilityId.contains("claude") else {
-        let candidates = bedrockModelMatchCandidates(model)
-        if candidates.contains(where: { $0.contains("gpt-oss") }) {
-            let effort: String
-            switch reasoning {
-            case .minimal, .low: effort = "low"
-            case .medium: effort = "medium"
-            case .high, .xhigh, .max: effort = "high"
-            }
-            return ["reasoning_effort": AnyCodable(effort)]
+    guard model.reasoning else { return nil }
+    let format = BedrockReasoningFormat(model: model)
+    if format == .mappedFlat {
+        let level = options.reasoning.map(ModelThinkingLevel.init) ?? .off
+        // Converse forwards this field without validation. Use only explicit model mappings.
+        guard let effort = model.thinkingLevelMap?[level] ?? nil else { return nil }
+        return ["reasoning_effort": AnyCodable(effort)]
+    }
+
+    guard let reasoning = options.reasoning else { return nil }
+    if format == .gptOSS {
+        let effort: String
+        switch reasoning {
+        case .minimal, .low: effort = "low"
+        case .medium: effort = "medium"
+        case .high, .xhigh, .max: effort = "high"
         }
-        if candidates.contains(where: { $0.contains("gpt-") }) {
-            let mapped = model.thinkingLevelMap?[ModelThinkingLevel(reasoning)] ?? nil
-            let effort = mapped ?? (reasoning == .minimal ? "low" : reasoning.rawValue)
-            return ["reasoning": AnyCodable(["effort": effort])]
-        }
-        return nil
+        return ["reasoning_effort": AnyCodable(effort)]
+    }
+    if format == .gpt {
+        let mapped = model.thinkingLevelMap?[ModelThinkingLevel(reasoning)] ?? nil
+        let effort = mapped ?? (reasoning == .minimal ? "low" : reasoning.rawValue)
+        return ["reasoning": AnyCodable(["effort": effort])]
     }
 
     var result: [String: Any] = [:]

@@ -92,7 +92,7 @@ private func decisionsAnswers(_ value: Any?, context: ClassifierContext) throws 
     return answers
 }
 
-/// Classification through OpenAI's Decisions API. This route requires an OpenAI API key.
+/// Classification through the OpenAI Decisions API.
 public func classifyOpenAIDecisions(model: ClassifierModel, context: ClassifierContext,
                                    options: ClassifierOptions? = nil) async -> ClassifierResult {
     var output = ClassifierResult(api: model.api, provider: model.provider, model: model.id)
@@ -101,7 +101,8 @@ public func classifyOpenAIDecisions(model: ClassifierModel, context: ClassifierC
             throw ClassifierError(message: "Unsupported classifier API: \(model.api.rawValue)")
         }
         let base = model.baseUrl.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
-        guard let baseURL = URL(string: base + "/"), baseURL.scheme != nil,
+        let prefix = model.provider == OAuthProvider.githubCopilot.rawValue ? "/v1" : ""
+        guard let baseURL = URL(string: base + prefix + "/"), baseURL.scheme != nil,
               let url = URL(string: "decisions", relativeTo: baseURL)?.absoluteURL else {
             throw ClassifierError(message: "Invalid classifier base URL: \(model.baseUrl)")
         }
