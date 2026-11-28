@@ -532,6 +532,7 @@ public enum OpenAICompatThinkingFormat: String, Sendable, Codable {
     /// Baseten uses configurable `chat_template_args` and `reasoning_effort` when supported.
     case baseten
     case stringThinking = "string-thinking"
+    /// Deprecated alias for `.deepseek` in custom `models.json` files.
     case antLing = "ant-ling"
 }
 

@@ -40,12 +40,14 @@ private let retryableProviderErrorPatterns = [
 
     // Wrapper/provider text for transient upstream failures.
     "provider.?returned.?(?:an.?)?error",
+    "returned an empty response",
     "exceeded request buffer limit while retrying upstream",
     "unable to forward upstream",
     "upstream.?request.?failed",
     "upstream_stream_read_error",
     "stream was interrupted",
     "http/?2 stream failed",
+    "provider finish_reason: error",
 
     // Network, proxy, and fetch transport failures.
     "network.?error",

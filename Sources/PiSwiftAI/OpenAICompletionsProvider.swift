@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 import OpenAI
 
 private final class StreamingCompletionsToolCall {
@@ -48,14 +47,17 @@ public func streamOpenAICompletions(
         )
 
         var streamedReasoningDetails: [[String: AnyCodable]] = []
+        var streamedReasoningField: String?
+        var streamedReasoningOpaque: String?
         var thinkingBlockIndex: Int?
-        func applyStreamedReasoningDetails() {
-            guard !streamedReasoningDetails.isEmpty,
-                  let index = thinkingBlockIndex,
-                  case .thinking(var thinking) = output.content[index],
-                  let data = try? JSONEncoder().encode(streamedReasoningDetails),
-                  let signature = String(data: data, encoding: .utf8) else { return }
-            thinking.thinkingSignature = signature
+        func applyStreamedReplayData() {
+            guard let index = thinkingBlockIndex,
+                  case .thinking(var thinking) = output.content[index] else { return }
+            if !streamedReasoningDetails.isEmpty {
+                thinking.thinkingSignature = encodeThinkingSignature(.details(streamedReasoningDetails))
+            } else if let streamedReasoningOpaque {
+                thinking.thinkingSignature = encodeThinkingSignature(.opaque(field: streamedReasoningField, value: streamedReasoningOpaque))
+            }
             output.content[index] = .thinking(thinking)
         }
         func ensureThinkingBlock(signature: String) -> Int {
@@ -101,6 +103,8 @@ public func streamOpenAICompletions(
             var toolCallBlocksById: [String: Int] = [:]
             var streamingToolCalls: [Int: StreamingCompletionsToolCall] = [:]
             var hasFinishReason = false
+            let isOpenRouter = isOpenRouterModel(provider: model.provider, baseUrl: model.baseUrl)
+            var nativeFinishReason: String?
 
             func ensureToolCallBlock(streamIndex: Int?, id: String?, name: String, custom: Bool) -> Int {
                 var contentIndex = streamIndex.flatMap { toolCallBlocksByIndex[$0] }
@@ -170,12 +174,20 @@ public func streamOpenAICompletions(
                 }
 
                 guard let choice = result.choices.first else { continue }
+                if isOpenRouter, let nativeReason = chunk.rawNativeFinishReason {
+                    nativeFinishReason = nativeReason
+                }
                 if let finishReason = chunk.rawFinishReason, !finishReason.isEmpty {
                     output.rawStopReason = finishReason
                     let result = mapStopReason(finishReason)
                     output.stopReason = result.stopReason
                     if let errorMessage = result.errorMessage {
                         output.errorMessage = errorMessage
+                    }
+                    if let nativeFinishReason {
+                        applyOpenRouterNativeFinishReason(
+                            &output, finishReason: finishReason, nativeReason: nativeFinishReason
+                        )
                     }
                     hasFinishReason = true
                 }
@@ -185,12 +197,17 @@ public func streamOpenAICompletions(
                 if let reasoning = chunk.reasoning, !reasoning.text.isEmpty {
                     let signature = model.provider == "opencode-go" && reasoning.field == "reasoning"
                         ? "reasoning_content" : reasoning.field
+                    streamedReasoningField = signature
                     let index = ensureThinkingBlock(signature: signature)
                     if case .thinking(var thinking) = output.content[index] {
                         thinking.thinking += reasoning.text
                         output.content[index] = .thinking(thinking)
                         stream.push(.thinkingDelta(contentIndex: index, delta: reasoning.text, partial: output))
                     }
+                }
+                if let opaque = chunk.reasoningOpaque, !opaque.isEmpty {
+                    _ = ensureThinkingBlock(signature: "")
+                    streamedReasoningOpaque = opaque
                 }
                 for detail in chunk.reasoningDetails {
                     _ = ensureThinkingBlock(signature: "")
@@ -255,7 +272,7 @@ public func streamOpenAICompletions(
                 }
             }
 
-            applyStreamedReasoningDetails()
+            applyStreamedReplayData()
             for index in output.content.indices {
                 switch output.content[index] {
                 case .text(let text):
@@ -298,6 +315,9 @@ public func streamOpenAICompletions(
                     return false
                 } ? .toolUse : .stop
             }
+            if let nativeFinishReason {
+                flagOpenRouterEmptyStop(&output, nativeReason: nativeFinishReason)
+            }
             if output.stopReason == .error {
                 throw OpenAICompletionsStreamError.apiError(output.errorMessage ?? "Provider returned an error stop reason")
             }
@@ -308,7 +328,7 @@ public func streamOpenAICompletions(
             stream.push(.done(reason: output.stopReason, message: output))
             stream.end()
         } catch {
-            applyStreamedReasoningDetails()
+            applyStreamedReplayData()
             output.stopReason = options.signal?.isCancelled == true ? .aborted : .error
             output.errorMessage = describeOpenAIError(error)
             stream.push(.error(reason: output.stopReason, error: output))
@@ -336,6 +356,8 @@ func mapStopReason(_ reason: String) -> StopReasonResult {
         return StopReasonResult(stopReason: .error, errorMessage: "Provider finish_reason: content_filter")
     case "network_error":
         return StopReasonResult(stopReason: .error, errorMessage: "Provider finish_reason: network_error")
+    case "error":
+        return StopReasonResult(stopReason: .error, errorMessage: "Provider finish_reason: error")
     default:
         return StopReasonResult(stopReason: .error, errorMessage: "Provider stopped with: \(reason)")
     }
@@ -396,13 +418,13 @@ private func detectCompat(model: Model) -> ResolvedOpenAICompat {
     let isNvidia = provider == "nvidia" || baseUrl.contains("integrate.api.nvidia.com")
     let isAntLing = provider == "ant-ling" || baseUrl.contains("api.ant-ling.com")
 
-    let isNonStandard = isCerebras || isGrok || isChutes || isDeepSeek || isZai || isOpencode || isOpenRouter
-    let useMaxTokens = isChutes || isZai || isDeepSeek
+    let isNonStandard = isCerebras || isGrok || isChutes || isDeepSeek || isZai || isOpencode || isOpenRouter || isAntLing
+    let useMaxTokens = isChutes || isZai || isDeepSeek || isAntLing
 
     let thinkingFormat: OpenAICompatThinkingFormat
     if isZai {
         thinkingFormat = .zai
-    } else if isDeepSeek {
+    } else if isDeepSeek || isAntLing {
         thinkingFormat = .deepseek
     } else if isOpenRouter {
         thinkingFormat = .openrouter
@@ -436,7 +458,7 @@ private func detectCompat(model: Model) -> ResolvedOpenAICompat {
     return ResolvedOpenAICompat(
         supportsStore: !isNonStandard,
         supportsDeveloperRole: provider == "openai" || baseUrl.contains("api.openai.com"),
-        supportsReasoningEffort: !isGrok && !isZai,
+        supportsReasoningEffort: !isGrok && !isZai && !isAntLing,
         supportsUsageInStreaming: true,
         supportsFinishReason: true,
         maxTokensField: useMaxTokens ? .maxTokens : .maxCompletionTokens,
@@ -491,7 +513,7 @@ private func resolveCompat(model: Model) -> ResolvedOpenAICompat {
         requiresToolsWithToolHistory: compat.requiresToolsWithToolHistory ?? detected.requiresToolsWithToolHistory,
         requiresThinkingAsText: compat.requiresThinkingAsText ?? detected.requiresThinkingAsText,
         requiresMistralToolIds: compat.requiresMistralToolIds ?? detected.requiresMistralToolIds,
-        thinkingFormat: compat.thinkingFormat ?? detected.thinkingFormat,
+        thinkingFormat: compat.thinkingFormat == .antLing ? .deepseek : (compat.thinkingFormat ?? detected.thinkingFormat),
         chatTemplateKwargs: compat.chatTemplateKwargs ?? detected.chatTemplateKwargs,
         chatTemplateArgs: compat.chatTemplateArgs ?? detected.chatTemplateArgs,
         supportsThinkingTokenBudget: compat.supportsThinkingTokenBudget ?? detected.supportsThinkingTokenBudget,
@@ -918,8 +940,10 @@ private struct OpenAICompletionsStreamChunk {
     let result: ChatStreamResult
     let rawUsage: OpenAICompletionsRawUsage?
     let rawFinishReason: String?
+    let rawNativeFinishReason: String?
     let customToolCalls: [OpenAICompletionsCustomToolCall]
     var reasoning: (field: String, text: String)? = nil
+    var reasoningOpaque: String? = nil
     var reasoningDetails: [[String: AnyCodable]] = []
 }
 
@@ -1086,12 +1110,19 @@ private func buildCompletionsMiddlewares(
     if compat.thinkingFormat == .deepseek, model.reasoning {
         let enabled = options.reasoningEffort != nil
         let mappedEffort: String?
-        if let effort = options.reasoningEffort {
+        if compat.supportsReasoningEffort, let effort = options.reasoningEffort {
             mappedEffort = mappedThinkingLevel(model: model, level: effort) ?? compat.reasoningEffortMap?[effort] ?? effort.rawValue
         } else {
             mappedEffort = nil
         }
-        middlewares.append(OpenAICompletionsDeepSeekMiddleware(enableThinking: enabled, mappedEffort: mappedEffort))
+        let sendDisabled: Bool
+        if let map = model.thinkingLevelMap, case .some(nil) = map[.off] {
+            sendDisabled = false
+        } else {
+            sendDisabled = true
+        }
+        middlewares.append(OpenAICompletionsDeepSeekMiddleware(
+            enableThinking: enabled, sendDisabled: sendDisabled, mappedEffort: mappedEffort))
     }
     if compat.requiresReasoningContentOnAssistantMessages {
         middlewares.append(OpenAICompletionsReasoningContentInjectionMiddleware())
@@ -1701,11 +1732,14 @@ private func resolveChatTemplateKwarg(
 /// and, when reasoning is enabled, `reasoning_effort` mapped via the compat reasoning effort map.
 private struct OpenAICompletionsDeepSeekMiddleware: OpenAIMiddleware {
     let enableThinking: Bool
+    let sendDisabled: Bool
     let mappedEffort: String?
 
     func intercept(request: URLRequest) -> URLRequest {
         return rewritingOpenAIRequestBody(request) { payload in
-            payload["thinking"] = ["type": enableThinking ? "enabled" : "disabled"]
+            if enableThinking || sendDisabled {
+                payload["thinking"] = ["type": enableThinking ? "enabled" : "disabled"]
+            }
             if enableThinking, let mappedEffort {
                 payload["reasoning_effort"] = mappedEffort
             }
@@ -1952,6 +1986,8 @@ private func parseOpenAISseEvent(from chunk: Data) -> OpenAICompletionsStreamChu
         preferFunctionToolCallsOverEmptyCustomPayloads(in: &object)
         let rawUsage = decodeOpenAICompletionsRawUsage(from: object["usage"]) ?? decodeFirstChoiceUsage(from: object["choices"])
         let rawFinishReason = decodeFirstChoiceFinishReason(from: object["choices"])
+        let rawNativeFinishReason = (object["choices"] as? [[String: Any]])?.first
+            .flatMap(readOpenRouterNativeFinishReason)
         normalizeUnknownFinishReason(in: &object, rawFinishReason: rawFinishReason)
         object["object"] = object["object"] ?? "chat.completion.chunk"
         if let normalized = try? JSONSerialization.data(withJSONObject: object, options: []) {
@@ -1960,8 +1996,10 @@ private func parseOpenAISseEvent(from chunk: Data) -> OpenAICompletionsStreamChu
                 result: result,
                 rawUsage: rawUsage,
                 rawFinishReason: rawFinishReason,
+                rawNativeFinishReason: rawNativeFinishReason,
                 customToolCalls: decodeCustomToolCalls(from: object["choices"]),
                 reasoning: decodeCompletionsReasoning(from: object["choices"]),
+                reasoningOpaque: decodeCompletionsReasoningOpaque(from: object["choices"]),
                 reasoningDetails: decodeCompletionsReasoningDetails(from: object["choices"])
             )
         }
@@ -1971,6 +2009,7 @@ private func parseOpenAISseEvent(from chunk: Data) -> OpenAICompletionsStreamChu
         result: result,
         rawUsage: nil,
         rawFinishReason: result.choices.first?.finishReason?.rawValue,
+        rawNativeFinishReason: nil,
         customToolCalls: []
     )
 }
@@ -2088,72 +2127,20 @@ private enum OpenAICompletionsStreamError: Error, LocalizedError {
     }
 }
 
-private func isOpenAIReasoningDetail(_ detail: [String: Any]) -> Bool {
-    if let id = detail["id"], !(id is NSNull), !(id is String) { return false }
-    if let format = detail["format"], !(format is String) { return false }
-    if let index = detail["index"] {
-        guard let number = index as? NSNumber,
-              CFGetTypeID(number) != CFBooleanGetTypeID() else { return false }
-    }
-    switch detail["type"] as? String {
-    case "reasoning.summary":
-        return detail["summary"] is String
-    case "reasoning.encrypted":
-        return detail["data"] is String
-    case "reasoning.text":
-        if let signature = detail["signature"], !(signature is NSNull), !(signature is String) { return false }
-        return detail["text"] is String
-    default:
-        return false
-    }
-}
-
-private func parseOpenAIReasoningDetails(_ signature: String?) -> [[String: AnyCodable]]? {
-    guard let signature, let data = signature.data(using: .utf8),
-          let details = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-          !details.isEmpty, details.allSatisfy(isOpenAIReasoningDetail) else { return nil }
-    return details.map { $0.mapValues(AnyCodable.init) }
-}
-
-private func parseLegacyEncryptedReasoningDetail(_ signature: String?) -> [String: AnyCodable]? {
-    guard let signature, let data = signature.data(using: .utf8),
-          let detail = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          isOpenAIReasoningDetail(detail), detail["type"] as? String == "reasoning.encrypted",
-          let id = detail["id"] as? String, !id.isEmpty,
-          let encrypted = detail["data"] as? String, !encrypted.isEmpty else { return nil }
-    return detail.mapValues(AnyCodable.init)
-}
-
-private func appendOpenAIReasoningDetail(
-    _ detail: [String: AnyCodable], to details: inout [[String: AnyCodable]]
-) {
-    let type = detail["type"]?.value as? String
-    if let last = details.indices.last, details[last]["type"]?.value as? String == type,
-       type == "reasoning.text" || type == "reasoning.summary" {
-        let field = type == "reasoning.text" ? "text" : "summary"
-        let text = (details[last][field]?.value as? String ?? "") + (detail[field]?.value as? String ?? "")
-        details[last][field] = AnyCodable(text)
-        if type == "reasoning.text", (details[last]["signature"]?.value as? String ?? "").isEmpty {
-            details[last]["signature"] = detail["signature"]
-        }
-        for key in ["id", "index"] where details[last][key] == nil || details[last][key]?.value is NSNull {
-            details[last][key] = detail[key]
-        }
-        if (details[last]["format"]?.value as? String ?? "").isEmpty {
-            details[last]["format"] = detail["format"]
-        }
-    } else {
-        details.append(detail)
-    }
-}
-
 private func decodeCompletionsReasoning(from choices: Any?) -> (field: String, text: String)? {
     guard let choice = (choices as? [[String: Any]])?.first,
           let delta = choice["delta"] as? [String: Any] else { return nil }
-    for field in ["reasoning_content", "reasoning", "reasoning_text"] {
+    for field in openAICompletionsReasoningFields {
         if let text = delta[field] as? String, !text.isEmpty { return (field, text) }
     }
     return nil
+}
+
+private func decodeCompletionsReasoningOpaque(from choices: Any?) -> String? {
+    guard let choice = (choices as? [[String: Any]])?.first,
+          let delta = choice["delta"] as? [String: Any],
+          let opaque = delta["reasoning_opaque"] as? String, !opaque.isEmpty else { return nil }
+    return opaque
 }
 
 private func decodeCompletionsReasoningDetails(from choices: Any?) -> [[String: AnyCodable]] {
@@ -2173,20 +2160,32 @@ private func completionsReplayFields(
         if case .thinking(let thinking) = block { return thinking }
         return nil
     }
-    let signed = thinkingBlocks.lazy.compactMap { parseOpenAIReasoningDetails($0.thinkingSignature) }.first
-    let legacy = assistant.content.compactMap { block -> [String: AnyCodable]? in
-        guard case .toolCall(let toolCall) = block else { return nil }
-        return parseLegacyEncryptedReasoningDetail(toolCall.thoughtSignature)
+    let toolCalls = assistant.content.compactMap { block -> ToolCall? in
+        if case .toolCall(let toolCall) = block { return toolCall }
+        return nil
     }
-    if let details = signed ?? (legacy.isEmpty ? nil : legacy) {
+    let replay = resolveReasoningReplay(thinkingBlocks: thinkingBlocks, toolCalls: toolCalls)
+    if case .details(let details) = replay {
         return ["reasoning_details": AnyCodable(details.map { $0.mapValues(\.value) })]
     }
-    guard !requiresThinkingAsText else { return [:] }
-    let nonEmpty = thinkingBlocks.filter { !$0.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    guard var signature = nonEmpty.first?.thinkingSignature else { return [:] }
-    if model.provider == "opencode-go", signature == "reasoning" { signature = "reasoning_content" }
-    guard ["reasoning", "reasoning_content", "reasoning_text"].contains(signature) else { return [:] }
-    return [signature: AnyCodable(nonEmpty.map(\.thinking).joined(separator: "\n"))]
+    var fields: [String: AnyCodable] = [:]
+    if !requiresThinkingAsText {
+        let nonEmpty = thinkingBlocks.filter { !$0.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let field: String?
+        switch replay {
+        case .field(let name): field = name
+        case .opaque(let name, _): field = name
+        default: field = nil
+        }
+        if var field, !nonEmpty.isEmpty {
+            if model.provider == "opencode-go", field == "reasoning" { field = "reasoning_content" }
+            fields[field] = AnyCodable(nonEmpty.map(\.thinking).joined(separator: "\n"))
+        }
+    }
+    if case .opaque(_, let opaque) = replay {
+        fields["reasoning_opaque"] = AnyCodable(opaque)
+    }
+    return fields
 }
 
 private struct OpenAICompletionsReplayMiddleware: OpenAIMiddleware {
