@@ -404,8 +404,14 @@ func mapGoogleStopReason(_ reason: String) -> StopReasonResult {
         return StopReasonResult(stopReason: .stop)
     case "MAX_TOKENS", "CONTINUATION":
         return StopReasonResult(stopReason: .length)
-    default:
+    case "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "SAFETY", "IMAGE_SAFETY",
+         "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION", "IMAGE_OTHER", "RECITATION",
+         "FINISH_REASON_UNSPECIFIED", "OTHER", "LANGUAGE", "MALFORMED_FUNCTION_CALL",
+         "UNEXPECTED_TOOL_CALL", "TOO_MANY_TOOL_CALLS", "NO_IMAGE", "MISSING_THOUGHT_SIGNATURE",
+         "MALFORMED_RESPONSE", "ESCALATION", "PUP_LIMITED_DISABLED", "MODEL_ARMOR":
         return StopReasonResult(stopReason: .error, errorMessage: "Provider stopped with: \(reason)")
+    default:
+        return StopReasonResult(stopReason: .error, errorMessage: "Unhandled stop reason: \(reason)")
     }
 }
 

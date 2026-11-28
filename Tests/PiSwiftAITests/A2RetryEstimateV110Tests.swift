@@ -32,7 +32,7 @@ private func a2UsageMessage(timestamp: Int64 = 100, tokens: Int = 0, error: Stri
         #expect(message.stopReason == .error)
         #expect(isRetryableAssistantError(message) == (reason == "error"))
         #expect(message.errorMessage == (reason == "error"
-            ? "Provider stopped with: error (server error)" : "Provider stopped with: unmapped_error"))
+            ? "Provider stopped with: error" : "Provider stopped with: unmapped_error"))
     }
 
     // Upstream provider-retry.test.ts: the same status still retries by default.

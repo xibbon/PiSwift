@@ -34,6 +34,16 @@ private func v140ResponsesFailure(model: Model, client: V140ErrorHTTPClient) asy
 }
 
 @Suite struct ResponsesErrorV140Tests {
+    @Test(.timeLimit(.minutes(1)))
+    func unknownTerminalStatusUsesUnhandledText() async throws {
+        let body = #"data: {"type":"response.completed","response":{"id":"resp_future","status":"future_status"}}"# + "\n\n"
+        let client = V140ErrorHTTPClient(status: 200, body: body)
+        let output = await v140ResponsesFailure(model: v140ResponsesModel(), client: client)
+        #expect(output.stopReason == .error)
+        #expect(output.rawStopReason == "future_status")
+        #expect(output.errorMessage == "Unhandled stop reason: future_status")
+    }
+
     // openai-responses.ts:40,267: use the exact workspace admin hint for HTTP and SSE.
     @Test(arguments: [false, true])
     func businessWorkspaceLimitHint(_ streamed: Bool) async throws {

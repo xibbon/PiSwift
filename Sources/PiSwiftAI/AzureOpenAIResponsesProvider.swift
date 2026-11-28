@@ -404,7 +404,12 @@ public func streamAzureOpenAIResponses(
             _ = client
             _ = query
             output.stopReason = options.signal?.isCancelled == true ? .aborted : .error
-            output.errorMessage = describeOpenAIError(error, provider: "Azure OpenAI")
+            if let message = output.errorMessage,
+               message.hasPrefix("Unhandled stop reason: ") {
+                output.errorMessage = message
+            } else {
+                output.errorMessage = describeOpenAIError(error, provider: "Azure OpenAI")
+            }
             stream.push(.error(reason: output.stopReason, error: output))
             stream.end()
         }

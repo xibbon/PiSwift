@@ -23,8 +23,8 @@ private let overflowPatterns: [NSRegularExpression] = [
     try! NSRegularExpression(pattern: "^(?:[\\w -]+ API error \\(413\\):|413(?:\\s|:|$))", options: [.caseInsensitive]),
     try! NSRegularExpression(pattern: "model_context_window_exceeded", options: [.caseInsensitive]),
     try! NSRegularExpression(pattern: "too large for model with \\d+ maximum context length", options: [.caseInsensitive]),
-    // v0.65.0: Anthropic HTTP 413 surfaces as `request_too_large`.
-    try! NSRegularExpression(pattern: "request_too_large", options: [.caseInsensitive]),
+    // Match the complete Anthropic error code, not a longer plugin identifier.
+    try! NSRegularExpression(pattern: "(?<![a-z0-9_])request_too_large(?![a-z0-9_])", options: [.caseInsensitive]),
     // v0.63.1: Ollama explicit overflow when prompt exceeds max context length.
     try! NSRegularExpression(pattern: "prompt too long; exceeded max context length", options: [.caseInsensitive]),
     // DS4: "Prompt has X tokens, but the configured context size is Y tokens".

@@ -30,17 +30,22 @@ private let retryableProviderErrorPatterns = [
     "servers are currently busy",
     "currently experiencing high demand",
     "model is at capacity",
+    "admission ceiling",
     "rate.?limit",
     "too many requests",
+    "rate increased too quickly",
     // Do not match status codes inside request IDs or byte counts.
-    "(?<![a-z0-9])(?:429|500|502|503|504|520|524)(?![a-z0-9])",
+    "(?<![a-z0-9])(?:429|500|502|503|504|520|524|525)(?![a-z0-9])",
     "service.?(?:is.?)?(?:temporarily.?)?unavailable",
+    "provider.?(?:is.?)?temporarily.?unavailable",
     "server.?error",
     "internal.?error",
 
     // Wrapper/provider text for transient upstream failures.
     "provider.?returned.?(?:an.?)?error",
+    #""type"\s*:\s*"api_error""#,
     "returned an empty response",
+    "stopped before completing the response",
     "exceeded request buffer limit while retrying upstream",
     "unable to forward upstream",
     "upstream.?request.?failed",
@@ -48,6 +53,7 @@ private let retryableProviderErrorPatterns = [
     "stream was interrupted",
     "http/?2 stream failed",
     "provider finish_reason: error",
+    "provider stopped with: error",
 
     // Network, proxy, and fetch transport failures.
     "network.?error",
@@ -86,6 +92,9 @@ private let retryableProviderErrorPatterns = [
     "http2 request did not get a response",
     "stream disconnected before completion",
     "cut short after the reply had begun",
+    "ended the response before it was complete",
+    "connection to the provider was reset",
+    "reported a failure while generating the response",
     // Node ERR_HTTP2_STREAM_CANCEL: the HTTP/2 session died before the request was
     // sent, e.g. after the Bedrock SDK's 5-minute session timeout (#10379).
     "pending stream has been canceled",
@@ -99,6 +108,7 @@ private let retryableProviderErrorPatterns = [
     "you can retry your request",
     "try your request again",
     "please retry your request",
+    "repeat the request later",
 
     // gRPC-based providers (for example NVIDIA NIM).
     "ResourceExhausted",

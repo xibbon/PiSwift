@@ -1050,34 +1050,24 @@ private func anthropicResponseSnapshot(_ response: HTTPResponse) -> ResponseSnap
 private func decodeAnthropicSSEStream(
     _ stream: HTTPByteStream, model: Model, onProviderStreamEvent: ProviderStreamEventHandler?
 ) -> AsyncThrowingStream<AnthropicDecodedMessageEvent, Error> {
-    let lines = anthropicLines(from: stream)
+    let frames = anthropicSSEEvents(from: stream)
     return AsyncThrowingStream<AnthropicDecodedMessageEvent, Error> { continuation in
         let task = Task {
-            var decoder = AnthropicSSEDecoder()
             var sawMessageStart = false
             var sawMessageStop = false
 
-            func handle(_ sse: AnthropicServerSentEvent) async throws {
-                if let data = repairedAnthropicJSON(sse.data).data(using: .utf8) {
-                    try await emitProviderStreamEvent(json: data, model: model, handler: onProviderStreamEvent)
-                }
-                guard let event = try decodeAnthropicMessageEvent(sse) else { return }
-                if event.response.type == "message_start" {
-                    sawMessageStart = true
-                } else if event.response.type == "message_stop" {
-                    sawMessageStop = true
-                }
-                continuation.yield(event)
-            }
-
             do {
-                for try await line in lines {
-                    if let sse = decoder.decode(line: line) {
-                        try await handle(sse)
+                for try await sse in frames {
+                    if let data = repairedAnthropicJSON(sse.data).data(using: .utf8) {
+                        try await emitProviderStreamEvent(json: data, model: model, handler: onProviderStreamEvent)
                     }
-                }
-                if let sse = decoder.flush() {
-                    try await handle(sse)
+                    guard let event = try decodeAnthropicMessageEvent(sse) else { continue }
+                    if event.response.type == "message_start" {
+                        sawMessageStart = true
+                    } else if event.response.type == "message_stop" {
+                        sawMessageStop = true
+                    }
+                    continuation.yield(event)
                 }
                 if sawMessageStart && !sawMessageStop {
                     throw AnthropicTolerantStreamError.messageStopMissing
@@ -1087,40 +1077,33 @@ private func decodeAnthropicSSEStream(
                 continuation.finish(throwing: error)
             }
         }
-        continuation.onTermination = { @Sendable _ in
-            task.cancel()
-        }
+        continuation.onTermination = { @Sendable _ in task.cancel() }
     }
 }
 
-private func anthropicLines(from stream: HTTPByteStream) -> AsyncThrowingStream<String, Error> {
-    switch stream {
-    case .lines(let lines):
-        return lines
-    case .bytes(let bytes):
-        return AsyncThrowingStream<String, Error> { continuation in
-            let task = Task {
-                do {
-                    var buffer = ""
-                    for try await byte in bytes {
-                        buffer.append(Character(UnicodeScalar(byte)))
-                        while let range = buffer.range(of: #"\r\n|\n|\r"#, options: .regularExpression) {
-                            continuation.yield(String(buffer[..<range.lowerBound]))
-                            buffer.removeSubrange(buffer.startIndex..<range.upperBound)
-                        }
+private func anthropicSSEEvents(from stream: HTTPByteStream) -> AsyncThrowingStream<AnthropicServerSentEvent, Error> {
+    AsyncThrowingStream { continuation in
+        let task = Task {
+            do {
+                switch stream {
+                case .bytes(let bytes):
+                    for try await event in iterateSseEvents(bytes: bytes) {
+                        continuation.yield(AnthropicServerSentEvent(event: event.event, data: event.data, raw: event.raw))
                     }
-                    if !buffer.isEmpty {
-                        continuation.yield(buffer)
+                case .lines(let lines):
+                    // The SDK line sequence omits empty delimiters. A new event field ends a pending event.
+                    var decoder = AnthropicSSEDecoder()
+                    for try await line in lines {
+                        if let event = decoder.decode(line: line) { continuation.yield(event) }
                     }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
+                    if let event = decoder.flush() { continuation.yield(event) }
                 }
-            }
-            continuation.onTermination = { @Sendable _ in
-                task.cancel()
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
             }
         }
+        continuation.onTermination = { @Sendable _ in task.cancel() }
     }
 }
 
@@ -1895,6 +1878,7 @@ private func anthropicToolDefinitionJSON(
     if let additionalProperties = parameters["additionalProperties"] {
         schema["additionalProperties"] = additionalProperties
     }
+    if let dialect = parameters["$schema"] { schema["$schema"] = dialect }
     if let definitions = parameters["$defs"] { schema["$defs"] = definitions }
     if let definitions = parameters["definitions"] { schema["definitions"] = definitions }
     var definition: [String: AnyCodable] = [
@@ -1963,7 +1947,7 @@ func mapAnthropicStopReason(_ reason: String, refusalExplanation: String? = nil)
     case "sensitive":
         return StopReasonResult(stopReason: .error, errorMessage: "Provider stopped with: sensitive")
     default:
-        return StopReasonResult(stopReason: .error, errorMessage: "Provider stopped with: \(reason)")
+        return StopReasonResult(stopReason: .error, errorMessage: "Unhandled stop reason: \(reason)")
     }
 }
 

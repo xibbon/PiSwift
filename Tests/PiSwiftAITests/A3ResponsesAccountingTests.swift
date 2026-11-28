@@ -131,6 +131,23 @@ private func a3ResponsesSSE(_ events: [[String: Any]]) throws -> Data {
     #expect(result.errorMessage?.contains("OpenAI Responses stream completed with an unfinished tool call: bash (call_azure|fc_azure)") == true)
 }
 
+@Test(.timeLimit(.minutes(1))) func a3AzureUnknownTerminalStatusUsesUnhandledText() async throws {
+    let events: [[String: Any]] = [
+        ["type": "response.completed", "response": ["id": "resp_future", "status": "future_status"]],
+    ]
+    let result = await streamAzureOpenAIResponses(
+        model: a3ResponsesModel(api: .azureOpenAIResponses),
+        context: normalizeContext(Context(messages: [])),
+        options: AzureOpenAIResponsesOptions(
+            apiKey: "test", httpClient: A3ResponsesClient(body: try a3ResponsesSSE(events)),
+            azureBaseUrl: "https://example.test/v1"
+        )
+    ).result()
+    #expect(result.stopReason == .error)
+    #expect(result.rawStopReason == "future_status")
+    #expect(result.errorMessage == "Unhandled stop reason: future_status")
+}
+
 @Test(.timeLimit(.minutes(1))) func a3CodexResponsesRejectsUnfinishedToolCall() async throws {
     let events: [[String: Any]] = [
         ["type": "response.output_item.added",

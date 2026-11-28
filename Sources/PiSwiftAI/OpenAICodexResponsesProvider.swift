@@ -980,76 +980,49 @@ private func parseCodexError(
     return CodexErrorInfo(message: message, status: statusCode, friendlyMessage: friendly)
 }
 
-private struct CodexRawEvent: Sendable {
+struct CodexRawEvent: Sendable {
     var values: [String: AnyCodable]
     var json: OrderedJSON?
     var object: [String: Any] { values.mapValues(\.value) }
     subscript(_ key: String) -> Any? { values[key]?.value }
 }
 
-private func parseCodexSseStream(bytes: URLSession.AsyncBytes) -> AsyncThrowingStream<CodexRawEvent, Error> {
-    AsyncThrowingStream { continuation in
-        Task {
-            var buffer = Data()
-            let delimiterCrlf = Data([13, 10, 13, 10])
-            let delimiterLf = Data([10, 10])
-            do {
-                for try await byte in bytes {
-                    buffer.append(byte)
-                    while let range = findCodexDelimiter(in: buffer, crlf: delimiterCrlf, lf: delimiterLf) {
-                        let chunk = buffer.subdata(in: 0..<range.lowerBound)
-                        buffer.removeSubrange(0..<range.upperBound)
-                        if let event = parseCodexSseEvent(from: chunk) {
-                            let terminal = ["response.completed", "response.done", "response.incomplete"].contains(event["type"] as? String ?? "")
-                            continuation.yield(event)
-                            if terminal {
-                                continuation.finish()
-                                return
-                            }
-                        }
-                    }
-                }
-                if !buffer.isEmpty, let event = parseCodexSseEvent(from: buffer) {
-                    continuation.yield(event)
-                }
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-        }
-    }
+private struct CodexSseJSONError: LocalizedError {
+    let detail: String
+    var errorDescription: String? { "Invalid Codex SSE JSON: \(detail)" }
 }
 
-private func parseCodexSseStream(body: AsyncThrowingStream<Data, Error>) -> AsyncThrowingStream<CodexRawEvent, Error> {
+func parseCodexSseStream(bytes: URLSession.AsyncBytes) -> AsyncThrowingStream<CodexRawEvent, Error> {
+    decodeCodexSseEvents(iterateSseEvents(bytes: bytes))
+}
+
+func parseCodexSseStream(body: AsyncThrowingStream<Data, Error>) -> AsyncThrowingStream<CodexRawEvent, Error> {
+    decodeCodexSseEvents(iterateSseEvents(body: body))
+}
+
+private func decodeCodexSseEvents(
+    _ frames: AsyncThrowingStream<ServerSentEvent, Error>
+) -> AsyncThrowingStream<CodexRawEvent, Error> {
     AsyncThrowingStream { continuation in
-        Task {
-            var buffer = Data()
-            let delimiterCrlf = Data([13, 10, 13, 10])
-            let delimiterLf = Data([10, 10])
+        let reader = Task {
             do {
-                for try await chunk in body {
-                    buffer.append(chunk)
-                    while let range = findCodexDelimiter(in: buffer, crlf: delimiterCrlf, lf: delimiterLf) {
-                        let frame = buffer.subdata(in: 0..<range.lowerBound)
-                        buffer.removeSubrange(0..<range.upperBound)
-                        if let event = parseCodexSseEvent(from: frame) {
-                            let terminal = ["response.completed", "response.done", "response.incomplete"].contains(event["type"] as? String ?? "")
-                            continuation.yield(event)
-                            if terminal {
-                                continuation.finish()
-                                return
-                            }
+                for try await frame in frames {
+                    if let event = try parseCodexSseEvent(from: frame) {
+                        let terminal = ["response.completed", "response.done", "response.incomplete"]
+                            .contains(event["type"] as? String ?? "")
+                        continuation.yield(event)
+                        if terminal {
+                            continuation.finish()
+                            return
                         }
                     }
-                }
-                if !buffer.isEmpty, let event = parseCodexSseEvent(from: buffer) {
-                    continuation.yield(event)
                 }
                 continuation.finish()
             } catch {
                 continuation.finish(throwing: error)
             }
         }
+        continuation.onTermination = { _ in reader.cancel() }
     }
 }
 
@@ -1181,44 +1154,22 @@ private func parseCodexWebSocketMessage(_ message: URLSessionWebSocketTask.Messa
     return CodexRawEvent(values: dict.mapValues(AnyCodable.init), json: try? OrderedJSON.parse(text, allowDuplicateKeys: true))
 }
 
-private func findCodexDelimiter(in buffer: Data, crlf: Data, lf: Data) -> Range<Data.Index>? {
-    let crlfRange = buffer.range(of: crlf)
-    let lfRange = buffer.range(of: lf)
-
-    switch (crlfRange, lfRange) {
-    case (nil, nil):
-        return nil
-    case (let range?, nil):
-        return range
-    case (nil, let range?):
-        return range
-    case (let range1?, let range2?):
-        return range1.lowerBound <= range2.lowerBound ? range1 : range2
-    }
-}
-
-private func parseCodexSseEvent(from chunk: Data) -> CodexRawEvent? {
-    guard !chunk.isEmpty, let raw = String(data: chunk, encoding: .utf8) else { return nil }
-    let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n")
-    let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false)
-    var dataLines: [String] = []
-    for line in lines {
-        if line.hasPrefix("data:") {
-            let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            dataLines.append(data)
-        }
-    }
-
-    guard !dataLines.isEmpty else { return nil }
-    let payload = dataLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+private func parseCodexSseEvent(from frame: ServerSentEvent) throws -> CodexRawEvent? {
+    let payload = frame.data.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !payload.isEmpty, payload != "[DONE]" else { return nil }
 
-    guard let json = payload.data(using: .utf8),
-          let object = try? JSONSerialization.jsonObject(with: json, options: []),
-          let event = object as? [String: Any] else {
-        return nil
+    do {
+        let object = try JSONSerialization.jsonObject(with: Data(payload.utf8), options: [])
+        guard let event = object as? [String: Any] else {
+            throw CodexSseJSONError(detail: "Expected a JSON object")
+        }
+        return CodexRawEvent(values: event.mapValues(AnyCodable.init),
+                             json: try? OrderedJSON.parse(payload, allowDuplicateKeys: true))
+    } catch let error as CodexSseJSONError {
+        throw error
+    } catch {
+        throw CodexSseJSONError(detail: error.localizedDescription)
     }
-    return CodexRawEvent(values: event.mapValues(AnyCodable.init), json: try? OrderedJSON.parse(payload, allowDuplicateKeys: true))
 }
 
 private func collectCodexData(from bytes: URLSession.AsyncBytes) async throws -> Data {
@@ -1536,7 +1487,7 @@ func mapCodexStopReason(_ status: String, incompleteReason: String? = nil) -> St
     case "in_progress", "queued":
         return StopReasonResult(stopReason: .stop)
     default:
-        return StopReasonResult(stopReason: .error, errorMessage: "Provider stopped with: \(status)")
+        return StopReasonResult(stopReason: .error, errorMessage: "Unhandled stop reason: \(status)")
     }
 }
 

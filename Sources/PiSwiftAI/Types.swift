@@ -2891,6 +2891,11 @@ public final class CancellationToken: Sendable {
         state.withLock { $0.isCancelled }
     }
 
+    /// The number of live observers, used to verify that retry backoff cleans up.
+    var activeCancellationHandlerCount: Int {
+        state.withLock { $0.handlers.count }
+    }
+
     /// Register a handler that runs at most once when this token is cancelled.
     /// The handler runs synchronously on the cancelling thread and must be short.
     /// If this token is already cancelled, the handler runs immediately on the calling thread.

@@ -359,7 +359,7 @@ func mapStopReason(_ reason: String) -> StopReasonResult {
     case "error":
         return StopReasonResult(stopReason: .error, errorMessage: "Provider finish_reason: error")
     default:
-        return StopReasonResult(stopReason: .error, errorMessage: "Provider stopped with: \(reason)")
+        return StopReasonResult(stopReason: .error, errorMessage: "Provider finish_reason: \(reason)")
     }
 }
 

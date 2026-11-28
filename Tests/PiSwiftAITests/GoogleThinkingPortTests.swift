@@ -128,6 +128,15 @@ func googleRawErrorReasonsWithoutContent(_ vertex: Bool) async throws {
     #expect(result.errorMessage == "Provider stopped with: \(reason)")
 }
 
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func googleUnknownFinishReasonUsesUnhandledText(_ vertex: Bool) async throws {
+    let client = try GooglePortHTTP(finish: "FUTURE_REASON", includeParts: false)
+    let result = await googlePortResult(client: client, vertex: vertex)
+    #expect(result.stopReason == .error)
+    #expect(result.rawStopReason == "FUTURE_REASON")
+    #expect(result.errorMessage == "Unhandled stop reason: FUTURE_REASON")
+}
+
 @Test(.timeLimit(.minutes(1)), arguments: [false, true], ["MAX_TOKENS", "STOP"])
 func googleToolCallsPreserveRawStopAndLength(_ vertex: Bool, _ reason: String) async throws {
     let client = try GooglePortHTTP(finish: reason, tool: true)

@@ -226,10 +226,11 @@ private func mistral085Payload(_ client: Mistral085Client) async throws -> [Stri
         #expect(message.rawStopReason == reason)
         #expect(message.responseId == "response-1")
         #expect(message.stopReason == (reason == "stop" ? .stop : .error))
-        // Upstream #10487: Mistral server errors have retryable error text.
+        // Upstream reports the finish reason verbatim; retry policy matches this text.
         if reason != "stop" {
-            let expected = reason == "error" ? "Provider stopped with: error (server error)" : "Provider stopped with: \(reason)"
+            let expected = "Provider stopped with: \(reason)"
             #expect(message.errorMessage == expected)
+            #expect(isRetryableAssistantError(message) == (reason == "error"))
         }
     }
 }

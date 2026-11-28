@@ -1533,7 +1533,20 @@ private func runCodexSessionRequest(
     #expect(!capture.emittedDone)
     #expect(capture.message.stopReason == .error)
     #expect(capture.message.rawStopReason == "future_reason")
-    #expect(capture.message.errorMessage?.contains("Provider stopped with: future_reason") == true)
+    #expect(capture.message.errorMessage == "Provider finish_reason: future_reason")
+}
+
+@Test(.timeLimit(.minutes(1))) func openAICompletionsErrorFinishReasonIsRetryable() async {
+    let capture = await runOpenAICompletionsStopReasonStream(payloads: [
+        openAIStopReasonChunk(delta: [:], finishReason: "error"),
+    ])
+
+    #expect(capture.emittedError)
+    #expect(!capture.emittedDone)
+    #expect(capture.message.stopReason == .error)
+    #expect(capture.message.rawStopReason == "error")
+    #expect(capture.message.errorMessage == "Provider finish_reason: error")
+    #expect(isRetryableAssistantError(capture.message))
 }
 
 @Test(.timeLimit(.minutes(1))) func openAICompletionsPreservesRecognizedRawFinishReason() async {
@@ -1597,7 +1610,7 @@ private func runCodexSessionRequest(
 
     let unknown = mapResponsesStopReason("future_status")
     #expect(unknown.stopReason == .error)
-    #expect(unknown.errorMessage == "Provider stopped with: future_status")
+    #expect(unknown.errorMessage == "Unhandled stop reason: future_status")
 }
 
 @Test func anthropicStopReasonMappingPreservesRecognizedAndRejectsUnknownReasons() {
@@ -1611,7 +1624,7 @@ private func runCodexSessionRequest(
 
     let unknown = mapAnthropicStopReason("future_reason")
     #expect(unknown.stopReason == .error)
-    #expect(unknown.errorMessage == "Provider stopped with: future_reason")
+    #expect(unknown.errorMessage == "Unhandled stop reason: future_reason")
 }
 
 @Test func anthropicRefusalPrefersStopDetailsExplanation() {

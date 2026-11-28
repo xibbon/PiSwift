@@ -603,7 +603,12 @@ public func streamOpenAIResponses(
                 await debugOpenAIResponsesError(client: client, query: query)
             }
             output.stopReason = options.signal?.isCancelled == true ? .aborted : .error
-            output.errorMessage = chatGPTUsageLimitMessage(describeOpenAIError(error, provider: model.provider))
+            if let message = output.errorMessage,
+               message.hasPrefix("Unhandled stop reason: ") {
+                output.errorMessage = message
+            } else {
+                output.errorMessage = chatGPTUsageLimitMessage(describeOpenAIError(error, provider: model.provider))
+            }
             stream.push(.error(reason: output.stopReason, error: output))
             stream.end()
         }
@@ -1179,7 +1184,7 @@ func mapResponsesStopReason(_ status: String, incompleteReason: String? = nil) -
     case "in_progress", "queued":
         return StopReasonResult(stopReason: .stop)
     default:
-        return StopReasonResult(stopReason: .error, errorMessage: "Provider stopped with: \(status)")
+        return StopReasonResult(stopReason: .error, errorMessage: "Unhandled stop reason: \(status)")
     }
 }
 

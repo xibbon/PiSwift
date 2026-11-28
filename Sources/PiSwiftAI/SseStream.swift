@@ -43,6 +43,30 @@ public func iterateSseEvents(
     }
 }
 
+/// Parses a byte stream supplied by a custom HTTP transport.
+public func iterateSseEvents(
+    bytes: AsyncThrowingStream<UInt8, Error>,
+    signal: CancellationToken? = nil
+) -> AsyncThrowingStream<ServerSentEvent, Error> {
+    AsyncThrowingStream { continuation in
+        Task {
+            do {
+                var lines = SseLineBuffer()
+                var state = SseDecoderState()
+                for try await byte in bytes {
+                    if signal?.isCancelled == true { throw CancellationError() }
+                    lines.append(byte)
+                    lines.drain(state: &state, final: false) { continuation.yield($0) }
+                }
+                lines.finish(state: &state) { continuation.yield($0) }
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+    }
+}
+
 /// Parses provider-client body chunks into SSE frames.
 public func iterateSseEvents(
     body: AsyncThrowingStream<Data, Error>,
@@ -73,10 +97,13 @@ public func iterateSseEvents(
 /// once, so a long line (for example, a base64 image) costs linear time.
 struct SseLineBuffer {
     private var bytes: [UInt8] = []
+    private(set) var scannedByteCount = 0
     /// The first byte of the current line.
     private var start = 0
     /// The next byte to examine.
     private var scan = 0
+    /// A CR ended the last chunk; skip its optional LF when it arrives.
+    private var skipLeadingLF = false
 
     mutating func append(_ byte: UInt8) {
         bytes.append(byte)
@@ -86,22 +113,35 @@ struct SseLineBuffer {
         bytes.append(contentsOf: data)
     }
 
-    /// The next complete line, without its terminator. A CR at the end of the
-    /// buffer can be the first half of CRLF, so it waits for more bytes
-    /// unless `final` is true.
+    /// The next complete line, without its terminator. A CR ends the line at
+    /// once; an LF in the next chunk is then skipped as the rest of CRLF.
     mutating func nextLine(final: Bool) -> String? {
+        if skipLeadingLF, scan < bytes.count {
+            skipLeadingLF = false
+            if bytes[scan] == 10 {
+                scannedByteCount += 1
+                scan += 1
+                start = scan
+                compact()
+            }
+        }
         while scan < bytes.count {
             let byte = bytes[scan]
+            scannedByteCount += 1
             guard byte == 10 || byte == 13 else {
                 scan += 1
                 continue
             }
             var next = scan + 1
             if byte == 13 {
-                if next == bytes.count && !final { return nil }
-                if next < bytes.count && bytes[next] == 10 { next += 1 }
+                if next == bytes.count {
+                    skipLeadingLF = !final
+                } else if bytes[next] == 10 {
+                    scannedByteCount += 1
+                    next += 1
+                }
             }
-            let line = String(bytes: bytes[start..<scan], encoding: .utf8) ?? ""
+            let line = String(decoding: bytes[start..<scan], as: UTF8.self)
             start = next
             scan = next
             compact()
@@ -112,7 +152,7 @@ struct SseLineBuffer {
 
     /// Bytes after the last line terminator.
     var remainder: String? {
-        start < bytes.count ? String(bytes: bytes[start...], encoding: .utf8) : nil
+        start < bytes.count ? String(decoding: bytes[start...], as: UTF8.self) : nil
     }
 
     private mutating func compact() {
@@ -148,13 +188,16 @@ struct SseLineBuffer {
 }
 
 fileprivate struct SseDecoderState {
+    var firstLine = true
     var event: String?
     var data: [String] = []
     var raw: [String] = []
 }
 
 private func flushSseEvent(state: inout SseDecoderState) -> ServerSentEvent? {
-    if state.event == nil && state.data.isEmpty {
+    if (state.event?.isEmpty ?? true) && state.data.isEmpty {
+        state.event = nil
+        state.raw = []
         return nil
     }
     let event = ServerSentEvent(
@@ -168,7 +211,12 @@ private func flushSseEvent(state: inout SseDecoderState) -> ServerSentEvent? {
     return event
 }
 
-private func decodeSseLine(_ line: String, state: inout SseDecoderState) -> ServerSentEvent? {
+private func decodeSseLine(_ originalLine: String, state: inout SseDecoderState) -> ServerSentEvent? {
+    var line = originalLine
+    if state.firstLine {
+        state.firstLine = false
+        if line.hasPrefix("\u{FEFF}") { line.removeFirst() }
+    }
     if line.isEmpty {
         return flushSseEvent(state: &state)
     }

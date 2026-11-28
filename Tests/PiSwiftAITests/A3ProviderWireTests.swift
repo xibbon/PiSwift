@@ -193,4 +193,34 @@ struct A3ProviderWireTests {
             #expect(schema["required"] as? [String] == ["key"])
         }
     }
+
+    // anthropic-strict-tool-schema.test.ts:127, "preserves the declared dialect and tuple syntax in non-strict schemas".
+    @Test("preserves the declared dialect and tuple syntax in non-strict schemas")
+    func anthropicNonStrictDialect() async throws {
+        let client = A3WireClient()
+        let model = a3Model(api: .anthropicMessages, provider: "alias", baseUrl: "https://gateway.example/v1")
+        let tool = AITool(name: "lookup", description: "Look up", parameters: [
+            "$schema": AnyCodable("http://json-schema.org/draft-07/schema#"),
+            "type": AnyCodable("object"),
+            "properties": AnyCodable(["pair": [
+                "type": "array", "items": [["type": "string"], ["type": "string"]],
+                "minItems": 2, "maxItems": 2,
+            ] as [String: Any]]),
+            "required": AnyCodable(["pair"]),
+        ])
+        _ = await streamAnthropic(model: model, context: a3Context(tools: [tool]),
+            options: AnthropicOptions(apiKey: "test", httpClient: client, maxRetries: 0)).result()
+        let payload = try await a3Payload(client)
+        let definition = try #require((payload["tools"] as? [[String: Any]])?.first)
+        #expect(definition["strict"] == nil)
+        let schema = try #require(definition["input_schema"] as? [String: Any])
+        #expect(schema["$schema"] as? String == "http://json-schema.org/draft-07/schema#")
+        let properties = try #require(schema["properties"] as? [String: Any])
+        let pair = try #require(properties["pair"] as? [String: Any])
+        let items = try #require(pair["items"] as? [[String: Any]])
+        #expect(items.count == 2)
+        #expect(items.allSatisfy { $0["type"] as? String == "string" })
+        #expect(pair["minItems"] as? Int == 2)
+        #expect(pair["maxItems"] as? Int == 2)
+    }
 }

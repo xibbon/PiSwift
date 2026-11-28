@@ -350,8 +350,7 @@ func mapMistralStopReason(_ reason: String) -> StopReasonResult {
     case "length", "model_length": return StopReasonResult(stopReason: .length)
     case "tool_calls": return StopReasonResult(stopReason: .toolUse)
     case "error":
-        // Mistral reports transient server failures this way; "server error" makes the message retryable.
-        return StopReasonResult(stopReason: .error, errorMessage: "Provider stopped with: error (server error)")
+        return StopReasonResult(stopReason: .error, errorMessage: "Provider stopped with: error")
     default: return StopReasonResult(stopReason: .error, errorMessage: "Provider stopped with: \(reason)")
     }
 }
@@ -614,27 +613,18 @@ private enum MistralSseEvent {
     case ignored
 }
 
-private func parseMistralSseStream(body: AsyncThrowingStream<Data, Error>) -> AsyncThrowingStream<[String: AnyCodable], Error> {
+func parseMistralSseStream(body: AsyncThrowingStream<Data, Error>) -> AsyncThrowingStream<[String: AnyCodable], Error> {
     AsyncThrowingStream { continuation in
         let reader = Task {
-            var buffer = Data()
             do {
-                for try await chunk in body {
-                    buffer.append(chunk)
-                    while let range = findMistralDelimiter(in: buffer) {
-                        let frame = buffer.subdata(in: 0..<range.lowerBound)
-                        buffer.removeSubrange(0..<range.upperBound)
-                        switch try parseMistralSseEvent(from: frame) {
-                        case .message(let event): continuation.yield(event)
-                        case .done:
-                            continuation.finish()
-                            return
-                        case .ignored: break
-                        }
+                for try await frame in iterateSseEvents(body: body) {
+                    switch try parseMistralSseEvent(from: frame) {
+                    case .message(let event): continuation.yield(event)
+                    case .done:
+                        continuation.finish()
+                        return
+                    case .ignored: break
                     }
-                }
-                if !buffer.isEmpty, case .message(let event) = try parseMistralSseEvent(from: buffer) {
-                    continuation.yield(event)
                 }
                 continuation.finish()
             } catch {
@@ -645,22 +635,8 @@ private func parseMistralSseStream(body: AsyncThrowingStream<Data, Error>) -> As
     }
 }
 
-private func findMistralDelimiter(in buffer: Data) -> Range<Data.Index>? {
-    let delimiters: [[UInt8]] = [[13,10,13,10], [13,10,13], [13,10,10], [13,13,10], [10,13,10], [13,13], [10,13], [10,10]]
-    return delimiters.compactMap { buffer.range(of: Data($0)) }.min {
-        $0.lowerBound == $1.lowerBound ? $0.count > $1.count : $0.lowerBound < $1.lowerBound
-    }
-}
-
-private func parseMistralSseEvent(from chunk: Data) throws -> MistralSseEvent {
-    guard !chunk.isEmpty else { return .ignored }
-    let raw = String(decoding: chunk, as: UTF8.self)
-    let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-    let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false)
-    let dataLines = lines.filter { $0.hasPrefix("data:") }.map { line in
-        String(line.dropFirst(5).drop(while: { $0.isWhitespace }))
-    }
-    let payload = dataLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+private func parseMistralSseEvent(from frame: ServerSentEvent) throws -> MistralSseEvent {
+    let payload = frame.data.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !payload.isEmpty else { return .ignored }
     if payload == "[DONE]" { return .done }
     guard let object = try JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any],
