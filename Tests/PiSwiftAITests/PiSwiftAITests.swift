@@ -6,6 +6,32 @@ import Testing
 import TestEnvironmentSupport
 @testable import PiSwiftAI
 
+// Keep behavior tests independent of models that the v1.7.0 catalog removes.
+func historicalTogetherDeepSeekModel() -> PiSwiftAI.Model {
+    PiSwiftAI.Model(id: "deepseek-ai/DeepSeek-V4-Pro-0813", name: "DeepSeek V4 Pro 0813",
+        api: .openAICompletions, provider: "together", baseUrl: "https://api.together.ai/v1",
+        reasoning: true, input: [.text],
+        cost: ModelCost(input: 1.32, output: 3.96, cacheRead: 0.13, cacheWrite: 0),
+        contextWindow: 1_048_576, maxTokens: 384_000,
+        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true,
+            maxTokensField: .maxTokens, thinkingFormat: .together, supportsStrictMode: false,
+            supportsLongCacheRetention: false),
+        thinkingLevelMap: [.high: "high", .low: nil, .medium: nil, .minimal: nil, .xhigh: nil])
+}
+
+func historicalMistralMediumModel() -> PiSwiftAI.Model {
+    PiSwiftAI.Model(id: "mistral-medium-3.5", name: "Mistral Medium 3.5", api: .mistralConversations,
+        provider: "mistral", baseUrl: "https://api.mistral.ai", reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1.5, output: 7.5, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 262_144, maxTokens: 262_144,
+        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil,
+            .minimal: nil, .off: "none", .xhigh: nil],
+        inputLimits: ModelInputLimits(images: ModelImageInputLimits(
+            resize: ModelImageResizeOptions(maxWidth: 2_000, maxHeight: 2_000,
+                maxBytes: 4_718_592, jpegQuality: 80))))
+}
+
 private let RUN_ANTHROPIC_TESTS: Bool = {
     let env = ProcessInfo.processInfo.environment
     let flag = (env["PI_RUN_ANTHROPIC_TESTS"] ?? env["PI_RUN_LIVE_TESTS"])?.lowercased()
@@ -380,6 +406,7 @@ private func normalizeCost(_ cost: ModelCost) -> [String: Any] {
         "input": cost.input,
         "output": cost.output,
     ]
+    if let imageOutput = cost.imageOutput { result["imageOutput"] = imageOutput }
     if let tiers = cost.tiers {
         result["tiers"] = tiers.map { tier in
             [
@@ -519,6 +546,7 @@ private func normalizeCompat(_ compat: OpenAICompat?) -> [String: Any]? {
         ("reasoningEffortMap", normalizeReasoningEffortMap(compat.reasoningEffortMap)),
         ("requiresAssistantAfterToolResult", compat.requiresAssistantAfterToolResult),
         ("requiresMistralToolIds", compat.requiresMistralToolIds),
+        ("requiresNonNullAssistantContent", compat.requiresNonNullAssistantContent),
         ("requiresReasoningContentOnAssistantMessages", compat.requiresReasoningContentOnAssistantMessages),
         ("requiresThinkingAsText", compat.requiresThinkingAsText),
         ("requiresToolResultName", compat.requiresToolResultName),
@@ -535,6 +563,7 @@ private func normalizeCompat(_ compat: OpenAICompat?) -> [String: Any]? {
         ("supportsReasoningEffort", compat.supportsReasoningEffort),
         ("supportsStore", compat.supportsStore),
         ("supportsStrictMode", compat.supportsStrictMode),
+        ("supportsReasoningReplay", compat.supportsReasoningReplay),
         ("supportsStrictTools", compat.supportsStrictTools),
         ("supportsTemperature", compat.supportsTemperature),
         ("supportsThinkingTokenBudget", compat.supportsThinkingTokenBudget),
@@ -3102,7 +3131,7 @@ private func withCleanBedrockEnv(_ work: @Sendable () async -> Void) async {
     )
     #expect(supportsXhigh(model: opus))
 
-    let togetherDeepSeek = getModel(provider: .together, modelId: "deepseek-ai/DeepSeek-V4-Pro-0813") // v1.0.1 catalog
+    let togetherDeepSeek = historicalTogetherDeepSeekModel()
     #expect(supportsXhigh(model: togetherDeepSeek))
     #expect(mappedThinkingLevel(model: togetherDeepSeek, level: .xhigh) == "max")
 
@@ -6297,7 +6326,7 @@ struct ApiRegistryTests {
     #expect(smallOptions.promptMode == nil)
     #expect(smallOptions.reasoningEffort == "high")
 
-    let medium = getModel(provider: .mistral, modelId: "mistral-medium-3.5")
+    let medium = historicalMistralMediumModel()
     let mediumOptions = mapMistralSimpleOptions(model: medium, options: SimpleStreamOptions(reasoning: .high), apiKey: "key")
     #expect(mediumOptions.promptMode == nil)
     #expect(mediumOptions.reasoningEffort == "high")
@@ -6353,7 +6382,7 @@ struct ApiRegistryTests {
             MockURLProtocol.requestHandler.withLock { $0 = nil }
         }
 
-        let model = getModel(provider: .mistral, modelId: "mistral-medium-3.5")
+        let model = historicalMistralMediumModel()
         let mapped = mapMistralSimpleOptions(
             model: model,
             options: SimpleStreamOptions(reasoning: .high, maxRetries: 1),
@@ -6491,11 +6520,18 @@ struct ApiRegistryTests {
     #expect(getProviders().contains(.xiaomiTokenPlanSgp))
     #expect(getProviders().contains(.zaiCodingCn))
 
-    let antLing = getModel(provider: .antLing, modelId: "Ring-2.6-1T")
+    let antLing = PiSwiftAI.Model(id: "Ring-2.6-1T", name: "Ring 2.6 1T", api: .openAICompletions,
+        provider: "ant-ling", baseUrl: "https://api.ant-ling.com/v1", reasoning: true,
+        input: [.text], cost: ModelCost(input: 0.06, output: 0.25, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 262_144, maxTokens: 65_536,
+        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false,
+            maxTokensField: .maxTokens, thinkingFormat: .antLing, supportsStrictMode: true,
+            supportsLongCacheRetention: false),
+        thinkingLevelMap: [.high: "high", .low: nil, .medium: nil, .minimal: nil, .off: nil, .xhigh: "xhigh"])
     #expect(antLing.compat?.thinkingFormat == .antLing)
     #expect(antLing.thinkingLevelMap?[.xhigh] == "xhigh")
 
-    let together = getModel(provider: .together, modelId: "MiniMaxAI/MiniMax-M3")
+    let together = getModel(provider: .together, modelId: "moonshotai/Kimi-K3")
     #expect(together.compat?.thinkingFormat == .together)
     #expect(together.input == [.text, .image])
 }

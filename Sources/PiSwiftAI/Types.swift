@@ -877,6 +877,10 @@ public struct OpenAICompat: Sendable, Codable {
     public var supportsMidConvoToolChanges: Bool?
     public var supportsMessageThreads: Bool?
     public var supportsStrictMode: Bool?
+    /// Whether the model accepts reasoning blocks from earlier assistant messages. When false,
+    /// earlier reasoning is not sent back. The generated catalog disables this for Kimi K3 models,
+    /// which fail on Converse when it is sent. Default: true.
+    public var supportsReasoningReplay: Bool?
     /// Maps thinking levels to provider-specific reasoning effort values.
     /// When set, the mapped value is sent instead of the standard level string.
     public var reasoningEffortMap: [ThinkingLevel: String]?
@@ -946,6 +950,7 @@ public struct OpenAICompat: Sendable, Codable {
         supportsMidConvoToolChanges: Bool? = nil,
         supportsMessageThreads: Bool? = nil,
         supportsStrictMode: Bool? = nil,
+        supportsReasoningReplay: Bool? = nil,
         reasoningEffortMap: [ThinkingLevel: String]? = nil,
         supportsLongCacheRetention: Bool? = nil,
         sendSessionIdHeader: Bool? = nil,
@@ -1001,6 +1006,7 @@ public struct OpenAICompat: Sendable, Codable {
         self.supportsMidConvoToolChanges = supportsMidConvoToolChanges
         self.supportsMessageThreads = supportsMessageThreads
         self.supportsStrictMode = supportsStrictMode
+        self.supportsReasoningReplay = supportsReasoningReplay
         self.reasoningEffortMap = reasoningEffortMap
         self.supportsLongCacheRetention = supportsLongCacheRetention
         self.sendSessionIdHeader = sendSessionIdHeader
@@ -1061,21 +1067,27 @@ public struct ModelCost: ModelCostRates, Sendable, Codable, Equatable {
     public var output: Double
     public var cacheRead: Double
     public var cacheWrite: Double
+    /// Image output cost in USD per million tokens, for models that generate images.
+    /// Image output tokens use this rate and the rest of output (text and reasoning)
+    /// uses `output`. Unset means image tokens cost `output`.
+    public var imageOutput: Double?
     public var tiers: [ModelCostTier]?
 
-    public init(input: Double, output: Double, cacheRead: Double, cacheWrite: Double) {
+    public init(input: Double, output: Double, cacheRead: Double, cacheWrite: Double, imageOutput: Double? = nil) {
         self.input = input
         self.output = output
         self.cacheRead = cacheRead
         self.cacheWrite = cacheWrite
+        self.imageOutput = imageOutput
         self.tiers = nil
     }
 
-    public init(input: Double, output: Double, cacheRead: Double, cacheWrite: Double, tiers: [ModelCostTier]? = nil) {
+    public init(input: Double, output: Double, cacheRead: Double, cacheWrite: Double, imageOutput: Double? = nil, tiers: [ModelCostTier]? = nil) {
         self.input = input
         self.output = output
         self.cacheRead = cacheRead
         self.cacheWrite = cacheWrite
+        self.imageOutput = imageOutput
         self.tiers = tiers
     }
 }
@@ -1410,6 +1422,10 @@ public enum AnyModel: Sendable, Codable {
 }
 
 public struct ImagesOptions: Sendable {
+    /// Desired aspect ratio, e.g. `"1:1"`, `"16:9"`, `"4:3"`, `"9:16"`. Sent to the provider unchanged; supported values depend on the model.
+    public var aspectRatio: String?
+    /// Desired resolution, e.g. `"1K"`, `"2K"`, `"4K"`. Sent to the provider unchanged; supported values depend on the model.
+    public var size: String?
     public var env: [String: String]?
     public var signal: CancellationToken?
     public var telemetry: (any TelemetrySpan)?
@@ -1425,6 +1441,8 @@ public struct ImagesOptions: Sendable {
     public var metadata: [String: AnyCodable]?
 
     public init(
+        aspectRatio: String? = nil,
+        size: String? = nil,
         env: [String: String]? = nil,
         signal: CancellationToken? = nil,
         telemetry: (any TelemetrySpan)? = nil,
@@ -1439,6 +1457,8 @@ public struct ImagesOptions: Sendable {
         maxRetryDelayMs: Int? = nil,
         metadata: [String: AnyCodable]? = nil
     ) {
+        self.aspectRatio = aspectRatio
+        self.size = size
         self.env = env
         self.signal = signal
         self.telemetry = telemetry
@@ -1483,6 +1503,10 @@ public struct Usage: Sendable {
     public var cacheWrite1h: Int?
     /// Reasoning/thinking tokens reported by the provider; a subset of `output`.
     public var reasoning: Int?
+    /// Image output tokens, when the provider reports them. This is a subset of `output`,
+    /// like `reasoning`; the rest of `output` is text and reasoning. Left undefined by
+    /// providers that don't report the split.
+    public var imageOutput: Int?
     public var totalTokens: Int
     public var cost: UsageCost
 
@@ -1493,6 +1517,7 @@ public struct Usage: Sendable {
         cacheWrite: Int,
         cacheWrite1h: Int? = nil,
         reasoning: Int? = nil,
+        imageOutput: Int? = nil,
         totalTokens: Int,
         cost: UsageCost = UsageCost()
     ) {
@@ -1502,6 +1527,7 @@ public struct Usage: Sendable {
         self.cacheWrite = cacheWrite
         self.cacheWrite1h = cacheWrite1h
         self.reasoning = reasoning
+        self.imageOutput = imageOutput
         self.totalTokens = totalTokens
         self.cost = cost
     }

@@ -93,6 +93,7 @@ public func usageToJSONObject(_ usage: Usage) -> [String: Any] {
         result["cost"] = cost
     }
     if let reasoning = usage.reasoning { result["reasoning"] = reasoning }
+    if let imageOutput = usage.imageOutput { result["imageOutput"] = imageOutput }
     if let cacheWrite1h = usage.cacheWrite1h { result["cacheWrite1h"] = cacheWrite1h }
     return result
 }
@@ -104,7 +105,8 @@ public func usageFromJSONObject(_ dict: [String: Any]) -> Usage {
     let cacheWrite = dict["cacheWrite"] as? Int ?? 0
     let totalTokens = dict["totalTokens"] as? Int ?? (input + output + cacheRead + cacheWrite)
     var usage = Usage(input: input, output: output, cacheRead: cacheRead, cacheWrite: cacheWrite,
-        cacheWrite1h: dict["cacheWrite1h"] as? Int, reasoning: dict["reasoning"] as? Int, totalTokens: totalTokens)
+        cacheWrite1h: dict["cacheWrite1h"] as? Int, reasoning: dict["reasoning"] as? Int,
+        imageOutput: dict["imageOutput"] as? Int, totalTokens: totalTokens)
     if let cost = dict["cost"] as? [String: Any] {
         usage.cost.input = cost["input"] as? Double ?? 0
         usage.cost.output = cost["output"] as? Double ?? 0

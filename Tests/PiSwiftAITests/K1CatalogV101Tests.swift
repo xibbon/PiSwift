@@ -117,7 +117,7 @@ struct K1CatalogV101Tests {
     // Port of the DeepSeek assertions in v1.0.1 together-models.test.ts.
     @Test func togetherDeepSeekReplacement() throws {
         #expect(getModel(provider: "together", modelId: "deepseek-ai/DeepSeek-V4-Pro") == nil)
-        let model = try #require(getModel(provider: "together", modelId: "deepseek-ai/DeepSeek-V4-Pro-0813"))
+        let model = historicalTogetherDeepSeekModel()
         let expected: ThinkingLevelMap = [.minimal: nil, .low: nil, .medium: nil, .high: "high", .xhigh: nil]
         #expect(model.thinkingLevelMap == expected)
         #expect(model.compat?.supportsReasoningEffort == true)

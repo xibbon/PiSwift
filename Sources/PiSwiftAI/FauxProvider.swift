@@ -497,6 +497,7 @@ private func withFauxUsageEstimate(
         output: outputTokens,
         cacheRead: cacheRead,
         cacheWrite: cacheWrite,
+        imageOutput: message.usage.imageOutput,
         totalTokens: input + outputTokens + cacheRead + cacheWrite
     )
     return copy

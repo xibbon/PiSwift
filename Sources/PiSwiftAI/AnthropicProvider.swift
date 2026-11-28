@@ -543,6 +543,7 @@ func streamAnthropicResponse(
                         let cacheRead = usage.cacheReadInputTokens ?? output.usage.cacheRead
                         let cacheWrite = usage.cacheCreationInputTokens ?? output.usage.cacheWrite
                         let cacheWrite1h = decodedEvent.cacheWrite1h ?? output.usage.cacheWrite1h
+                        let previousImageOutput = output.usage.imageOutput
                         output.usage = makeAnthropicUsage(
                             input: input,
                             output: outputTokens,
@@ -550,6 +551,7 @@ func streamAnthropicResponse(
                             cacheWrite: cacheWrite,
                             reasoning: usage.thinkingTokens ?? output.usage.reasoning
                         )
+                        output.usage.imageOutput = previousImageOutput
                         output.usage.cacheWrite1h = cacheWrite1h
                         calculateCost(model: usageModel, usage: &output.usage)
                     }

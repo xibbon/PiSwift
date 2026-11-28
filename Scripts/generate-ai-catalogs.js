@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 
 const repoRoot = path.resolve(__dirname, "..");
+const outputRoot = process.env.PI_CATALOG_OUTPUT_DIR ? path.resolve(process.env.PI_CATALOG_OUTPUT_DIR) : repoRoot;
 const upstreamRoot = path.resolve(repoRoot, "../pi-mono/packages/ai/src");
 function readUpstreamSource(file) {
   return fs.readFileSync(path.join(upstreamRoot, file), "utf8");
@@ -95,7 +96,7 @@ function sortJsonValue(value) {
 }
 
 function writeJsonFixture(name, value) {
-  const resourcesDir = path.join(repoRoot, "Tests/PiSwiftAITests/Resources");
+  const resourcesDir = path.join(outputRoot, "Tests/PiSwiftAITests/Resources");
   fs.mkdirSync(resourcesDir, { recursive: true });
   const sorted = sortJsonValue(value);
   fs.writeFileSync(path.join(resourcesDir, name), `${JSON.stringify(sorted, null, 2)}\n`);
@@ -326,6 +327,7 @@ function compatLiteral(compat, api) {
     ["supportsMidConvoToolChanges", compat.supportsMidConvoToolChanges, "bool"],
     ["supportsMessageThreads", compat.supportsMessageThreads, "bool"],
     ["supportsStrictMode", compat.supportsStrictMode, "bool"],
+    ["supportsReasoningReplay", compat.supportsReasoningReplay, "bool"],
     ["reasoningEffortMap", compat.reasoningEffortMap, "reasoningEffortMap"],
     ["supportsLongCacheRetention", compat.supportsLongCacheRetention, "bool"],
     ["sendSessionIdHeader", compat.sendSessionIdHeader, "bool"],
@@ -471,7 +473,7 @@ function swiftImageModel(model) {
     `baseUrl: ${swiftString(model.baseUrl)}`,
     `input: ${modelInputArray(model.input)}`,
     `output: ${modelInputArray(model.output)}`,
-    `cost: ModelCost(input: ${model.cost.input}, output: ${model.cost.output}, cacheRead: ${model.cost.cacheRead}, cacheWrite: ${model.cost.cacheWrite})`,
+    `cost: ${costLiteral(model.cost)}`,
   ];
   const headers = headersLiteral(model.headers);
   if (headers) args.push(`headers: ${headers}`);
@@ -543,7 +545,9 @@ function writeModelsData(models, generatedAt) {
     }
   }
   while (lines.at(-1) === "") lines.pop();
-  fs.writeFileSync(path.join(repoRoot, "Sources/PiSwiftAI/ModelsData.swift"), `${lines.join("\n")}\n`);
+  const output = path.join(outputRoot, "Sources/PiSwiftAI/ModelsData.swift");
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.writeFileSync(output, `${lines.join("\n")}\n`);
 }
 
 function writeImageModelsData(models) {
@@ -568,7 +572,9 @@ function writeImageModelsData(models) {
     lines.push("]", "");
   }
   while (lines.at(-1) === "") lines.pop();
-  fs.writeFileSync(path.join(repoRoot, "Sources/PiSwiftAI/ImageModelsData.swift"), `${lines.join("\n")}\n`);
+  const output = path.join(outputRoot, "Sources/PiSwiftAI/ImageModelsData.swift");
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.writeFileSync(output, `${lines.join("\n")}\n`);
 }
 
 function writeClassifierModelsData(models) {
@@ -589,7 +595,9 @@ function writeClassifierModelsData(models) {
     lines.push("]", "");
   }
   while (lines.at(-1) === "") lines.pop();
-  fs.writeFileSync(path.join(repoRoot, "Sources/PiSwiftAI/ClassifierModelsData.swift"), `${lines.join("\n")}\n`);
+  const output = path.join(outputRoot, "Sources/PiSwiftAI/ClassifierModelsData.swift");
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.writeFileSync(output, `${lines.join("\n")}\n`);
 }
 
 if (require.main === module && process.argv.includes("--self-test")) {
@@ -629,7 +637,8 @@ if (require.main === module && process.argv.includes("--self-test")) {
 module.exports = { swiftClassifierModel, compatLiteral, enumValue };
 
 function costLiteral(cost) {
+  const imageOutput = cost.imageOutput === undefined ? "" : `, imageOutput: ${cost.imageOutput}`;
   return cost.tiers?.length
-    ? `ModelCost(input: ${cost.input}, output: ${cost.output}, cacheRead: ${cost.cacheRead}, cacheWrite: ${cost.cacheWrite}, tiers: [${cost.tiers.map((tier) => `ModelCostTier(inputTokensAbove: ${tier.inputTokensAbove}, input: ${tier.input}, output: ${tier.output}, cacheRead: ${tier.cacheRead}, cacheWrite: ${tier.cacheWrite})`).join(", ")}])`
-    : `ModelCost(input: ${cost.input}, output: ${cost.output}, cacheRead: ${cost.cacheRead}, cacheWrite: ${cost.cacheWrite})`;
+    ? `ModelCost(input: ${cost.input}, output: ${cost.output}, cacheRead: ${cost.cacheRead}, cacheWrite: ${cost.cacheWrite}${imageOutput}, tiers: [${cost.tiers.map((tier) => `ModelCostTier(inputTokensAbove: ${tier.inputTokensAbove}, input: ${tier.input}, output: ${tier.output}, cacheRead: ${tier.cacheRead}, cacheWrite: ${tier.cacheWrite})`).join(", ")}])`
+    : `ModelCost(input: ${cost.input}, output: ${cost.output}, cacheRead: ${cost.cacheRead}, cacheWrite: ${cost.cacheWrite}${imageOutput})`;
 }

@@ -52,7 +52,11 @@ public func calculateCost(model: any CatalogModel, usage: inout Usage) -> UsageC
     }
 
     usage.cost.input = (rates.input / 1_000_000) * Double(usage.input)
-    usage.cost.output = (rates.output / 1_000_000) * Double(usage.output)
+    // Upstream models.ts: without a reported split, the image rate covers all output tokens.
+    let imageRate = model.cost.imageOutput
+    let imageTokens = imageRate == nil ? 0 : min(usage.output, usage.imageOutput ?? usage.output)
+    usage.cost.output = (rates.output * Double(usage.output - imageTokens)
+        + (imageRate ?? 0) * Double(imageTokens)) / 1_000_000
     usage.cost.cacheRead = (rates.cacheRead / 1_000_000) * Double(usage.cacheRead)
     let longWrite = usage.cacheWrite1h ?? 0
     let shortWrite = usage.cacheWrite - longWrite

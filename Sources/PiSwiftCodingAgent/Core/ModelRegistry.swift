@@ -261,6 +261,7 @@ private let extendedCompatKeys: Set<String> = [
     "requiresToolsWithToolHistory",
     "promptCacheKeyMode",
     "supportsMessageThreads",
+    "supportsReasoningReplay",
 ]
 
 private func parseCompat(_ value: Any?) -> OpenAICompat? {
@@ -397,6 +398,7 @@ private struct ModelCostOverride: Sendable {
     var output: Double?
     var cacheRead: Double?
     var cacheWrite: Double?
+    var imageOutput: Double?
     var tiers: [ModelCostTier]?
 }
 
@@ -683,6 +685,7 @@ private func mergeCompat(_ base: OpenAICompat?, _ override: OpenAICompat?) -> Op
     merged.supportsThinkingTokenBudget = override.supportsThinkingTokenBudget ?? base.supportsThinkingTokenBudget
     merged.supportsOpenAIGrammarTools = override.supportsOpenAIGrammarTools ?? base.supportsOpenAIGrammarTools
     merged.supportsStrictMode = override.supportsStrictMode ?? base.supportsStrictMode
+    merged.supportsReasoningReplay = override.supportsReasoningReplay ?? base.supportsReasoningReplay
     merged.reasoningEffortMap = override.reasoningEffortMap ?? base.reasoningEffortMap
     merged.supportsLongCacheRetention = override.supportsLongCacheRetention ?? base.supportsLongCacheRetention
     merged.sendSessionIdHeader = override.sendSessionIdHeader ?? base.sendSessionIdHeader
@@ -765,6 +768,7 @@ private func applyModelOverride(model: Model, override: ModelOverride) -> Model 
             output: cost.output ?? updated.cost.output,
             cacheRead: cost.cacheRead ?? updated.cost.cacheRead,
             cacheWrite: cost.cacheWrite ?? updated.cost.cacheWrite,
+            imageOutput: cost.imageOutput ?? updated.cost.imageOutput,
             tiers: cost.tiers ?? updated.cost.tiers
         )
         updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: updated.input, cost: mergedCost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens, samplingParams: updated.samplingParams, headers: updated.headers, compat: updated.compat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel)
@@ -2192,6 +2196,7 @@ public final class ModelRegistry: Sendable {
                 output: cost["output"] as? Double ?? 0,
                 cacheRead: cost["cacheRead"] as? Double ?? 0,
                 cacheWrite: cost["cacheWrite"] as? Double ?? 0,
+                imageOutput: cost["imageOutput"] as? Double,
                 tiers: parseModelCostTiers(cost["tiers"])
             )
 
@@ -2263,6 +2268,7 @@ public final class ModelRegistry: Sendable {
                             output: cost["output"] as? Double,
                             cacheRead: cost["cacheRead"] as? Double,
                             cacheWrite: cost["cacheWrite"] as? Double,
+                            imageOutput: cost["imageOutput"] as? Double,
                             tiers: parseModelCostTiers(cost["tiers"])
                         )
                     }()
@@ -2316,6 +2322,7 @@ public final class ModelRegistry: Sendable {
                     output: cost["output"] as? Double ?? 0,
                     cacheRead: cost["cacheRead"] as? Double ?? 0,
                     cacheWrite: cost["cacheWrite"] as? Double ?? 0,
+                    imageOutput: cost["imageOutput"] as? Double,
                     tiers: parseModelCostTiers(cost["tiers"])
                 )
 

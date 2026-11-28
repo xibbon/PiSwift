@@ -3,7 +3,7 @@ import Testing
 @testable import PiSwiftAI
 
 @Test func regeneratedCatalogPreservesImageLimitsAndPromptCache() {
-    let openAI = getModel(provider: .openai, modelId: "gpt-4-turbo")
+    let openAI = getModel(provider: .openai, modelId: "gpt-4o")
     #expect(openAI.inputLimits?.maxRequestBytes == 536_870_912)
     #expect(openAI.inputLimits?.images?.maxPerRequest == 1_500)
     #expect(openAI.inputLimits?.images?.resize?.maxBytes == 4_718_592)

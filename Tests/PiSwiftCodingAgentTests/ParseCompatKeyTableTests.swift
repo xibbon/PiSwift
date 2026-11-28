@@ -30,6 +30,7 @@ import PiSwiftCodingAgent
             "requiresToolsWithToolHistory": true,
             "promptCacheKeyMode": "disabled",
             "supportsMessageThreads": true,
+            "supportsReasoningReplay": false,
         ]
     }
 

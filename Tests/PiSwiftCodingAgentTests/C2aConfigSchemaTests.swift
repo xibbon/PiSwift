@@ -27,7 +27,7 @@ private func c2aTemporaryDirectory() throws -> URL {
         // Upstream v1.6.0: pin the published schema bytes.
         let expected: [BundledConfigSchema: String] = [
             .settings: "10c0b73ace40dd0a3461a45f08cb819b39b1089ce7037e27b746fc812f28beb9",
-            .models: "b5679d7ad00fa34aa4f0b42aa7578ed85ae1fbf4b254ddeba5a4288e1c3c4f27",
+            .models: "efc75d98adbcf641219b90dc63940b9e793b6432d13a043302eeb85d5a875032",
             .keybindings: "46d494b2493cd9fcf957d352aac653fe6f04121254f34033a5664e7c8f9928aa",
             .theme: "f526a690b63c6303296f683c9df6077ddc290ee9acb1bc27eedef169c0caad59",
         ]
@@ -141,6 +141,38 @@ private func c2aTemporaryDirectory() throws -> URL {
             #expect(model.id == "model")
             let configured = try #require(registry.getConfiguredCompatibility(provider: "local", modelId: "model"))
             for (key, value) in compat { #expect(configured[key] == AnyCodable(value)) }
+        }
+    }
+
+    @Test func imageRateAndReasoningReplayReachCustomModels() throws {
+        try withRegistry(["$schema": "https://pi.dev/schemas/models.schema.json", "providers": [
+            "local": ["api": "openai-completions", "baseUrl": "https://example.invalid/v1",
+                "compat": ["supportsReasoningReplay": true],
+                "models": [["id": "image-model", "cost": ["input": 1, "output": 2,
+                    "cacheRead": 0, "cacheWrite": 0, "imageOutput": 60],
+                    "compat": ["supportsReasoningReplay": false]],
+                    ["id": "inherited-model"]]]
+        ]]) { registry, _ in
+            #expect(registry.getError() == nil)
+            #expect(registry.find("local", "image-model")?.cost.imageOutput == 60)
+            #expect(registry.find("local", "image-model")?.compat?.supportsReasoningReplay == false)
+            #expect(registry.find("local", "inherited-model")?.compat?.supportsReasoningReplay == true)
+        }
+    }
+
+    // Upstream model-registry.test.ts: model override can change cost fields partially.
+    @Test func imageRateAndReasoningReplaySurviveModelOverride() throws {
+        try withRegistry(["$schema": "https://pi.dev/schemas/models.schema.json", "providers": [
+            "openrouter": ["modelOverrides": ["anthropic/claude-sonnet-4.5": [
+                "cost": ["input": 99, "imageOutput": 60],
+                "compat": ["supportsReasoningReplay": false]]]]
+        ]]) { registry, _ in
+            #expect(registry.getError() == nil)
+            let model = try #require(registry.find("openrouter", "anthropic/claude-sonnet-4.5"))
+            #expect(model.cost.input == 99)
+            #expect(model.cost.imageOutput == 60)
+            #expect(model.cost.output > 0)
+            #expect(model.compat?.supportsReasoningReplay == false)
         }
     }
 
