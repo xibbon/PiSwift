@@ -225,6 +225,30 @@ struct ContextTests {
         _ = await neverWork.value
     }
 
+    @Test("A producer that fails after an early abort remains observable")
+    func alreadyAbortedLateFailure() async {
+        let controller = AbortController()
+        let reason = ContextTestError(text: "stopped")
+        controller.abort(reason)
+        let gate = ContextTestGate()
+        let failure = ContextTestError(text: "producer failed")
+        let work = Task<Int, any Error> { await gate.wait(); throw failure }
+        do {
+            _ = try await awaitWithContext(work, .background.withAbortSignal(controller.signal))
+            Issue.record("The early abort must end the wait.")
+        } catch {
+            #expect(error as? ContextTestError == reason)
+        }
+        #expect(controller.signal.listenerCount == 0)
+        await gate.open()
+        do {
+            _ = try await work.value
+            Issue.record("The producer must keep its own failure.")
+        } catch {
+            #expect(error as? ContextTestError == failure)
+        }
+    }
+
     @Test("A context without a signal supports both task forms")
     func noSignal() async throws {
         let first = Task<Int, any Error> { 31 }

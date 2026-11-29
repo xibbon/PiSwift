@@ -180,9 +180,13 @@ try {
   const { createModels } = await source.import('packages/ai/src/models.ts');
   const { fauxProvider, fauxAssistantMessage, fauxText, fauxToolCall } = await source.import('packages/ai/src/providers/faux.ts');
   const originalDateNow = Date.now, originalRandom = Math.random, originalGetRandomValues = crypto.getRandomValues;
+  const originalPerformanceNow = Object.getOwnPropertyDescriptor(performance, 'now');
   Date.now = () => 1700000000000;
   Math.random = () => 0.5;
   crypto.getRandomValues = value => value.fill(0x42);
+  // The tagged AI event stream rounds a real monotonic interval into durationMs.
+  // A busy first run can cross 0.5 ms and change this frozen Harness record.
+  Object.defineProperty(performance, 'now', { configurable: true, value: () => 0 });
   const harnessStorage = new MemoryStorage();
   const harnessBatches = [];
   const harnessCommit = harnessStorage.commit.bind(harnessStorage);
@@ -230,6 +234,8 @@ try {
   Date.now = originalDateNow;
   Math.random = originalRandom;
   crypto.getRandomValues = originalGetRandomValues;
+  if (originalPerformanceNow) Object.defineProperty(performance, 'now', originalPerformanceNow);
+  else delete performance.now;
   if (failedSettlement.status !== 'unanswered' || failedLive.runFailure?.reason !== 'model_error' ||
       answeredSettlement.status !== 'done' || !harnessTasks.some(record => record.kind === 'pi.tool')) {
     throw new Error('Tagged Harness did not produce the requested run failure and tool task');
@@ -253,7 +259,21 @@ try {
   const harnessRecordPath = join(fixtures, 'harness-records-v152.json');
   const harnessText = JSON.stringify(harnessFixture) + '\n';
   if (check) {
-    if (await readFile(harnessRecordPath, 'utf8') !== harnessText) throw new Error('v1.5.2 Harness fixture differs');
+    const frozen = await readFile(harnessRecordPath, 'utf8');
+    if (frozen !== harnessText) {
+      const firstDifference = (before, after, path = '$') => {
+        if (isDeepStrictEqual(before, after)) return undefined;
+        if (before !== null && after !== null && typeof before === 'object' && typeof after === 'object') {
+          for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+            const found = firstDifference(before[key], after[key], `${path}.${key}`);
+            if (found) return found;
+          }
+        }
+        return { path, frozen: before, generated: after };
+      };
+      console.error('v1.5.2 Harness first difference:', firstDifference(JSON.parse(frozen), harnessFixture));
+      throw new Error('v1.5.2 Harness fixture differs');
+    }
   } else await writeFile(harnessRecordPath, harnessText);
   const sqlitePath = join(temporary, 'generated.sqlite');
   const { openNodeSqliteStorage } = await source.import('packages/durable/src/storage/sqlite/node.ts');

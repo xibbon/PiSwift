@@ -76,7 +76,7 @@ const suites = [
   'SessionCacheReadCountsD3bTests', 'SessionCacheMeasurementsD3bTests',
   'D6ToolHookTests', 'D6HookReadsTests', 'SearchFixtureTests',
   'StructuredToolSchemaFixtureTests', 'ToolReadDifferentialTests',
-  'HarnessToolGateTests', 'HarnessInputEntryTests',
+  'HarnessToolGateTests', 'HarnessInputEntryTests', 'DV3CrossLanguageFixtureTests',
 ];
 run('two-language Swift matrix', 'swift', ['test', '--skip-build', '--filter', suites.join('|')]);
 const rows = [
@@ -84,6 +84,8 @@ const rows = [
   ['B4 batch and torn cut', 'FILE', 'D2', 'D2', 'D2', 'D2', 'D2', 'D2'],
   ['v1.6.0 signal sleep, delivery, and expiry', 'FILE', 'D2 parked, early delivery, expiry',
     'D2 parked', 'N/A (file-only proof)', 'N/A (file-only proof)', 'D2 parked, early delivery, expiry', 'D2 parked'],
+  ['v1.7.0 SignalState task result and continuation', 'FILE', 'DV3', 'DV3', 'PREFIX', 'PREFIX', 'DV3', 'DV3'],
+  ['v1.7.0 pi.usage imageOutput and cost.totalFromProvider', 'FILE', 'DV3', 'DV3', 'PREFIX', 'PREFIX', 'DV3', 'DV3'],
   ['v1.6.0 tool parks, any wait, cancel, and duration across reopen', 'FILE', 'D3a all four cases',
     'D3a all four cases', 'N/A (file-only proof)', 'N/A (file-only proof)', 'D3a all four cases', 'D3a all four cases'],
   ['v1.6.0 keyed nested calls, notify settlement, and parked-child restart', 'FILE', 'D3b three cases',

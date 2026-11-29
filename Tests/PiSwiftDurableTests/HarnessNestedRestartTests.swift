@@ -251,6 +251,57 @@ private func nestedRestartWorker(_ name: String, started: HarnessChatSignal,
         try await second.harness.close(context: .background)
     }
 
+    // v1.7.0 tool.ts:243–254 restores the saved arguments before safe replay.
+    @Test func safeReplayRestoresNestedSlotArguments() async throws {
+        let directory = try sqliteTestDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("safe-replay-arguments.sqlite").path
+        let setup = HarnessChatSetup(), started = HarnessChatSignal(), attempts = Mutex(0)
+        let seen = SessionTestLog<JSONValue>()
+        let saved: JSONObject = ["text": "saved"]
+        let stale: JSONValue = ["text": "stale"]
+        try nestedRestartInstall(setup, nestedRestartTool("leaf", replay: .safe) { args, api, context in
+            let attempt = attempts.withLock { $0 += 1; return $0 }
+            if attempt == 1 {
+                started.signal()
+                try await harnessToolAwaitAbort(context)
+            }
+            let live = try await api.read.snapshot(LiveDoc, conversationId: api.conversationId, context: context)
+            let slot = try #require(live?.nestedTools?.first { $0.taskId == api.taskId })
+            seen.append(["execution": args, "slot": .object(slot.arguments)])
+            return .init()
+        })
+        try nestedRestartInstall(setup, nestedRestartTool("batch", replay: .safe) { _, api, context in
+            _ = try await api.executeTool("leaf", arguments: saved, context: context)
+            return .init()
+        })
+        try nestedRestartResponses(setup)
+        let first = try await nestedRestartOpen(path, setup)
+        let id = try await generationSubmit(first, "go").id
+        await started.wait()
+        try await first.harness.close(context: .background)
+
+        let second = try await nestedRestartOpen(path, setup)
+        let leaf = try #require(try await nestedRestartTasks(second).first)
+        guard case .pending(let checkpoint, _) = leaf.state else {
+            Issue.record("Expected a task pending replay, got \(leaf.state.status)")
+            try await second.harness.close(context: .background)
+            return
+        }
+        #expect(checkpoint["phase"] == "execute")
+        #expect(checkpoint["arguments"] == .object(saved))
+        // Simulate a durable execution intent with an older copy of the live arguments.
+        try await second.root.commit({ tx in
+            let live = try await tx.doc(LiveDoc, conversationId: second.root.id)
+            let slot = try #require(try findSlot(live: live, taskId: leaf.id))
+            try slot.slot.set("arguments", stale)
+        }, context: .background)
+        try second.harness.resume()
+        #expect(try await nestedRestartWait(second, id).status == "done")
+        #expect(seen.values == [["execution": .object(saved), "slot": .object(saved)]])
+        try await second.harness.close(context: .background)
+    }
+
     // :465. A caller's terminal commit removes finished slots from all of its attempts.
     @Test func rerunWithNoNestedCallsRemovesEarlierFinishedSlotsAtParentTerminalCommit() async throws {
         let directory = try sqliteTestDirectory()

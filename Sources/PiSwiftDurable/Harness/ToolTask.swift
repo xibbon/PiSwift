@@ -237,10 +237,11 @@ private func runToolTask(_ task: RunningTask<ToolTaskInput, ToolTaskCheckpoint>,
         }
         if replay == .safe, let tool, tool.replay == .safe {
             try await runtime.commit({ tx, _ in
-                if let slot = try toolSlot(live: await tx.doc(LiveDoc, conversationId: runtime.conversationId), taskId: runtime.taskId) {
-                    if task.checkpoint.wake == nil { try clearProgress(slot: slot) }
-                    else { for key in ["output", "droppedBytes", "droppedLines"] { try slot.remove(key) } }
-                    try slot.set("status", .string("running"))
+                if let found = try findSlot(live: await tx.doc(LiveDoc, conversationId: runtime.conversationId), taskId: runtime.taskId) {
+                    if task.checkpoint.wake == nil { try clearProgress(slot: found.slot) }
+                    else { for key in ["output", "droppedBytes", "droppedLines"] { try found.slot.remove(key) } }
+                    try found.slot.set("status", .string("running"))
+                    try updateNestedSlotArguments(found, args)
                 }
                 return nil
             }, context: context)
