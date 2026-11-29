@@ -3,7 +3,7 @@
 > **Experimental.** The API can change without notice between releases.
 
 PiSwiftDurable ports the library core of `@earendil-works/pi-durable` at
-[v1.3.0](https://github.com/earendil-works/pi/tree/v1.3.0/packages/durable).
+[v1.7.0](https://github.com/earendil-works/pi/tree/v1.7.0/packages/durable).
 It uses PiSwiftAI for model types and PiSwiftChord for JSON state and observation.
 The package requires macOS 15 or iOS 18. It uses Swift 6 strict concurrency.
 
@@ -421,5 +421,5 @@ Examples 18 and 19 retain their library print and event scenarios without CLI ex
 Most tests use fake models and temporary directories. The compile-only spec-usage test
 checks public Swift API shapes and marks TypeScript-only forms.
 
-The [v1.3.0 spec](https://github.com/earendil-works/pi/blob/v1.3.0/packages/durable/docs/spec.md)
+The [v1.7.0 spec](https://github.com/earendil-works/pi/blob/v1.7.0/packages/durable/docs/spec.md)
 is the design reference. This README describes the tested Swift surface.

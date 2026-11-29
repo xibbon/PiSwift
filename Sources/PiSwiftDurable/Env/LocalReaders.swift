@@ -71,40 +71,65 @@ internal actor LocalTextLineReader: TextLineReader {
     private let path: String
     private let io: LocalFileIO
     private var offset: Int64 = 0
-    private var buffered = ""
+    private var buffered: [UInt8] = []
+    private var start = 0
+    private var scan = 0
+    private var scannedBytes = 0
+    private var copiedBytes = 0
     private var decoder = StreamDecoder()
     private var ended = false
     init(fd: Int32, path: String, io: LocalFileIO) { self.fd = fd; self.path = path; self.io = io }
     deinit { if fd >= 0 { _ = closeDescriptor(fd) } }
+    internal func workCounts() -> (scanned: Int, copied: Int) { (scannedBytes, copiedBytes) }
+    internal func appendDecoded(_ text: String) {
+        copiedBytes += text.utf8.count
+        buffered.append(contentsOf: text.utf8)
+    }
     func readLine(context: ChordContext) async -> Result<TextLine?, FileError> {
         do {
             try LocalFS.check(context, path: path)
             if fd < 0 { throw FileError(.invalid, message: "Text line reader is closed", path: path) }
             while true {
-                // Search scalars: Swift Character can combine CR and LF into one character.
-                if let newline = buffered.unicodeScalars.firstIndex(of: "\n") {
-                    let text = String(buffered[..<newline])
-                    buffered = String(buffered[buffered.unicodeScalars.index(after: newline)...])
+                // UTF-8 LF is one byte. Keep CR in the line, including CR before LF.
+                while scan < buffered.count {
+                    scannedBytes += 1
+                    if buffered[scan] == 0x0a { break }
+                    scan += 1
+                }
+                if scan < buffered.count {
+                    let text = String(decoding: buffered[start..<scan], as: UTF8.self)
+                    copiedBytes += scan - start
+                    start = scan + 1
+                    scan = start
                     return .success(TextLine(text: text, terminated: true))
                 }
                 if ended {
-                    if buffered.isEmpty { return .success(nil) }
-                    let text = buffered; buffered = ""
+                    if start == buffered.count { return .success(nil) }
+                    let text = String(decoding: buffered[start...], as: UTF8.self)
+                    copiedBytes += buffered.count - start
+                    buffered.removeAll(keepingCapacity: true); start = 0; scan = 0
                     return .success(TextLine(text: text, terminated: false))
+                }
+                if start == buffered.count {
+                    buffered.removeAll(keepingCapacity: true); start = 0; scan = 0
+                } else if start > buffered.count / 2 {
+                    copiedBytes += buffered.count - start
+                    buffered.removeFirst(start)
+                    scan -= start; start = 0
                 }
                 await io.beforeRead?()
                 if fd < 0 { throw FileError(.invalid, message: "Text line reader is closed", path: path) }
                 let bytes = try LocalFS.read(fd, offset: offset, length: 64 * 1024, path: path)
                 try LocalFS.check(context, path: path)
                 offset += Int64(bytes.count)
-                if bytes.isEmpty { buffered += decoder.decode(); ended = true }
-                else { buffered += decoder.decode(bytes) }
+                if bytes.isEmpty { appendDecoded(decoder.decode()); ended = true }
+                else { appendDecoded(decoder.decode(bytes)) }
             }
         } catch let failure as FileError { return .failure(failure) }
         catch { return .failure(FileError(.unknown, message: String(describing: error), path: path)) }
     }
     func close(context: ChordContext) async {
-        if fd >= 0 { _ = closeDescriptor(fd); fd = -1; buffered = "" }
+        if fd >= 0 { _ = closeDescriptor(fd); fd = -1; buffered.removeAll(); start = 0; scan = 0 }
     }
 }
 

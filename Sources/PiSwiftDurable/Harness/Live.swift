@@ -370,10 +370,17 @@ internal func handOver(live: JSONDraft, from: TaskID, to: TaskID) throws {
     guard let run = try live.child("run"), try run.get("taskId")?.decode(TaskID.self) == from else { return }
     try run.set("taskId", JSONValue(encoding: to))
 }
-internal func toolSlot(live: JSONDraft, taskId: TaskID) throws -> JSONDraft? {
+internal struct FoundToolSlot {
+    internal enum Kind { case model, nested }
+    let kind: Kind
+    let slot: JSONDraft
+}
+internal func findSlot(live: JSONDraft, taskId: TaskID) throws -> FoundToolSlot? {
     if let slots = try live.child("tools") {
         for index in 0..<(try slots.count()) {
-            if let slot = try slots.child(index), try slot.get("taskId")?.decode(TaskID.self) == taskId { return slot }
+            if let slot = try slots.child(index), try slot.get("taskId")?.decode(TaskID.self) == taskId {
+                return FoundToolSlot(kind: .model, slot: slot)
+            }
         }
     }
     guard let nested = try live.child("nestedTools") else { return nil }
@@ -383,10 +390,13 @@ internal func toolSlot(live: JSONDraft, taskId: TaskID) throws -> JSONDraft? {
         guard let slot = try nested.child(middle), let id = try slot.get("taskId")?.decode(TaskID.self) else {
             throw SessionError.message("Nested tool slot has no task ID")
         }
-        if id == taskId { return slot }
+        if id == taskId { return FoundToolSlot(kind: .nested, slot: slot) }
         if id < taskId { low = middle + 1 } else { high = middle - 1 }
     }
     return nil
+}
+internal func toolSlot(live: JSONDraft, taskId: TaskID) throws -> JSONDraft? {
+    try findSlot(live: live, taskId: taskId)?.slot
 }
 /// Removes all descendants of a tool task. The slots have parents before children.
 internal func removeNestedSlots(live: JSONDraft, taskId: TaskID) throws {

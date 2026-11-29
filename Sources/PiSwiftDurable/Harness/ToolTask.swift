@@ -52,6 +52,14 @@ public enum ToolTaskInput: Codable, Sendable, Equatable {
         catch { return false }
     }
 }
+internal extension ToolTaskInput {
+    var slotKind: FoundToolSlot.Kind {
+        switch self {
+        case .nested: return .nested
+        case .model, .unofferedModel: return .model
+        }
+    }
+}
 /// The persisted prepare or execute phase of a tool task.
 public struct ToolTaskCheckpoint: TaskCheckpoint {
     /// The persisted phase used to resume this built-in task.
@@ -104,6 +112,20 @@ public enum ToolTaskResult: Codable, Sendable, Equatable {
             try recordSetOptional(&object, "control", control)
             try object.encode(to: encoder)
         }
+    }
+}
+internal func updateNestedSlotArguments(_ found: FoundToolSlot, _ arguments: JSONObject) throws {
+    if case .nested = found.kind { try found.slot.set("arguments", .object(arguments)) }
+}
+internal func finishToolSlot(_ found: FoundToolSlot?, kind: FoundToolSlot.Kind,
+                             entry: EntryID? = nil, summary: NestedToolSummary? = nil) throws {
+    guard let found else { return }
+    switch (found.kind, kind) {
+    case (.model, .model): try finishSlot(slot: found.slot, entry: entry)
+    case (.nested, .nested):
+        try finishSlot(slot: found.slot, entry: nil)
+        if let summary { try found.slot.set("summary", JSONValue(encoding: summary)) }
+    default: break
     }
 }
 /// The built-in tool definition installed in every registry.
@@ -199,9 +221,10 @@ private func runToolTask(_ task: RunningTask<ToolTaskInput, ToolTaskCheckpoint>,
         }
         let wake = try task.record.state.wakeReason()
         try await runtime.commit({ tx, _ in
-            if let slot = try toolSlot(live: await tx.doc(LiveDoc, conversationId: runtime.conversationId), taskId: runtime.taskId) {
-                try slot.set("status", .string("running"))
-                for key in ["output", "droppedBytes", "droppedLines"] { try slot.remove(key) }
+            if let found = try findSlot(live: await tx.doc(LiveDoc, conversationId: runtime.conversationId), taskId: runtime.taskId) {
+                try found.slot.set("status", .string("running"))
+                for key in ["output", "droppedBytes", "droppedLines"] { try found.slot.remove(key) }
+                try updateNestedSlotArguments(found, args)
             }
             return .running(checkpoint: try JSONValue(encoding: ToolTaskCheckpoint(phase: .execute, arguments: args,
                 replay: tool.replay ?? .unsafe, wake: wake, checkpoint: task.checkpoint.checkpoint)))
@@ -276,12 +299,9 @@ private func runToolTask(_ task: RunningTask<ToolTaskInput, ToolTaskCheckpoint>,
     }
     let final = args
     try await runtime.commit({ tx, _ in
-        if let slot = try toolSlot(live: await tx.doc(LiveDoc, conversationId: runtime.conversationId), taskId: runtime.taskId) {
-            try slot.set("status", .string("running"))
-            if case .nested(_, _, _, let original, _) = task.input,
-               try !nestedJSONEqual(durableJSON(fromFoundation: original.arguments.mapValues(\.value)), .object(final)) {
-                try slot.set("arguments", .object(final))
-            }
+        if let found = try findSlot(live: await tx.doc(LiveDoc, conversationId: runtime.conversationId), taskId: runtime.taskId) {
+            try found.slot.set("status", .string("running"))
+            try updateNestedSlotArguments(found, final)
         }
         return nil
     }, context: context, persistence: .deferred()) // v1.5.2 D7 tool.ts:181-193
@@ -416,9 +436,10 @@ internal func settleTool(_ runtime: TaskRuntime, _ call: ToolHookCall, _ ending:
             durationMs = measured
         }
         let live = try await tx.doc(LiveDoc, conversationId: runtime.conversationId)
-        let slot = try toolSlot(live: live, taskId: runtime.taskId)
+        let found = try findSlot(live: live, taskId: runtime.taskId)
         let settled: ToolTaskResult
-        switch try current.input.decode(ToolTaskInput.self) {
+        let input = try current.input.decode(ToolTaskInput.self)
+        switch input {
         case .nested(let parent, _, let key, _, _):
             let nested = NestedToolExecutionResult(taskId: runtime.taskId, structuredOutput: result.structuredOutput,
                 isError: result.isError ?? false, details: result.details, diagnostics: result.diagnostics ?? [], usage: result.usage, durationMs: durationMs)
@@ -428,12 +449,12 @@ internal func settleTool(_ runtime: TaskRuntime, _ call: ToolHookCall, _ ending:
                 throw TaskDefinitionError("Nested call \(call.id) is not in its caller's index")
             }
             try state.set("result", JSONValue(encoding: nested))
-            if let slot { try finishSlot(slot: slot, entry: nil); try slot.set("summary", JSONValue(encoding: summaryOf(result: nested, output: result.output ?? []))) }
+            try finishToolSlot(found, kind: input.slotKind, summary: summaryOf(result: nested, output: result.output ?? []))
             settled = .nested
         case .model, .unofferedModel:
             let entry = try await appendToolResult(tx: tx, conversationId: runtime.conversationId, call: call.call,
                 result: result, timestamp: runtime.now(), durationMs: durationMs)
-            if let slot { try finishSlot(slot: slot, entry: entry.id) }
+            try finishToolSlot(found, kind: input.slotKind, entry: entry.id)
             settled = .model(entryId: entry.id, control: { if case .completed = ending { return result.control }; return nil }())
         }
         if madeNested { try removeNestedSlots(live: live, taskId: runtime.taskId) }
