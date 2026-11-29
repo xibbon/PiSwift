@@ -1271,7 +1271,17 @@ public final class SessionManager: Sendable {
     }
 
     public func getCwd() -> String { cwd }
+    public func isPersisted() -> Bool { persist }
     public func getSessionDir() -> String { sessionDir }
+    /// True when this session uses the profile's normal directory for its working directory.
+    public func usesDefaultSessionDir() -> Bool {
+        let safePath = "--" + cwd.replacingOccurrences(of: "\\", with: "-")
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-") + "--"
+        let expected = URL(fileURLWithPath: getAgentDir()).appendingPathComponent("sessions")
+            .appendingPathComponent(safePath).standardizedFileURL
+        return URL(fileURLWithPath: sessionDir).standardizedFileURL.path == expected.path
+    }
     public func getSessionId() -> String { sessionId }
     public func getSessionFile() -> String? { sessionFile }
     /// The latest disk write error from a source-compatible append method. Cleared by a successful append.

@@ -86,6 +86,18 @@ public func getAgentDir() -> String {
 #endif
 }
 
+/// True when the active agent directory resolves to the standard directory.
+public func usesDefaultAgentDir() -> Bool {
+#if os(macOS)
+    let standard = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(CONFIG_DIR_NAME).appendingPathComponent("agent")
+#else
+    let standard = URL(fileURLWithPath: getHomeDir()).appendingPathComponent("agent")
+#endif
+    return URL(fileURLWithPath: getAgentDir()).standardizedFileURL.path ==
+        standard.standardizedFileURL.path
+}
+
 public func getHomeDir() -> String {
 #if os(macOS)
     let home = FileManager.default.homeDirectoryForCurrentUser

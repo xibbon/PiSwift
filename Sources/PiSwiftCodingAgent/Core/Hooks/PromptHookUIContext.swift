@@ -42,11 +42,20 @@ final class PromptHookUIContext: HookUIContext {
     func select(_ title: String, _ options: [String]) async -> String? {
         await prompt(.select, title) { await base.select(title, options) }
     }
+    func select(_ title: String, _ choices: [String], options: ExtensionUIDialogOptions?) async -> String? {
+        await prompt(.select, title) { await base.select(title, choices, options: options) }
+    }
     func confirm(_ title: String, _ message: String) async -> Bool {
         await prompt(.confirm, title) { await base.confirm(title, message) }
     }
+    func confirm(_ title: String, _ message: String, options: ExtensionUIDialogOptions?) async -> Bool {
+        await prompt(.confirm, title) { await base.confirm(title, message, options: options) }
+    }
     func input(_ title: String, _ placeholder: String?) async -> String? {
         await prompt(.input, title) { await base.input(title, placeholder) }
+    }
+    func input(_ title: String, _ placeholder: String?, options: ExtensionUIDialogOptions?) async -> String? {
+        await prompt(.input, title) { await base.input(title, placeholder, options: options) }
     }
     func editor(_ title: String, _ prefill: String?) async -> String? {
         await prompt(.editor, title) { await base.editor(title, prefill) }

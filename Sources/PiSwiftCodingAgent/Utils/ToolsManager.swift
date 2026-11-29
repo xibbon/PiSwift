@@ -104,7 +104,11 @@ public func toolDownloadAssetName(_ tool: String, version: String, platform: Str
 /// Library-only tool installation. Progress is sent to the callback, never to stdout.
 /// HTTP and extraction operations can be supplied by an embedder or an offline test.
 public struct ToolManager: Sendable {
-    public let toolsDirectory: String
+    private let configuredToolsDirectory: String?
+    /// Resolve the active profile when a tool is used.
+    public var toolsDirectory: String {
+        configuredToolsDirectory ?? URL(fileURLWithPath: getAgentDir()).appendingPathComponent("bin").path
+    }
     public let platform: String
     public let architecture: String
     private let environment: [String: String]
@@ -119,7 +123,7 @@ public struct ToolManager: Sendable {
         transport: ToolManagerTransport? = nil,
         commandRunner: ToolManagerCommandRunner? = nil
     ) {
-        self.toolsDirectory = toolsDirectory ?? URL(fileURLWithPath: getAgentDir()).appendingPathComponent("bin").path
+        self.configuredToolsDirectory = toolsDirectory
         self.platform = platform ?? Self.currentPlatform
         self.architecture = architecture ?? Self.currentArchitecture
         self.environment = environment

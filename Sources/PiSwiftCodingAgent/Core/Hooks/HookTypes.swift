@@ -825,8 +825,11 @@ public enum HookMode: String, Sendable {
 @MainActor
 public protocol HookUIContext: Sendable {
     func select(_ title: String, _ options: [String]) async -> String?
+    func select(_ title: String, _ choices: [String], options: ExtensionUIDialogOptions?) async -> String?
     func confirm(_ title: String, _ message: String) async -> Bool
+    func confirm(_ title: String, _ message: String, options: ExtensionUIDialogOptions?) async -> Bool
     func input(_ title: String, _ placeholder: String?) async -> String?
+    func input(_ title: String, _ placeholder: String?, options: ExtensionUIDialogOptions?) async -> String?
     func notify(_ message: String, _ type: HookNotificationType?)
     func setStatus(_ key: String, _ text: String?)
     func setWorkingMessage(_ message: String?)
@@ -853,6 +856,18 @@ public protocol HookUIContext: Sendable {
 }
 
 public extension HookUIContext {
+    func select(_ title: String, _ choices: [String], options: ExtensionUIDialogOptions?) async -> String? {
+        await select(title, choices)
+    }
+
+    func confirm(_ title: String, _ message: String, options: ExtensionUIDialogOptions?) async -> Bool {
+        await confirm(title, message)
+    }
+
+    func input(_ title: String, _ placeholder: String?, options: ExtensionUIDialogOptions?) async -> String? {
+        await input(title, placeholder)
+    }
+
     func setWidget(_ key: String, _ lines: [String]) {
         setWidget(key, .lines(lines))
     }

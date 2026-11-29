@@ -619,9 +619,11 @@ extension A1cSDKClientIdentityTests {
                 _ = try await tool.execute("capture", [:], nil, nil)
             }
             let seen = LockedState<[ClientIdentity?]>([])
+            let imageOptions = LockedState<[(String?, String?)]>([])
             fixture.registry.registerProvider(HookProviderConfig(provider: fixture.provider, api: .openAICompletions,
                 baseUrl: "https://provider.example/v1", images: [.openrouterImages: { model, _, options in
                     seen.withLock { $0.append(options?.identity) }
+                    imageOptions.withLock { $0.append((options?.aspectRatio, options?.size)) }
                     return AssistantImages(api: model.api, provider: model.provider, model: model.id, stopReason: .stop)
                 }], classifiers: [.typesafeSystemOne: { model, _, options in
                     seen.withLock { $0.append(options?.identity) }
@@ -636,7 +638,8 @@ extension A1cSDKClientIdentityTests {
                 #expect(context.modelRegistry === fixture.registry)
                 let code = """
                 await models.classify({provider:'\(fixture.provider)',id:'classifier'}, {state:{},questions:{ok:{type:'bool',instructions:'Check',criteria:{true:'yes',false:'no'}}}});
-                await models.generateImages({provider:'\(fixture.provider)',id:'image'}, {input:[{type:'text',text:'Draw'}]});
+                // Upstream v1.7.0 agent-session-codemode.test.ts:957-966.
+                await models.generateImages({provider:'\(fixture.provider)',id:'image'}, {input:[{type:'text',text:'Draw'}]}, {aspectRatio:'16:9',size:'2K'});
                 """
                 let result = try await executeCodemode(toolCallId: "identity-\(index)", params: ["code": AnyCodable(code)],
                     context: context, options: CodemodeToolOptions(models: true))
@@ -644,6 +647,7 @@ extension A1cSDKClientIdentityTests {
                 let expected = ClientIdentity(userAgent: .custom(index == 0 ? "first" : "second"),
                     attribution: index == 0 ? .disabled : .value(PI_ATTRIBUTION), version: VERSION)
                 #expect(seen.withLock { Array($0.suffix(2)) } == [expected, expected])
+                #expect(imageOptions.withLock { $0.last?.0 == "16:9" && $0.last?.1 == "2K" })
             }
         }
     }

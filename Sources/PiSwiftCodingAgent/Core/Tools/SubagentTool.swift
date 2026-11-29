@@ -73,11 +73,12 @@ private struct SubagentUsage: Sendable {
     var output: Int
     var cacheRead: Int
     var cacheWrite: Int
+    var imageOutput: Int?
     var totalTokens: Int
     var cost: Double
     var turns: Int
 
-    static let empty = SubagentUsage(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0, turns: 0)
+    static let empty = SubagentUsage(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: nil, totalTokens: 0, cost: 0, turns: 0)
 }
 
 private struct SubagentRunResult: Sendable {
@@ -156,6 +157,7 @@ private func computeUsage(from messages: [AgentMessage]) -> SubagentUsage {
             usage.output += assistant.usage.output
             usage.cacheRead += assistant.usage.cacheRead
             usage.cacheWrite += assistant.usage.cacheWrite
+            if let images = assistant.usage.imageOutput { usage.imageOutput = (usage.imageOutput ?? 0) + images }
             usage.totalTokens += assistant.usage.totalTokens
             usage.cost += assistant.usage.cost.total
         }
@@ -265,21 +267,23 @@ private func isErrorResult(_ result: SubagentRunResult) -> Bool {
 }
 
 private func subagentResultDict(_ result: SubagentRunResult) -> [String: Any] {
+    var usage: [String: Any] = [
+        "input": result.usage.input,
+        "output": result.usage.output,
+        "cacheRead": result.usage.cacheRead,
+        "cacheWrite": result.usage.cacheWrite,
+        "totalTokens": result.usage.totalTokens,
+        "cost": result.usage.cost,
+        "turns": result.usage.turns,
+    ]
+    if let imageOutput = result.usage.imageOutput { usage["imageOutput"] = imageOutput }
     var dict: [String: Any] = [
         "agent": result.agent,
         "agentSource": result.agentSource,
         "task": result.task,
         "exitCode": result.exitCode,
         "output": result.output,
-        "usage": [
-            "input": result.usage.input,
-            "output": result.usage.output,
-            "cacheRead": result.usage.cacheRead,
-            "cacheWrite": result.usage.cacheWrite,
-            "totalTokens": result.usage.totalTokens,
-            "cost": result.usage.cost,
-            "turns": result.usage.turns,
-        ],
+        "usage": usage,
     ]
     if let model = result.model {
         dict["model"] = model

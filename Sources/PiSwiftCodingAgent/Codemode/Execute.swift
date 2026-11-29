@@ -176,6 +176,34 @@ private func imagesContext(_ context: OrderedJSON?) throws -> ImagesContext {
     return ImagesContext(input: blocks)
 }
 
+// ECMAScript String.trim whitespace, including FEFF but excluding NEL (0085).
+private let scriptWhitespace = CharacterSet(charactersIn:
+    "\u{0009}\u{000A}\u{000B}\u{000C}\u{000D}\u{0020}\u{00A0}\u{1680}" +
+    "\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}" +
+    "\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}")
+
+private func imagesOptions(_ options: OrderedJSON?) throws -> (aspectRatio: String?, size: String?) {
+    guard let options else { return (nil, nil) }
+    if case .null = options { return (nil, nil) }
+    func fail(_ problem: String) -> CodemodeBridgeError {
+        .message("models.generateImages() \(problem). Expected options: { aspectRatio?, size? }. See \"Generate images\" in \(CODEMODE_DOCS_PATH).")
+    }
+    guard let entries = options.objectEntries else {
+        throw fail("expects an options object as its third argument, got \(describeValue(options))")
+    }
+    if let unknown = entries.first(where: { $0.0 != "aspectRatio" && $0.0 != "size" }) {
+        throw fail("does not accept options.\(unknown.0)")
+    }
+    func checked(_ key: String) throws -> String? {
+        guard let value = options[key] else { return nil }
+        guard let string = value.stringValue, !string.trimmingCharacters(in: scriptWhitespace).isEmpty else {
+            throw fail("options.\(key) must be a non-empty string, got \(describeValue(value))")
+        }
+        return string.trimmingCharacters(in: scriptWhitespace)
+    }
+    return (try checked("aspectRatio"), try checked("size"))
+}
+
 private func imagesResult(_ result: AssistantImages) -> AnyCodable {
     var fields: [String: Any] = ["api": result.api.rawValue, "provider": result.provider,
         "model": result.model, "stopReason": result.stopReason.rawValue, "timestamp": result.timestamp,
@@ -193,16 +221,19 @@ private func imagesResult(_ result: AssistantImages) -> AnyCodable {
 }
 
 private func usageInfo(_ usage: Usage) -> [String: Any] {
+    var cost: [String: Any] = ["input": usage.cost.input, "output": usage.cost.output,
+        "cacheRead": usage.cost.cacheRead, "cacheWrite": usage.cost.cacheWrite,
+        "total": usage.cost.total]
+    if let value = usage.cost.totalFromProvider { cost["totalFromProvider"] = value }
     var reported: [String: Any] = [
         "input": usage.input, "output": usage.output,
         "cacheRead": usage.cacheRead, "cacheWrite": usage.cacheWrite,
         "totalTokens": usage.totalTokens,
-        "cost": ["input": usage.cost.input, "output": usage.cost.output,
-             "cacheRead": usage.cost.cacheRead, "cacheWrite": usage.cost.cacheWrite,
-             "total": usage.cost.total]
+        "cost": cost
     ]
     if let value = usage.cacheWrite1h { reported["cacheWrite1h"] = value }
     if let value = usage.reasoning { reported["reasoning"] = value }
+    if let value = usage.imageOutput { reported["imageOutput"] = value }
     return reported
 }
 
@@ -222,6 +253,7 @@ private func classifierResult(_ result: ClassifierResult) -> AnyCodable {
         "answers": answers, "stopReason": result.stopReason.rawValue, "timestamp": result.timestamp
     ]
     if let message = result.errorMessage { fields["errorMessage"] = message }
+    if let id = result.responseId { fields["responseId"] = id }
     if let usage = result.usage {
         fields["usage"] = usageInfo(usage)
     }
@@ -636,6 +668,7 @@ private func handleGlobal(_ call: CodemodeRuntimeCall, callable: [AgentTool],
                 let contextValue = ordered.count > 1 ? ordered[1] : nil
                 let classifier = type == .classifier ? try classifierContext(contextValue) : nil
                 let images = type == .image ? try imagesContext(contextValue) : nil
+                let imageOptions = type == .image ? try imagesOptions(ordered.count > 2 ? ordered[2] : nil) : (nil, nil)
                 let rowID = await state.nextModelCallID(call.name)
                 let index = await state.start(id: rowID, name: call.name,
                                               args: "\(providerName)/\(id)")
@@ -659,7 +692,9 @@ private func handleGlobal(_ call: CodemodeRuntimeCall, callable: [AgentTool],
                     errorMessage = result.errorMessage
                     usage = result.usage
                 case .image(let model):
-                    let result = await models.generateImages(model, context: images!, options: ImagesOptions(signal: call.signal, identity: clientIdentityProvider?()))
+                    let result = await models.generateImages(model, context: images!, options: ImagesOptions(
+                        aspectRatio: imageOptions.0, size: imageOptions.1,
+                        signal: call.signal, identity: clientIdentityProvider?()))
                     await state.addGeneratedImages(result.output.filter { if case .image = $0 { return true }; return false }.count)
                     reply = imagesResult(result)
                     stopReason = result.stopReason.rawValue

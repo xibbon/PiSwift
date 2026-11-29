@@ -188,6 +188,7 @@ private let cm1Questions = "{q:{type:'bool',instructions:'Broken?',criteria:{tru
     #expect(docs.contains("==> text N/M <=="))
     #expect(docs.contains("images?:"))
     #expect(docs.contains("gpt-6-luna"))
+    #expect(docs.contains("aspectRatio?: string"))
     let links = docs.components(separatedBy: "https://github.com/").dropFirst()
     #expect(links.count == 5)
     #expect(links.allSatisfy { $0.hasPrefix("earendil-works/pi/blob/v1.1.0/") })

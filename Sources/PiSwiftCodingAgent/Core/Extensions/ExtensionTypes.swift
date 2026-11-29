@@ -1,6 +1,22 @@
 import Foundation
 import PiSwiftAI
 
+/// Options for a dialog shown by an extension.
+public struct ExtensionUIDialogOptions: Sendable {
+    public var signal: CancellationToken?
+    public var timeout: Int?
+    /// The status kind reported while the dialog waits for input.
+    /// The host defaults to permission for confirm and question for select and input.
+    public var blockedKind: HookBlockedStatus.Kind?
+
+    public init(signal: CancellationToken? = nil, timeout: Int? = nil,
+                blockedKind: HookBlockedStatus.Kind? = nil) {
+        self.signal = signal
+        self.timeout = timeout
+        self.blockedKind = blockedKind
+    }
+}
+
 // MARK: - Extension Formats
 
 /// How the extension was loaded

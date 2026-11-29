@@ -26,6 +26,7 @@ public func combineUsage(_ first: Usage, _ second: Usage) -> Usage {
         cacheWrite: first.cacheWrite + second.cacheWrite,
         cacheWrite1h: first.cacheWrite1h == nil && second.cacheWrite1h == nil ? nil : (first.cacheWrite1h ?? 0) + (second.cacheWrite1h ?? 0),
         reasoning: first.reasoning == nil && second.reasoning == nil ? nil : (first.reasoning ?? 0) + (second.reasoning ?? 0),
+        imageOutput: first.imageOutput == nil && second.imageOutput == nil ? nil : (first.imageOutput ?? 0) + (second.imageOutput ?? 0),
         totalTokens: first.totalTokens + second.totalTokens,
         cost: UsageCost(
             input: first.cost.input + second.cost.input,

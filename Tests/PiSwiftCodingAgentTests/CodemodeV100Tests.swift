@@ -298,6 +298,9 @@ return {id:model.id,headers:'headers' in model,stopReason:generated.stopReason,f
     ("models.classify({provider:'scorer',id:'judge'}, {state:{},questions:{kind:{type:'rank',instructions:'Rank?'}}})", "context.questions.kind.type must be \"choice\", \"score\", or \"bool\", got \"rank\"."),
     ("models.generateImages({provider:'scorer',id:'painter'}, [])", "models.generateImages() expects a context object as its second argument, got an empty array."),
     ("models.generateImages({provider:'scorer',id:'painter'}, {input:[{type:'text',text:'a fox'},{type:'image',data:'aW1hZ2U='}]})", "models.generateImages() context.input[1] must be a text or image block, got { type, data }."),
+    // Upstream v1.7.0 agent-session-codemode.test.ts:1149-1160.
+    ("models.generateImages({provider:'scorer',id:'painter'}, {input:[{type:'text',text:'a fox'}]}, {apiKey:'secret'})", "models.generateImages() does not accept options.apiKey. Expected options: { aspectRatio?, size? }."),
+    ("models.generateImages({provider:'scorer',id:'painter'}, {input:[{type:'text',text:'a fox'}]}, {size:' '})", "models.generateImages() options.size must be a non-empty string, got a string. Expected options: { aspectRatio?, size? }."),
     ("describeNamespace(42)", "describeNamespace() expects a namespace name"),
     ("searchTools('x',{namespace:42})", "searchTools() namespace must be a string"),
 ]) func codemodeV100ArgumentErrors(expression: String, expected: String) async throws {
