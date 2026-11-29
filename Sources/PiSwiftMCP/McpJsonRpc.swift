@@ -25,6 +25,18 @@ public enum JsonRpcId: Hashable, Sendable, Codable {
     }
 }
 
+extension JsonRpcId {
+    /// Our request IDs and progress tokens are integers. A server may echo one
+    /// as its canonical decimal string. Keep other string IDs distinct.
+    var normalizedOwnRequestID: JsonRpcId {
+        guard case .string(let value) = self,
+              !value.isEmpty,
+              value == "0" || (value.first != "0" && value.utf8.allSatisfy { $0 >= 48 && $0 <= 57 }),
+              let integer = Int(value) else { return self }
+        return .integer(integer)
+    }
+}
+
 public func == (lhs: JsonRpcId, rhs: Int) -> Bool { lhs == .integer(rhs) }
 public func == (lhs: Int, rhs: JsonRpcId) -> Bool { rhs == lhs }
 public func == (lhs: JsonRpcId?, rhs: Int) -> Bool { lhs == .some(.integer(rhs)) }

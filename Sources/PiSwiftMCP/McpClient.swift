@@ -578,7 +578,7 @@ public actor McpClient {
         do {
             switch try JsonRpc.decodeIncoming(data) {
             case .response(let response):
-                guard let id = response.id,
+                guard let id = response.id?.normalizedOwnRequestID,
                       let entry = takePendingRequest(id) else { return }
                 if let error = response.error {
                     entry.continuation.resume(throwing: McpError.rpcError(code: error.code, message: error.message))
@@ -615,8 +615,8 @@ public actor McpClient {
         guard let value,
               let data = try? JSONEncoder().encode(value),
               let progress = try? JSONDecoder().decode(McpProgressNotification.self, from: data),
-              let entry = pendingRequests[progress.progressToken] else { return }
-        armTimeout(progress.progressToken)
+              let entry = pendingRequests[progress.progressToken.normalizedOwnRequestID] else { return }
+        armTimeout(progress.progressToken.normalizedOwnRequestID)
         if let onProgress = entry.onProgress {
             Task { await onProgress(progress) }
         }

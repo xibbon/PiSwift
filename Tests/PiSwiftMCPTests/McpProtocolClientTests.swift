@@ -167,7 +167,11 @@ private func connectedServer(version: String = LATEST_PROTOCOL_VERSION) async th
 
 private actor ProgressRecorder {
     var updates: [Double] = []
-    func record(_ progress: McpProgressNotification) { updates.append(progress.progress) }
+    var tokens: [JsonRpcId] = []
+    func record(_ progress: McpProgressNotification) {
+        updates.append(progress.progress)
+        tokens.append(progress.progressToken)
+    }
 }
 
 private actor RootStore {
@@ -177,8 +181,8 @@ private actor RootStore {
 }
 
 @Suite("MCP progress and content") struct McpProgressContentTests {
-    @Test("Progress renews the request timeout and cancellation notifies the server", .timeLimit(.minutes(1)))
-    func progressAndCancellation() async throws {
+    @Test("Progress renews the request timeout and cancellation notifies the server", .timeLimit(.minutes(1)), arguments: [false, true])
+    func progressAndCancellation(echoTokenAsString: Bool) async throws {
         let (client, server) = try await connectedServer()
         await server.setHandler("tools/call") { request in
             let params = request.params?.value as? [String: Any]
@@ -190,7 +194,8 @@ private actor RootStore {
             let meta = params?["_meta"] as? [String: Any]
             let token = meta?["progressToken"] as? Int ?? -1
             try await Task.sleep(for: .milliseconds(200))
-            let update = JsonRpcNotification(method: "notifications/progress", params: AnyCodable(["progressToken": token, "progress": 1, "total": 2]))
+            let echoedToken: Any = echoTokenAsString ? String(token) : token
+            let update = JsonRpcNotification(method: "notifications/progress", params: AnyCodable(["progressToken": echoedToken, "progress": 1, "total": 2] as [String: Any]))
             try await server.transport.send(JsonRpc.encodeNotificationToLine(update))
             try await Task.sleep(for: .milliseconds(200))
             return AnyCodable(["content": [["type": "text", "text": "done"]]] as [String: Any])
@@ -203,6 +208,8 @@ private actor RootStore {
         })
         #expect(result.content.first?.text == "done")
         #expect(await recorder.updates == [1])
+        let recordedToken = try #require(await recorder.tokens.first)
+        #expect(echoTokenAsString ? recordedToken == .string("2") : recordedToken == .integer(2))
 
         let signal = CancellationToken()
         let pending = Task { try await client.callTool(name: "wait", signal: signal) }

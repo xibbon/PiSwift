@@ -206,7 +206,9 @@ public func createMcpResourceToolDefinitions(
                 if contents.count > 1 { blocks.append(McpContent(type: "text", text: "\(item.uri):")) }
                 blocks.append(McpContent(type: "resource", resource: item))
             }
-            let converted = await mcpModelContent(server: serverName, blocks: blocks)
+            let converted = await PiSwiftMCP.toMcpModelContent(server: serverName,
+                result: McpToolResult(content: blocks),
+                options: McpModelContentOptions(saveOutput: saveMcpOutput))
             let limited = await PiSwiftMCP.limitMcpContent(
                 converted.isEmpty ? [.text(TextContent(text: "Resource \(uri) is empty."))] : converted,
                 saveOutput: saveMcpOutput)

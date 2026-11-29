@@ -33,6 +33,9 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
     private var getTask: Task<Void, Never>?
     private var responseTasks: [UUID: Task<Void, Never>] = [:]
     private var sendTasks: [UUID: Task<Void, any Error>] = [:]
+    // Counts input bytes inspected and complete lines decoded by the SSE
+    // scanner. This supports a deterministic linear-work regression check.
+    private(set) var sseScannedByteCount = 0
 
     public init(
         url: URL,
@@ -98,7 +101,7 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
     private func handleSendResponse(
         _ bytes: URLSession.AsyncBytes,
         response: HTTPURLResponse,
-        info: (id: String?, method: String?)
+        info: (id: JsonRpcId?, method: String?)
     ) async throws {
         var streamOwnsResponse = false
         defer { if !streamOwnsResponse { bytes.task.cancel() } }
@@ -331,7 +334,7 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         }
     }
 
-    private func consumeResponseStream(_ initialBytes: URLSession.AsyncBytes, requestID: String?) async {
+    private func consumeResponseStream(_ initialBytes: URLSession.AsyncBytes, requestID: JsonRpcId?) async {
         defer { initialBytes.task.cancel() }
         var cursor = SSECursor()
         var bytes: URLSession.AsyncBytes? = initialBytes
@@ -373,13 +376,13 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         guard !closed, !Task.isCancelled, let requestID else { return }
         let reason = failure.map { String(describing: $0) } ?? "stream ended without a response"
         let message: [String: Any] = [
-            "jsonrpc": "2.0", "id": Self.jsonID(requestID),
+            "jsonrpc": "2.0", "id": Self.idValue(requestID),
             "error": ["code": -32603, "message": "MCP response stream failed: \(reason)"]
         ]
         if let data = try? JSONSerialization.data(withJSONObject: message) { enqueue(data) }
     }
 
-    private func consumeSSE(_ bytes: URLSession.AsyncBytes, cursor: inout SSECursor, responseID: String?) async throws -> Bool {
+    private func consumeSSE(_ bytes: URLSession.AsyncBytes, cursor: inout SSECursor, responseID: JsonRpcId?) async throws -> Bool {
         try await withTaskCancellationHandler {
             try checkOpen()
             do {
@@ -394,13 +397,14 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         }
     }
 
-    private func consumeSSEBytes(_ bytes: URLSession.AsyncBytes, cursor: inout SSECursor, responseID: String?) async throws -> Bool {
+    private func consumeSSEBytes(_ bytes: URLSession.AsyncBytes, cursor: inout SSECursor, responseID: JsonRpcId?) async throws -> Bool {
         var event = SSEEvent()
         var eventBytes = 0
         var rawLine = Data()
         var skipLeadingLF = false
         func processLine(_ rawLine: Data) throws -> Bool {
             if closed || Task.isCancelled { return false }
+            sseScannedByteCount += rawLine.count
             let line = String(decoding: rawLine, as: UTF8.self)
             if line.isEmpty {
                 if try dispatch(event, cursor: &cursor, responseID: responseID) { return true }
@@ -429,6 +433,7 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
             return false
         }
         for try await byte in bytes {
+            sseScannedByteCount += 1
             if skipLeadingLF {
                 skipLeadingLF = false
                 if byte == UInt8(ascii: "\n") { continue }
@@ -450,7 +455,7 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         .invalidResponse("MCP SSE event exceeds \(maxMessageBytes) bytes")
     }
 
-    private func dispatch(_ event: SSEEvent, cursor: inout SSECursor, responseID: String?) throws -> Bool {
+    private func dispatch(_ event: SSEEvent, cursor: inout SSECursor, responseID: JsonRpcId?) throws -> Bool {
         guard !event.dataLines.isEmpty else { return false }
         cursor.received = true
         let payload = event.dataLines.joined(separator: "\n")
@@ -460,7 +465,10 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         let object = try JSONSerialization.jsonObject(with: data)
         guard let dictionary = object as? [String: Any] else { return false }
         enqueue(data)
-        if let responseID, let id = dictionary["id"] { return Self.idString(id) == responseID }
+        if let responseID,
+           let id = try? JSONDecoder().decode(SSEMessageID.self, from: data).id {
+            return id.normalizedOwnRequestID == responseID
+        }
         return false
     }
 
@@ -480,21 +488,27 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         response.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
     }
 
-    private static func messageInfo(_ data: Data) throws -> (id: String?, method: String?) {
-        let object = try JSONSerialization.jsonObject(with: data)
-        guard let dictionary = object as? [String: Any] else { throw McpTransportError.invalidResponse("JSON-RPC message is not an object") }
-        return (dictionary["id"].map(idString), dictionary["method"] as? String)
+    private static func messageInfo(_ data: Data) throws -> (id: JsonRpcId?, method: String?) {
+        let info = try JSONDecoder().decode(OutgoingMessageInfo.self, from: data)
+        return (info.id, info.method)
     }
 
-    private static func idString(_ value: Any) -> String {
-        if let string = value as? String { return "s:\(string)" }
-        return "n:\(value)"
+    private static func idValue(_ id: JsonRpcId) -> Any {
+        switch id {
+        case .integer(let value): value
+        case .number(let value): value
+        case .string(let value): value
+        }
     }
+}
 
-    private static func jsonID(_ value: String) -> Any {
-        if value.hasPrefix("s:") { return String(value.dropFirst(2)) }
-        return Int(value.dropFirst(2)) ?? String(value.dropFirst(2))
-    }
+private struct OutgoingMessageInfo: Decodable {
+    let id: JsonRpcId?
+    let method: String?
+}
+
+private struct SSEMessageID: Decodable {
+    let id: JsonRpcId?
 }
 
 private struct SSECursor {

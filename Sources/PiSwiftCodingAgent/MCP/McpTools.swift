@@ -49,97 +49,26 @@ public func limitMcpContent(_ content: [ContentBlock], saveOutput: @escaping Mcp
     await PiSwiftMCP.limitMcpContent(content, saveOutput: saveOutput)
 }
 
-private let mcpSchemaDataKeywords: Set<String> = ["const", "enum", "default", "examples"]
-private let mcpSchemaMapKeywords: Set<String> = ["properties", "patternProperties", "dependentSchemas", "dependencies", "$defs", "definitions"]
-
-private func relocateMcpSchema(_ schema: Any, pointer: String) -> Any {
-    if let values = schema as? [Any] { return values.map { relocateMcpSchema($0, pointer: pointer) } }
-    guard let fields = schema as? [String: Any] else { return schema }
-    return fields.reduce(into: [String: Any]()) { relocated, field in
-        let (key, value) = field
-        if key == "$ref", let reference = value as? String,
-           reference == "#" || reference.hasPrefix("#/") {
-            relocated[key] = pointer + reference.dropFirst()
-        } else if mcpSchemaDataKeywords.contains(key) {
-            relocated[key] = value
-        } else if mcpSchemaMapKeywords.contains(key), let schemas = value as? [String: Any] {
-            relocated[key] = schemas.mapValues { relocateMcpSchema($0, pointer: pointer) }
-        } else {
-            relocated[key] = relocateMcpSchema(value, pointer: pointer)
-        }
-    }
-}
-
+@available(*, deprecated, message: "Use PiSwiftMCP.createMcpResultSchema(_:).")
 public func mcpResultSchema(_ structuredSchema: AnyCodable?) -> [String: AnyCodable] {
-    let block: [String: Any] = [
-        "type": "object",
-        "properties": [
-            "type": ["enum": ["text", "image", "audio", "resource_link", "resource"]],
-            "text": ["type": "string"], "data": ["type": "string"], "mimeType": ["type": "string"],
-        ],
-        "required": ["type"], "additionalProperties": true,
-    ]
-    let properties: [String: Any] = [
-        "content": ["type": "array", "items": block],
-        "structuredContent": structuredSchema.map {
-            relocateMcpSchema($0.value, pointer: "#/properties/structuredContent")
-        } ?? [String: Any](),
-        "isError": ["type": "boolean"],
-    ]
-    return ["type": AnyCodable("object"), "properties": AnyCodable(properties),
-            "required": AnyCodable(["content"]), "additionalProperties": AnyCodable(true)]
+    PiSwiftMCP.createMcpResultSchema(structuredSchema?.value as? [String: Any]).mapValues(AnyCodable.init)
 }
 
-private func mcpExtension(_ uri: String) -> String {
-    let path = URL(string: uri)?.path ?? uri
-    let ext = URL(fileURLWithPath: path).pathExtension
-    let asciiAlphanumeric = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
-    return ext.isEmpty || ext.count > 8 || ext.unicodeScalars.contains(where: { !asciiAlphanumeric.contains($0) })
-        ? ".bin" : ".\(ext)"
-}
-
-private func mcpTextMime(_ value: String?) -> Bool {
-    guard let value else { return false }
-    let mime = value.split(separator: ";", maxSplits: 1).first.map(String.init)?.lowercased() ?? ""
-    return mime.hasPrefix("text/") || mime == "application/json" || mime.hasSuffix("+json") || mime.hasSuffix("+xml")
-}
-
+@available(*, deprecated, message: "Use PiSwiftMCP.toMcpModelContent(server:result:options:).")
 public func mcpModelContent(server: String, blocks: [McpContent], readableResources: Bool = false,
                             saveOutput: McpOutputSaver = saveMcpOutput) async -> [ContentBlock] {
-    var converted: [ContentBlock] = []
-    for block in blocks {
-        if block.type == "resource_link" {
-            let details = [block.mimeType, block.size.map(formatSize)].compactMap { $0 }
-            let detail = details.isEmpty ? "" : " (\(details.joined(separator: ", ")))"
-            let description = block.description.map { ": \($0)" } ?? ""
-            let read = readableResources ? ". Read it with \(READ_MCP_RESOURCE_TOOL) (server \"\(server)\")" : ""
-            converted.append(.text(TextContent(text: "[Resource \(block.uri ?? "") \"\(block.title ?? block.name ?? "")\"\(detail)\(description)\(read)]")))
-        } else if block.type == "resource", let resource = block.resource, let blob = resource.blob,
-                  !(resource.mimeType?.hasPrefix("image/") ?? false), let data = Data(base64Encoded: blob) {
-            if mcpTextMime(resource.mimeType) {
-                converted.append(.text(TextContent(text: String(decoding: data, as: UTF8.self))))
-            } else {
-                let kind = "\(resource.mimeType ?? "unknown type"), \(formatSize(data.count))"
-                let message: String
-                do {
-                    let url = try await saveOutput(data, mcpExtension(resource.uri))
-                    message = "[Binary resource \(resource.uri) (\(kind)) saved to \(url.path)]"
-                } catch {
-                    message = "[Binary resource \(resource.uri) (\(kind)) could not be saved: \(error.localizedDescription)]"
-                }
-                converted.append(.text(TextContent(text: message)))
-            }
-        } else {
-            converted += toLlmContent(McpToolResult(content: [block]))
-        }
+    await withoutActuallyEscaping(saveOutput) { saver in
+        await PiSwiftMCP.toMcpModelContent(server: server, result: McpToolResult(content: blocks),
+            options: McpModelContentOptions(saveOutput: saver,
+                readResourceTool: readableResources ? READ_MCP_RESOURCE_TOOL : nil))
     }
-    return converted
 }
 
 public func convertMcpResult(server: String, tool: String, result: McpToolResult,
                              readableResources: Bool = false, saveOutput: @escaping PiSwiftMCP.McpOutputSaver = saveMcpOutput) async -> AgentToolResult {
-    var converted = result.content.isEmpty ? toLlmContent(result) : await mcpModelContent(server: server, blocks: result.content,
-                                                                                           readableResources: readableResources, saveOutput: saveOutput)
+    var converted = await PiSwiftMCP.toMcpModelContent(server: server, result: result,
+        options: McpModelContentOptions(saveOutput: saveOutput,
+            readResourceTool: readableResources ? READ_MCP_RESOURCE_TOOL : nil))
     if result.isError && !converted.contains(where: { if case .text(let text) = $0 { return !text.text.isEmpty }; return false }) {
         converted.append(.text(TextContent(text: "MCP tool \(server)/\(tool) returned an error")))
     }
@@ -185,6 +114,6 @@ public func createMcpToolDefinition(server: String, tool: McpTool, name: String,
             return await convertMcpResult(server: server, tool: tool.name, result: result,
                                           readableResources: await readableResources())
         },
-        outputSchema: mcpResultSchema(tool.outputSchema), exposure: mcpToolExposure(exposure), namespace: namespace,
+        outputSchema: PiSwiftMCP.createMcpResultSchema(tool.outputSchema?.value as? [String: Any]).mapValues(AnyCodable.init), exposure: mcpToolExposure(exposure), namespace: namespace,
         annotations: annotations, defaultActive: exposure == .direct)
 }
