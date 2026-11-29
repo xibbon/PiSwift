@@ -41,14 +41,14 @@ private func captureFD(_ fd: Int32, operation: () async -> Void) async -> String
     return String(decoding: data, as: UTF8.self)
 }
 
-/// Reads a descriptor to EOF on a background queue.
+/// Reads a descriptor to EOF on a dedicated thread.
 private final class CapturedPipeReader: Sendable {
     private let data = Mutex(Data())
     private let done = DispatchGroup()
 
     nonisolated init(_ fd: Int32) {
         done.enter()
-        DispatchQueue.global().async { [self] in
+        Thread.detachNewThread { [self] in
             var buffer = [UInt8](repeating: 0, count: 4096)
             while true {
                 let count = read(fd, &buffer, buffer.count)

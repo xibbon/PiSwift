@@ -14,6 +14,7 @@ private final class RoutingTimerHost: Sendable {
         var nextID = 0
         var pending: [Int: Timer] = [:]
         var attempts: [(Double, Bool)] = []
+        var events: [String] = []
     }
     private let state = Mutex(State())
     let declineBackground: Bool
@@ -21,10 +22,12 @@ private final class RoutingTimerHost: Sendable {
     var now: Int64 { get { state.withLock { $0.now } } set { state.withLock { $0.now = newValue } } }
     var pending: [Timer] { state.withLock { $0.pending.values.sorted { $0.id < $1.id } } }
     var backgroundAttempts: Int { state.withLock { $0.attempts.filter { $0.1 }.count } }
+    var events: [String] { state.withLock { $0.events } }
     var setTimer: HarnessSetTimer {
         { [self] callback, delay, options in
             let id = state.withLock { state -> Int? in
                 state.attempts.append((delay, options.background))
+                state.events.append("arm \(state.nextID + 1) delay=\(delay) background=\(options.background) now=\(state.now)")
                 if options.background && declineBackground { return nil }
                 state.nextID += 1
                 let id = state.nextID
@@ -32,11 +35,17 @@ private final class RoutingTimerHost: Sendable {
                 return id
             }
             guard let id else { return nil }
-            return { [self] in _ = state.withLock { $0.pending.removeValue(forKey: id) } }
+            return { [self] in state.withLock { state in
+                state.events.append("disarm \(id) now=\(state.now)")
+                _ = state.pending.removeValue(forKey: id)
+            } }
         }
     }
     func fire(_ timer: Timer) {
-        let pending = state.withLock { $0.pending.removeValue(forKey: timer.id) }
+        let pending = state.withLock { state in
+            state.events.append("fire \(timer.id) now=\(state.now) pending=\(state.pending[timer.id] != nil)")
+            return state.pending.removeValue(forKey: timer.id)
+        }
         pending?.callback()
     }
     func foreground(_ delay: Double) -> Timer? { pending.first { !$0.background && $0.delay == delay } }
@@ -76,7 +85,8 @@ private final class RoutingTimerHost: Sendable {
     try await session.close(context: .background)
 }
 
-@Test func generationPartialsAndContextEvictionUseTheHostClock() async throws {
+@Test(arguments: [false, true])
+func generationPartialsAndContextEvictionUseTheHostClock(reconcileBeforeTimer: Bool) async throws {
     let host = RoutingTimerHost(), unusedClock = TestClock(now: 9000)
     let setup = HarnessChatSetup(settings: .init(progress: .init(partialIntervalMs: 100), contextRetentionMs: 700,
                                                 documentRetentionMs: .infinity))
@@ -103,12 +113,20 @@ private final class RoutingTimerHost: Sendable {
     try await harness.waitForIdle(context: .background)
     try await harnessEventually { host.background(700) != nil }
     #expect(harness.tasks.state.withLock { $0.contexts[root.id] != nil })
+    let evictionTimer = try #require(host.background(700))
     host.now = 1800
-    host.fire(try #require(host.background(700)))
+    if reconcileBeforeTimer {
+        // A scheduler wake may expire the context before the host delivers this timer.
+        harness.tasks.settleIdle(scopes: [])
+        #expect(host.background(700) == nil)
+        #expect(harness.tasks.state.withLock { $0.contexts[root.id] == nil })
+    }
+    host.fire(evictionTimer)
     try await harnessEventually { harness.tasks.state.withLock { $0.contexts[root.id] == nil } }
     #expect(unusedClock.now() == 9000)
     #expect(unusedClock.pendingSleeperCount == 0)
     #expect(setup.reports.values.isEmpty)
+    print("HOST CLOCK EVENTS: \(host.events)")
     try await harness.close(context: .background)
 }
 

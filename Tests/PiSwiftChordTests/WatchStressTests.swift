@@ -138,7 +138,7 @@ private final class BlockingReplacement: Sendable {
         for value in 1...100 { watch.advance(value, context: .background) }
         let overflow = Task.detached { watch.advance(101, context: .background) }
         await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
+            Thread.detachNewThread {
                 blocker.entered.wait()
                 continuation.resume()
             }

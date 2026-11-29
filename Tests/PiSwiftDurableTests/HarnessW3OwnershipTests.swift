@@ -112,7 +112,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
         let late = try await harnessStart(conversation, definition, input: 100)
         _ = try await harness.abortTask(id: bridge.owner, context: .background)
         #expect(try await w3Terminal(harness, late).outcome.status == "aborted")
-        try await harnessEventually { control.abortInputs.values.contains(1) }
+        try await w3Eventually(harness, "owner abort handler starts") { control.abortInputs.values.contains(1) }
         #expect(control.abortInputs.values.first == 100)
         #expect(try await harness.getTask(id: bridge.owner, context: .background)?.state.status != "terminal")
         control.openAbort(1)
@@ -132,7 +132,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
         let conversation = try #require(try await harness.conversation(id: bridge.conversation, context: .background))
         let first = try await harnessStart(conversation, definition, input: 100)
         let second = try await harnessStart(conversation, definition, input: 101)
-        try await harnessEventually { control.runs.values.contains(100) && control.runs.values.contains(101) }
+        try await w3Eventually(harness, "both late tasks start") { control.runs.values.contains(100) && control.runs.values.contains(101) }
         let rootIdle = settled { try await root.waitForIdle(context: .background) }
         let harnessIdle = settled { try await harness.waitForIdle(context: .background) }
         for _ in 0..<100 { await Task.yield() }
@@ -141,7 +141,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
         try await root.abort(context: .background)
         #expect(try await w3Terminal(harness, first).outcome.status == "aborted")
         #expect(try await w3Terminal(harness, second).outcome.status == "aborted")
-        try await harnessEventually { rootIdle.isSettled && harnessIdle.isSettled }
+        try await w3Eventually(harness, "root and harness idle settle") { rootIdle.isSettled && harnessIdle.isSettled }
         try #require(rootIdle.result).get()
         try #require(harnessIdle.result).get()
         try await harness.close(context: .background)
@@ -190,7 +190,9 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
         let foreground = try await harnessStart(conversation, definition, input: 100)
         if abort {
             _ = try await harness.abortTask(id: bridge.owner, context: .background)
-            try await harnessEventually { try await harness.getTask(id: foreground, context: .background)?.abortRequested == true }
+            try await w3Eventually(harness, "foreground abort is saved") {
+                try await harness.getTask(id: foreground, context: .background)?.abortRequested == true
+            }
         } else {
             control.open(1)
             try await w3State(harness, bridge.owner, "completing")
@@ -244,7 +246,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
         for input in 1..<depth { control.open(input) }
         control.open(depth)
         for id in ids.reversed() { _ = try await w3Terminal(harness, id) }
-        try await harnessEventually { idle.isSettled }
+        try await idle.waitForSettlement().get()
         try await harness.close(context: .background)
     }
 
@@ -335,12 +337,12 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
         try await harness.waitForIdle(context: .background)
         let child = try #require(try await harness.conversation(id: tree.conversation, context: .background))
         let idle = settled { try await child.waitForIdle(context: .background) }
-        try await harnessEventually { control.runs.values.contains(2) }
+        try await w3Eventually(harness, "owned child starts") { control.runs.values.contains(2) }
         for _ in 0..<100 { await Task.yield() }
         #expect(!idle.isSettled)
         try await child.abort(context: .background)
         #expect(try await w3Terminal(harness, tree.child).outcome.status == "aborted")
-        try await harnessEventually { idle.isSettled }
+        try await w3Eventually(harness, "ended child lets root idle") { idle.isSettled }
         try #require(idle.result).get()
         _ = try await harness.abortTask(id: tree.owner, context: .background)
         try await harness.close(context: .background)

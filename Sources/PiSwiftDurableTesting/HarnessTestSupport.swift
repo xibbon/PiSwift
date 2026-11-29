@@ -79,19 +79,40 @@ public func eventually(timeout: Duration = .seconds(5),
 }
 /// An observer of completion, including a failed operation.
 public final class SettledObserver<Value: Sendable>: Sendable {
-    private let state = Mutex<Result<Value, any Error>?>(nil)
+    private struct State {
+        var result: Result<Value, any Error>?
+        var waiters: [CheckedContinuation<Result<Value, any Error>, Never>] = []
+    }
+    private let state = Mutex(State())
     /// Starts the operation and records either its value or error.
     public init(_ operation: @escaping @Sendable () async throws -> Value) {
         Task { [self] in
             let result: Result<Value, any Error>
             do { result = .success(try await operation()) } catch { result = .failure(error) }
-            state.withLock { $0 = result }
+            let waiters = state.withLock { state in
+                state.result = result
+                let waiters = state.waiters
+                state.waiters.removeAll()
+                return waiters
+            }
+            for waiter in waiters { waiter.resume(returning: result) }
         }
     }
     /// Whether the observed operation has completed, including failure.
-    public var isSettled: Bool { state.withLock { $0 != nil } }
+    public var isSettled: Bool { state.withLock { $0.result != nil } }
     /// The completed operation result, including failure when present.
-    public var result: Result<Value, any Error>? { state.withLock { $0 } }
+    public var result: Result<Value, any Error>? { state.withLock { $0.result } }
+    /// Wait for the same operation observed by `isSettled`, without polling.
+    public func waitForSettlement() async -> Result<Value, any Error> {
+        await withCheckedContinuation { continuation in
+            let ready: Result<Value, any Error>? = state.withLock { state in
+                if let result = state.result { return result }
+                state.waiters.append(continuation)
+                return nil
+            }
+            if let ready { continuation.resume(returning: ready) }
+        }
+    }
 }
 /// Starts a test operation and returns an observer of its completion.
 public func settled<Value: Sendable>(_ operation: @escaping @Sendable () async throws -> Value) -> SettledObserver<Value> {

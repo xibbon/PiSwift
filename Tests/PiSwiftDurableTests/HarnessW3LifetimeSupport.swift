@@ -52,10 +52,37 @@ final class W3LifetimeControl: Sendable {
 }
 
 func w3Terminal(_ harness: Harness, _ id: TaskID) async throws -> SettledTask {
-    try await harnessEventually { try await harness.getTask(id: id, context: .background)?.state.status == "terminal" }
     return try await harness.waitForTask(id: id, context: .background)
 }
 
 func w3State(_ harness: Harness, _ id: TaskID, _ status: String) async throws {
-    try await harnessEventually { try await harness.getTask(id: id, context: .background)?.state.status == status }
+    let watch = try await harness.watchTaskGraph(context: .background)
+    let (updates, continuation) = AsyncStream<TaskGraph>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    try watch.start { call, _ in
+        switch call {
+        case .value(let graph, _, _): continuation.yield(graph)
+        case .failed: continuation.finish()
+        }
+    }
+    defer { watch.end(.stopped); continuation.finish() }
+    let key = String(id.rawValue)
+    if watch.value.tasks[key]?.state.status == status { return }
+    for await graph in updates {
+        if graph.tasks[key]?.state.status == status { return }
+    }
+    throw TaskDefinitionError("Task \(id.rawValue) did not reach \(status) before its graph watch ended")
+}
+
+func w3Eventually(_ harness: Harness, _ label: String,
+                  _ condition: @escaping @Sendable () async throws -> Bool) async throws {
+    do { try await harnessEventually(condition) }
+    catch {
+        let scheduler = harness.tasks.state.withLock { state in
+            "pumping=\(state.pumping) wakeScheduled=\(state.wakeScheduled) reconcileScheduled=\(state.reconcileScheduled) " +
+            "reconcilingWork=\(state.reconcilingWork) invocations=\(state.invocations.count) nodes=\(state.nodes.count)"
+        }
+        let inspection = try? await harness.inspect(context: .background)
+        print("W3 wait expired: \(label); scheduler: \(scheduler); inspection: \(String(describing: inspection))")
+        throw error
+    }
 }

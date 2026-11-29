@@ -156,7 +156,7 @@ struct LocalExecutionShellBoundaryTests {
 private enum BoundaryError: Error { case writerDeadline, writeFailed }
 private func blockingWait(_ semaphore: DispatchSemaphore) async -> Bool {
     await withCheckedContinuation { continuation in
-        DispatchQueue.global().async { continuation.resume(returning: semaphore.wait(timeout: .now() + 10) == .success) }
+        Thread.detachNewThread { continuation.resume(returning: semaphore.wait(timeout: .now() + 10) == .success) }
     }
 }
 #endif

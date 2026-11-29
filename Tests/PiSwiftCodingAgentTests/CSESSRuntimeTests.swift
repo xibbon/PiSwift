@@ -330,7 +330,49 @@ struct CSESSRuntimeTests {
         #expect(agentSession.sessionManager.buildSessionContext().thinkingLevel == "high")
         try await agentSession.prompt("three")
         #expect(agentSession.agent.state.thinkingLevel == .low)
-        #expect(agentSession.sessionManager.buildSessionContext().thinkingLevel == "low")
+        let branchLevel = agentSession.sessionManager.buildSessionContext().thinkingLevel
+        if branchLevel != "low" {
+            print("CSESS branch after three: live=\(agentSession.agent.state.thinkingLevel), " +
+                  "model=\(agentSession.agent.state.model.id), entries=\(agentSession.sessionManager.getBranch())")
+        }
+        #expect(branchLevel == "low")
+    }
+
+    @Test("a prompt deferred during agent settlement returns before its turn")
+    func deferredPromptReturnsBeforeItsTurn() async throws {
+        let manager = SessionManager.inMemory()
+        let entered = LockedState(false), completed = LockedState(false)
+        let gate = CSESSGate()
+        let calls = LockedState(0)
+        let api = HookAPI()
+        api.on("agent_settled") { (_: AgentSettledEvent, _: HookContext) in
+            let call = calls.withLock { value in value += 1; return value }
+            if call == 1 { entered.withLock { $0 = true }; await gate.wait() }
+            return nil
+        }
+        let agentSession = hookedSession(manager, api)
+        defer { agentSession.dispose() }
+        let first = Task { try await agentSession.prompt("one") }
+        #expect(await waitUntil { entered.withLock { $0 } })
+        let second = Task {
+            try await agentSession.prompt("two")
+            completed.withLock { $0 = true }
+        }
+        let returnedBeforeTurn = await waitUntil { completed.withLock { $0 } }
+        await gate.open()
+        try await first.value
+        try await second.value
+        #expect(returnedBeforeTurn)
+        let deferredRunFinished = await waitUntil { manager.buildSessionContext().messages.contains { message in
+            guard case .user(let user) = message else { return false }
+            switch user.content {
+            case .text(let text): return text == "two"
+            case .blocks(let blocks):
+                if case .text(let text)? = blocks.first { return text.text == "two" }
+                return false
+            }
+        } }
+        #expect(deferredRunFinished)
     }
 
     // 7860ff528, suite/regressions/11451-thinking-level-after-tree-navigation.test.ts
@@ -506,6 +548,37 @@ struct CSESSRuntimeTests {
                 return false
             }
         })
+    }
+
+    // v1.7.0 agent-session.ts:4330-4334: navigation resolves idle without agent_settled.
+    @Test("navigation resolves idle without an agent settlement event")
+    func navigationResolvesIdleWithoutAgentSettlement() async throws {
+        let manager = SessionManager.inMemory()
+        let model = getModel(provider: .openai, modelId: "gpt-4o-mini")
+        manager.appendMessage(.user(UserMessage(content: .text("one"))))
+        let target = manager.appendMessage(.assistant(AssistantMessage(
+            content: [.text(TextContent(text: "first response"))], api: model.api,
+            provider: model.provider, model: model.id,
+            usage: Usage(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0), stopReason: .stop)))
+        manager.appendMessage(.user(UserMessage(content: .text("two"))))
+        let hookEvents = LockedState(0), sessionEvents = LockedState(0)
+        let api = HookAPI()
+        api.on("agent_settled") { (_: AgentSettledEvent, _: HookContext) in
+            hookEvents.withLock { $0 += 1 }
+            return nil
+        }
+        let agentSession = hookedSession(manager, api)
+        defer { agentSession.dispose() }
+        let unsubscribe = agentSession.subscribe { event in
+            if case .agentSettled = event { sessionEvents.withLock { $0 += 1 } }
+        }
+        defer { unsubscribe() }
+        let navigation = await agentSession.navigateTree(target)
+        #expect(!navigation.cancelled)
+        await agentSession.waitForIdle()
+        #expect(manager.getLeafId() == target)
+        #expect(hookEvents.withLock { $0 } == 0)
+        #expect(sessionEvents.withLock { $0 } == 0)
     }
 
     // 8a3e163b0, suite/regressions/9154-prompt-during-tree-navigation.test.ts

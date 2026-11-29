@@ -8,7 +8,7 @@ import PiSwiftChord
     @Test func boundedInputsFoldOrThrowOnSecondaryThread() {
         let result = Mutex<(Bool, Bool, Bool, Bool, Bool)?>(nil)
         let done = DispatchSemaphore(value: 0)
-        DispatchQueue.global(qos: .userInitiated).async {
+        Thread.detachNewThread {
             let queue = PendingOps()
             queue.push([.append(Array(repeating: .key("x"), count: maxPendingPathDepth + 1), "x")])
             let deep = queue.take() == .replace
@@ -50,7 +50,7 @@ import PiSwiftChord
         guard ProcessInfo.processInfo.environment["CHORD_BENCH"] == "1" else { return }
         let result = Mutex<(Double, Double, Int, Int)?>(nil)
         let done = DispatchSemaphore(value: 0)
-        DispatchQueue.global(qos: .userInitiated).async {
+        Thread.detachNewThread {
             let queue = PendingOps()
             let start = Date.timeIntervalSinceReferenceDate
             for _ in 0..<1_000_000 { queue.push([.append(["text"], "x")]) }
@@ -76,7 +76,7 @@ import PiSwiftChord
         guard ProcessInfo.processInfo.environment["CHORD_BENCH_STREAM"] == "1" else { return }
         let result = Mutex<(Double?, Double, [Delta.Op]?, [Delta.Op])?>(nil)
         let done = DispatchSemaphore(value: 0)
-        DispatchQueue.global(qos: .userInitiated).async {
+        Thread.detachNewThread {
             do {
                 let base: JSONValue = ["text": ""]
                 var slowTime: Double?

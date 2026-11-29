@@ -2081,7 +2081,7 @@ public final class AgentSession: Sendable {
         guard !state.withLock({ $0.agentRunAbortRequested }) else { return }
         guard let compactionToken = beginCompaction() else { return }
         idleWaiter.beginRun(joinCurrent: true)
-        defer { Task { [weak self] in await self?.emitAgentSettledIfNeeded() } }
+        defer { resolveIdleWaitIfIdle() }
 
         emit(.autoCompactionStart(reason: reason))
         if compactionToken.isCancelled {
@@ -2180,6 +2180,16 @@ public final class AgentSession: Sendable {
     /// Returns immediately when the session is already settled.
     public func waitForIdle() async {
         await idleWaiter.waitForIdle()
+    }
+
+    /// Finish a non-agent operation without emitting an agent lifecycle event.
+    private func resolveIdleWaitIfIdle() {
+        guard isIdle, let generation = idleWaiter.settleRun() else { return }
+        guard isIdle, idleWaiter.isCurrentRun(generation) else {
+            idleWaiter.cancelSettlement(generation)
+            return
+        }
+        idleWaiter.resolveWaiters(generation)
     }
 
     public var messages: [AgentMessage] {
@@ -3820,7 +3830,7 @@ public final class AgentSession: Sendable {
                 isBranchSummarizing = false
                 branchSummaryAbort = nil
             }
-            Task { [weak self] in await self?.emitAgentSettledIfNeeded() }
+            resolveIdleWaitIfIdle()
         }
         var summaryText: String?
         var summaryDetails: AnyCodable?
@@ -3982,7 +3992,7 @@ public final class AgentSession: Sendable {
             throw AgentSessionError.compactionInProgress
         }
         idleWaiter.beginRun()
-        defer { Task { [weak self] in await self?.emitAgentSettledIfNeeded() } }
+        defer { resolveIdleWaitIfIdle() }
 
         do {
             let result = try await performCompaction(
@@ -3995,7 +4005,6 @@ public final class AgentSession: Sendable {
         } catch {
             let fromExtension = state.withLock { $0.compactionFromExtension }
             let queuedPrompts = finishCompaction(compactionToken)
-            if queuedPrompts.isEmpty { await emitAgentSettledIfNeeded() }
             let aborted = compactionToken.isCancelled || isCompactionCancellation(error)
             await emitCompactionFailure(reason: .manual, error: aborted ? nil : "Compaction failed: \(error.localizedDescription)", aborted: aborted, willRetry: false, fromExtension: fromExtension)
             await deliverQueuedCompactionPrompts(queuedPrompts)

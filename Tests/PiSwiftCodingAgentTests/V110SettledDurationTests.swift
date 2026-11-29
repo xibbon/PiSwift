@@ -128,8 +128,8 @@ private struct V110AbortObserverBashOperations: BashOperations {
     #expect(values.withLock { $0 } == [true, false])
 }
 
-@Test(.timeLimit(.minutes(1))) func v110ManualIdleCompactionSettlesWithAbortedFalse() async throws {
-    // C1 retains Swift's idle manual-compaction settlement.
+@Test(.timeLimit(.minutes(1))) func v110ManualIdleCompactionResolvesWithoutAgentSettlement() async throws {
+    // v1.7.0 clears manual compaction state and resolves idle without agent_settled.
     let api = HookAPI()
     api.on("session_before_compact") { (event: SessionBeforeCompactEvent, _: HookContext) in
         SessionBeforeCompactResult(compaction: CompactionResult(summary: "summary",
@@ -148,7 +148,7 @@ private struct V110AbortObserverBashOperations: BashOperations {
     defer { unsubscribe() }
     _ = try await session.compact()
     await session.waitForIdle()
-    #expect(values.withLock { $0 } == [false])
+    #expect(values.withLock { $0 }.isEmpty)
 }
 
 @Test func v110SettlementJSONIncludesBothAbortValues() throws {
@@ -243,6 +243,7 @@ private enum V110CompactionError: Error, LocalizedError {
         events.withLock { $0.removeAll() }
         await session.runAutoCompaction(reason: reason, willRetry: true, compactBlock: { throw V110CompactionError.failed })
         await session.waitForIdle()
+        #expect(events.withLock { !$0.contains { if case .agentSettled = $0 { return true }; return false } })
         let event = try #require(events.withLock { $0.first { if case .autoCompactionEnd = $0 { return true }; return false } })
         guard case .autoCompactionEnd(let result, let aborted, let willRetry, let errorMessage) = event else { return }
         let expected = reason == .overflow ? "Context overflow recovery failed: test failure" : "Auto-compaction failed: test failure"
@@ -256,6 +257,7 @@ private enum V110CompactionError: Error, LocalizedError {
     events.withLock { $0.removeAll() }
     await session.runAutoCompaction(reason: .threshold, willRetry: true, compactBlock: { throw CancellationError() })
     await session.waitForIdle()
+    #expect(events.withLock { !$0.contains { if case .agentSettled = $0 { return true }; return false } })
     let cancelled = try #require(events.withLock { $0.first { if case .autoCompactionEnd = $0 { return true }; return false } })
     guard case .autoCompactionEnd(_, let aborted, let willRetry, let errorMessage) = cancelled else { return }
     #expect(aborted)

@@ -456,7 +456,7 @@ struct CTBFocusedTests {
             }
         }
         let lockHeld = await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
+            Thread.detachNewThread {
                 continuation.resume(returning: held.wait(timeout: .now() + 2) == .success)
             }
         }
