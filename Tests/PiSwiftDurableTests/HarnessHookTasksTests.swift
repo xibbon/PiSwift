@@ -49,7 +49,7 @@ private func decisionSetup(_ kind: DecisionHook, _ plan: DecisionPlan,
         let handle = try #require(await runtime.conversation(runtime.conversationId, context: context))
         try await runtime.commit({ tx, _ in
             if let steer = plan.steer {
-                _ = try await handle.submit(tx, .input(content: .text(steer), whenBusy: .steer))
+                _ = try await handle.admit(tx, .input(content: .text(steer), whenBusy: .steer))
             }
             return .terminal(outcome: .completed(result: plan.result))
         }, context: context)
@@ -414,7 +414,7 @@ struct UpstreamHookTaskExamplesTests {
                         guard case .value(let value)? = signal, value["choice"] == "go on" else {
                             return .terminal(outcome: .completed(result: ["terminate": true]))
                         }
-                        _ = try await handle.submit(tx,
+                        _ = try await handle.admit(tx,
                             .input(content: .text("The person says: go on."), whenBusy: .steer))
                         return .terminal(outcome: .completed(result: .null))
                     }, context: context)

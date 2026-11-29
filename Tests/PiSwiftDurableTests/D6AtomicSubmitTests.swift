@@ -9,6 +9,38 @@ import PiSwiftDurableTesting
 // Direct mirrors of v1.5.2 harness-submit-in-commit.test.ts:208–435.
 @Suite("PiSwiftDurableTests.D6AtomicSubmit", .timeLimit(.minutes(1)))
 struct D6AtomicSubmitTests {
+    // v1.7.0 harness/harness.ts:133–139,578–596: the old name forwards for one sync.
+    @Test func deprecatedConversationSubmitForwards() async throws {
+        let chat = try await openChat(setup: HarnessChatSetup())
+        let id = try await chat.harness.commit({ tx in
+            try await chat.root.submit(tx, .input(content: .text("bridge"), requestId: "dv1-bridge"))
+        }, context: .background)
+        #expect(try await chat.harness.submission(id: id, context: .background) != nil)
+        try await chat.harness.close(context: .background)
+    }
+
+    @Test func deprecatedHandleSubmitForwards() async throws {
+        let setup = HarnessChatSetup()
+        let definition = harnessOneStep("test.dv1.handle-bridge") { _, runtime, context in
+            let handle = try #require(try await runtime.conversation(runtime.conversationId, context: context))
+            try await runtime.commit({ tx, _ in
+                let id = try await handle.submit(tx, .input(content: .text("handle bridge"), requestId: "dv1-handle-bridge"))
+                return .terminal(outcome: .completed(result: .number(Double(id.rawValue))))
+            }, context: context)
+        }
+        try setup.registry.install(Extension(name: "handle-bridge", tasks: [AnyTaskDefinition(definition)]))
+        setup.models.setResponses([.message(chatAssistant("answer"))])
+        let chat = try await openChat(setup: setup)
+        let task = try await harnessStart(chat.root, definition)
+        let outcome = try await chat.harness.waitForTask(id: task, context: .background)
+        guard case .completed(let result, _) = outcome.outcome, let number = result.numberValue else {
+            Issue.record("Bridge task did not complete"); return
+        }
+        let id = try SubmissionID(Int64(number))
+        #expect(try await chat.harness.submission(id: id, context: .background) != nil)
+        try await chat.harness.close(context: .background)
+    }
+
     @Test("admits with the host's own check and writes in one commit")
     func oneStorageBatch() async throws {
         let setup = HarnessChatSetup()
@@ -22,7 +54,7 @@ struct D6AtomicSubmitTests {
         let id = try await chat.harness.commit({ tx in
             let live = try await tx.doc(LiveDoc, conversationId: chat.root.id)
             #expect(try live.get("run") != nil)
-            let admitted = try await chat.root.submit(tx, .input(content: .text("steer"), whenBusy: .steer))
+            let admitted = try await chat.root.admit(tx, .input(content: .text("steer"), whenBusy: .steer))
             _ = try await tx.appendEntry(chat.root.id, value: EntryDraft(kind: "app.sent", data: .object(["submission": .number(Double(admitted.rawValue))])))
             return admitted
         }, context: .background)
@@ -45,7 +77,7 @@ struct D6AtomicSubmitTests {
         let before = await storage.commits.count
         await #expect(throws: SessionError.self) {
             try await chat.harness.commit({ tx in
-                _ = try await chat.root.submit(tx, .input(content: .text("hi"), requestId: "r1"))
+                _ = try await chat.root.admit(tx, .input(content: .text("hi"), requestId: "r1"))
                 throw SessionError.message("host check failed")
             }, context: .background)
         }
@@ -65,9 +97,9 @@ struct D6AtomicSubmitTests {
         let first = try await chat.root.submit(.input(content: .text("work")), context: .background)
         await held.reached.wait()
         let draft: SubmissionDraft = .input(content: .text("steer"), whenBusy: .steer, requestId: "r1")
-        let id = try await chat.harness.commit({ tx in try await chat.root.submit(tx, draft) }, context: .background)
+        let id = try await chat.harness.commit({ tx in try await chat.root.admit(tx, draft) }, context: .background)
         let count = await storage.commits.count
-        let again = try await chat.harness.commit({ tx in try await chat.root.submit(tx, draft) }, context: .background)
+        let again = try await chat.harness.commit({ tx in try await chat.root.admit(tx, draft) }, context: .background)
         #expect(again == id)
         #expect(await storage.commits.count == count)
         try await chat.root.abort(context: .background)
@@ -81,13 +113,13 @@ struct D6AtomicSubmitTests {
         await #expect(throws: ReadAfterWrite.self) {
             try await chat.harness.commit({ tx in
                 _ = try await tx.appendEntry(chat.root.id, value: EntryDraft(kind: "app.note"))
-                _ = try await chat.root.submit(tx, .input(content: .text("hi")))
+                _ = try await chat.root.admit(tx, .input(content: .text("hi")))
             }, context: .background)
         }
         await #expect(throws: ReadAfterWrite.self) {
             try await chat.harness.commit({ tx in
-                _ = try await chat.root.submit(tx, .write(entry: EntryDraft(kind: "app.note")))
-                _ = try await chat.root.submit(tx, .write(entry: EntryDraft(kind: "app.other")))
+                _ = try await chat.root.admit(tx, .write(entry: EntryDraft(kind: "app.note")))
+                _ = try await chat.root.admit(tx, .write(entry: EntryDraft(kind: "app.other")))
             }, context: .background)
         }
         #expect(try await chat.harness.snapshot(InboxDoc, conversationId: chat.root.id, context: .background)?.items.isEmpty == true)
@@ -99,7 +131,7 @@ struct D6AtomicSubmitTests {
         let a = try await openChat(setup: HarnessChatSetup())
         let b = try await openChat(setup: HarnessChatSetup())
         await #expect(throws: SessionError.self) {
-            try await b.harness.commit({ tx in try await a.root.submit(tx, .input(content: .text("hi"))) }, context: .background)
+            try await b.harness.commit({ tx in try await a.root.admit(tx, .input(content: .text("hi"))) }, context: .background)
         }
         #expect(try await a.harness.snapshot(LiveDoc, conversationId: a.root.id, context: .background)?.run == nil)
         try await a.harness.close(context: .background)
@@ -128,7 +160,7 @@ struct D6AtomicSubmitTests {
         _ = try await first.wait(context: .background)
         let draft: SubmissionDraft = .inputWhenIdle(content: .text("work"), whenBusy: .steer, requestId: "r1")
         #expect(try await chat.root.submit(draft, context: .background).id == first.id)
-        #expect(try await chat.harness.commit({ tx in try await chat.root.submit(tx, draft) }, context: .background) == first.id)
+        #expect(try await chat.harness.commit({ tx in try await chat.root.admit(tx, draft) }, context: .background) == first.id)
         try await chat.harness.close(context: .background)
     }
 
@@ -139,7 +171,7 @@ struct D6AtomicSubmitTests {
         let before = await storage.commits.count
         let outcome = try await chat.harness.commit({ tx in
             do {
-                _ = try await chat.root.submit(tx, .inputWhenIdle(content: .text("hi"), whenBusy: .steer))
+                _ = try await chat.root.admit(tx, .inputWhenIdle(content: .text("hi"), whenBusy: .steer))
                 return "admitted"
             } catch is ConversationIdle { return "idle" }
         }, context: .background)
@@ -155,7 +187,7 @@ struct D6AtomicSubmitTests {
         setup.models.setResponses([.message(chatAssistant("answer"))])
         let chat = try await openChat(setup: setup)
         let id = try await chat.harness.commit({ tx in
-            try await chat.root.submit(tx, .input(content: .text("hi")))
+            try await chat.root.admit(tx, .input(content: .text("hi")))
         }, context: .background)
         let submission = try #require(try await chat.harness.submission(id: id, context: .background))
         #expect(try await submission.wait(context: .background).status == "done")
@@ -167,7 +199,7 @@ struct D6AtomicSubmitTests {
         let setup = HarnessChatSetup()
         setup.models.setResponses([.message(chatAssistant("answer"))])
         let chat = try await openChat(setup: setup)
-        let id = try await chat.harness.commit({ tx in try await chat.root.submit(tx, .input(content: .text("hi"))) }, context: .background)
+        let id = try await chat.harness.commit({ tx in try await chat.root.admit(tx, .input(content: .text("hi"))) }, context: .background)
         _ = try await chat.harness.submission(id: id, context: .background)?.wait(context: .background)
         let found = try await chat.harness.commit({ tx in
             let submission = try await tx.submission(id)
@@ -193,11 +225,11 @@ struct D6AtomicSubmitTests {
         await #expect(throws: ReadAfterWrite.self) {
             try await chat.harness.commit({ tx in
                 _ = try await tx.appendEntry(chat.root.id, value: EntryDraft(kind: "app.note"))
-                _ = try await chat.root.submit(tx, .continue())
+                _ = try await chat.root.admit(tx, .continue())
             }, context: .background)
         }
         let id = try await chat.harness.commit({ tx in
-            let continued = try await chat.root.submit(tx, .continue())
+            let continued = try await chat.root.admit(tx, .continue())
             _ = try await tx.appendEntry(chat.root.id, value: EntryDraft(kind: "app.note"))
             return continued
         }, context: .background)
@@ -214,10 +246,10 @@ struct D6AtomicSubmitTests {
         _ = try await chat.root.submit(.input(content: .text("work")), context: .background)
         await held.reached.wait()
         await #expect(throws: ConversationBusy.self) {
-            try await chat.harness.commit({ tx in try await chat.root.submit(tx, .continue()) }, context: .background)
+            try await chat.harness.commit({ tx in try await chat.root.admit(tx, .continue()) }, context: .background)
         }
         let steer = try await chat.harness.commit({ tx in
-            try await chat.root.submit(tx, .inputWhenIdle(content: .text("steer"), whenBusy: .steer))
+            try await chat.root.admit(tx, .inputWhenIdle(content: .text("steer"), whenBusy: .steer))
         }, context: .background)
         #expect(try await chat.harness.snapshot(InboxDoc, conversationId: chat.root.id, context: .background)?.items.map(\.id) == [steer])
         try await chat.root.abort(context: .background)
@@ -230,7 +262,7 @@ struct D6AtomicSubmitTests {
         let definition = harnessOneStep("test.d6.admitting") { _, runtime, context in
             let handle = try #require(try await runtime.conversation(runtime.conversationId, context: context))
             try await runtime.commit({ tx, _ in
-                let id = try await handle.submit(tx, .input(content: .text("from the task")))
+                let id = try await handle.admit(tx, .input(content: .text("from the task")))
                 return .terminal(outcome: .completed(result: .number(Double(id.rawValue))))
             }, context: context)
         }
@@ -264,7 +296,7 @@ struct D6AtomicSubmitTests {
         await storage.failNextCommit(SessionError.message("disk full"))
         await #expect(throws: (any Error).self) {
             try await chat.harness.commit({ tx in
-                _ = try await chat.root.submit(tx, .input(content: .text("hi"), requestId: "r1"))
+                _ = try await chat.root.admit(tx, .input(content: .text("hi"), requestId: "r1"))
                 _ = try await tx.appendEntry(chat.root.id, value: EntryDraft(kind: "app.sent"))
             }, context: .background)
         }
@@ -310,7 +342,7 @@ struct D6AtomicSubmitTests {
         await held.reached.wait()
         let note = try EntryRecord.encodeMessages([.user(UserMessage(content: .text("a note the model sees"), timestamp: 1))])
         let id = try await chat.harness.commit({ tx in
-            try await chat.root.submit(tx, .write(entry: EntryDraft(kind: "test.note", model: note)))
+            try await chat.root.admit(tx, .write(entry: EntryDraft(kind: "test.note", model: note)))
         }, context: .background)
         #expect(try await chat.harness.snapshot(InboxDoc, conversationId: chat.root.id, context: .background)?.items.map(\.id) == [id])
         held.release()
@@ -326,7 +358,7 @@ struct D6AtomicSubmitTests {
         setup.models.setResponses([.message(chatAssistant("answer"))])
         let chat = try await openChat(setup: setup)
         let id = try await chat.harness.commit({ tx in
-            try await chat.root.submit(tx, .input(content: .text("hi")))
+            try await chat.root.admit(tx, .input(content: .text("hi")))
         }, context: .background)
         let submission = try #require(try await chat.harness.submission(id: id, context: .background))
         #expect(try await submission.wait(context: .background).status == "done")
@@ -372,7 +404,7 @@ struct D6AtomicSubmitTests {
             let id = try #require(target.withLock { $0 })
             let handle = try #require(try await api.conversation(id: id, context: context))
             let submission = try await api.commit({ tx in
-                let submitted = try await handle.submit(tx, .input(content: .text("from the tool")))
+                let submitted = try await handle.admit(tx, .input(content: .text("from the tool")))
                 _ = try await tx.appendEntry(id, value: EntryDraft(kind: "app.delegated", data: .object(["submission": .number(Double(submitted.rawValue))])))
                 return submitted
             }, context: context)
@@ -450,14 +482,14 @@ struct D6AtomicSubmitTests {
             try await handle.submit(.input(content: .text("late")), context: .background)
         }
         await #expect(throws: (any Error).self) {
-            try await chat.harness.commit({ tx in try await handle.submit(tx, .input(content: .text("late"))) }, context: .background)
+            try await chat.harness.commit({ tx in try await handle.admit(tx, .input(content: .text("late"))) }, context: .background)
         }
         #expect(try await chat.harness.snapshot(LiveDoc, conversationId: other.id, context: .background)?.run == nil)
         release.signal()
         _ = try await aborting.value
         _ = try await run.wait(context: .background)
         await #expect(throws: (any Error).self) {
-            try await chat.harness.commit({ tx in try await handle.submit(tx, .input(content: .text("late"))) }, context: .background)
+            try await chat.harness.commit({ tx in try await handle.admit(tx, .input(content: .text("late"))) }, context: .background)
         }
         try await chat.harness.close(context: .background)
     }

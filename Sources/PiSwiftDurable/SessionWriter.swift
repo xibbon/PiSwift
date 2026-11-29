@@ -318,7 +318,9 @@ internal final class SessionWriter: Sendable {
                 seq = seqs.sequence(at: storedIndex)
                 storedIndex += 1
                 if seq == nil {
-                    let error: any Error = rejected ?? result?.refused ?? StorageRequestError("Storage committed without adopting the batch")
+                    let refusal: (any Error)? = if case .refused(stored: let count, error: let error) = result,
+                        storedIndex - 1 == count { error } else { nil }
+                    let error: any Error = rejected ?? refusal ?? StorageRequestError("Storage committed without adopting the batch")
                     stop = error
                     pending.append((part, error, false))
                     continue

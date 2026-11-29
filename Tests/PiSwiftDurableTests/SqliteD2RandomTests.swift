@@ -22,7 +22,7 @@ private func randomOutcome(_ storage: any DurableStorage, _ batches: [[StorageWr
     let result = try await storage.commit(batches, receive: { index, seq in
         receipts.withLock { #expect(index == $0.count); $0.append(seq) }
     }, context: .background)
-    return .init(stored: result.stored, refused: result.refused != nil, receipts: receipts.withLock { $0 })
+    return .init(stored: result.stored, refused: result.isRefused, receipts: receipts.withLock { $0 })
 }
 private func randomSnapshot(_ storage: any DurableStorage, documents: [Int], at: DocumentPoint) async throws -> JSONValue {
     var values: JSONObject = [:]

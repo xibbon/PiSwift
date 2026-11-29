@@ -196,7 +196,7 @@ actor ControlledStorage: DurableStorage {
         }
         if let refusal {
             _ = try await storage.commit(Array(batches.prefix(refusal.stored)), receive: receive, context: context)
-            return CommitResult(stored: refusal.stored, refused: refusal.error)
+            return .refused(stored: refusal.stored, error: refusal.error)
         }
         if let rejection {
             _ = try await storage.commit(Array(batches.prefix(rejection.stored)), receive: receive, context: context)

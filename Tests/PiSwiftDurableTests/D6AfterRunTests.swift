@@ -517,7 +517,7 @@ struct D6AfterRunTests {
         let child = harnessOneStep("test.after-run-follow-up") { _, runtime, context in
             let handle = try #require(await runtime.conversation(runtime.conversationId, context: context))
             try await runtime.commit({ tx, _ in
-                _ = try await handle.submit(tx, .input(content: .text("fix the tests"), whenBusy: .followUp, requestId: "fix-1"))
+                _ = try await handle.admit(tx, .input(content: .text("fix the tests"), whenBusy: .followUp, requestId: "fix-1"))
                 return .terminal(outcome: .completed(result: .number(1)))
             }, context: context)
         }

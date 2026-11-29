@@ -544,7 +544,7 @@ private actor DurableRuntime {
         try assertWritable()
         let conversation = current
         let id = try await conversation.commit({ tx in
-            let id = try await conversation.submit(tx, .input(content: .text(text),
+            let id = try await conversation.admit(tx, .input(content: .text(text),
                 whenBusy: whenBusy == .steer ? .steer : .followUp, requestId: requestId))
             for write in writes { _ = try await tx.appendEntry(conversation.id, value: write) }
             return id

@@ -16,7 +16,7 @@ struct MemoryD2BatchTests {
             receipts.withLock { $0.append((index, seq)) }
         }, context: .background)
         #expect(outcome.stored == 2)
-        #expect(outcome.refused as? DurableStorageError == .idAlreadyOwned(id: 2, recordType: "entry"))
+        #expect(outcome.refusal as? DurableStorageError == .idAlreadyOwned(id: 2, recordType: "entry"))
         #expect(receipts.withLock { $0.map(\.0) } == [0, 1])
         #expect(receipts.withLock { $0.map { $0.1.rawValue } } == [1, 2])
         #expect(try await storage.entry(EntryID(2), context: .background)?.commitSeq == Seq(2))

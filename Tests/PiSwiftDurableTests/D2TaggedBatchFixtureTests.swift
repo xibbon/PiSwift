@@ -87,7 +87,7 @@ struct D2TaggedBatchFixtureTests {
                     receipts.withLock { $0.append((index, seq)) }
                 }, context: .background)
                 #expect(result.stored == call["stored"]?.intValue)
-                #expect((result.refused != nil) == (call["refused"] != .null))
+                #expect((result.isRefused == true) == (call["refused"] != .null))
                 let expected = try #require(call["receipts"]?.arrayValue)
                 #expect(receipts.withLock { $0.map(\.0) } == expected.compactMap { $0["index"]?.intValue })
                 #expect(receipts.withLock { $0.map { $0.1.rawValue } } == expected.compactMap { $0["seq"]?.int64Value })

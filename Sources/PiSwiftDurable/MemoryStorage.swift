@@ -43,7 +43,8 @@ public actor MemoryStorage: DurableStorage {
             receipts.append(plan.seq)
         }
         for (index, seq) in receipts.enumerated() { receive(index, seq) }
-        return CommitResult(stored: receipts.count, refused: refused)
+        if let refused { return .refused(stored: receipts.count, error: refused) }
+        return .stored(receipts.count)
     }
 
     /// Validates without changing observable state. Persistence wrappers must serialize preparation and application.

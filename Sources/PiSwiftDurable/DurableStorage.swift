@@ -2,13 +2,20 @@ import PiSwiftChord
 
 /// The accepted prefix and the validation error that stopped the next batch.
 /// A thrown error has an unknown storage outcome and is never a refusal.
-public struct CommitResult: Sendable {
-    public let stored: Int
-    public let refused: (any Error & Sendable)?
+public enum CommitResult: Sendable {
+    case stored(Int)
+    case refused(stored: Int, error: any Error & Sendable)
 
-    public init(stored: Int, refused: (any Error & Sendable)? = nil) {
-        self.stored = stored
-        self.refused = refused
+    public var stored: Int {
+        switch self {
+        case .stored(let count), .refused(stored: let count, error: _): count
+        }
+    }
+
+    @available(*, deprecated, message: "Use .stored or .refused")
+    public init(stored: Int, refused: (any Error & Sendable)?) {
+        if let refused { self = .refused(stored: stored, error: refused) }
+        else { self = .stored(stored) }
     }
 }
 

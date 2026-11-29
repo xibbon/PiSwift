@@ -53,11 +53,15 @@ public final class Conversation: Sendable {
     }
     /// Admits a submission in the caller's commit before its first table write.
     /// The returned ID is stored with the caller's other writes as one batch.
-    public func submit(_ tx: Transaction, _ draft: SubmissionDraft) async throws -> SubmissionID {
+    public func admit(_ tx: Transaction, _ draft: SubmissionDraft) async throws -> SubmissionID {
         try binding?.check()
         try binding?.signal.throwIfAborted()
         try harness.assertOpen()
         return try await harness.submissions.admit(tx: tx, conversationId: id, draft: draft)
+    }
+    @available(*, deprecated, message: "Use admit(_:_:) for transaction-bound admission")
+    public func submit(_ tx: Transaction, _ draft: SubmissionDraft) async throws -> SubmissionID {
+        try await admit(tx, draft)
     }
     /// Creates a manual compaction task for the conversation.
     public func compact(instructions: String? = nil, context: ChordContext) async throws -> TaskID {
@@ -141,8 +145,12 @@ public struct ConversationHandle: Sendable {
         return try await conversation.submit(draft, context: context)
     }
     /// Admits a submission in the task or tool's current commit.
+    public func admit(_ tx: Transaction, _ draft: SubmissionDraft) async throws -> SubmissionID {
+        try await conversation.admit(tx, draft)
+    }
+    @available(*, deprecated, message: "Use admit(_:_:) for transaction-bound admission")
     public func submit(_ tx: Transaction, _ draft: SubmissionDraft) async throws -> SubmissionID {
-        try await conversation.submit(tx, draft)
+        try await admit(tx, draft)
     }
     /// Requests abort for conversation tasks; background work is included only when requested.
     public func abort(background: Bool = false, context: ChordContext) async throws {

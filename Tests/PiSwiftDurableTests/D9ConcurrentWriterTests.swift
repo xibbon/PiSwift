@@ -157,7 +157,7 @@ private enum D9WriterError: Error { case earlyExit, readyTimeout, exitTimeout, w
                 [.task(value: jsonlTask(taskId, phase: "\(i).a"))],
                 [.task(value: jsonlTask(taskId, phase: "\(i).b"))]
             ], receive: { _, _ in }, context: .background)
-            #expect(result.stored == 2 && result.refused == nil)
+            #expect(result.stored == 2 && result.isRefused == false)
             let target = i * opens / count
             let progressPath = root.appendingPathComponent("viewer-ready.progress")
             while true {

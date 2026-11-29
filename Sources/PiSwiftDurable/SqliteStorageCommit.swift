@@ -58,7 +58,8 @@ extension SqliteStorage {
         }
         nextId = max(nextId, candidate)
         for (index, seq) in seqs.enumerated() { receive(index, seq) }
-        return CommitResult(stored: seqs.count, refused: refused)
+        if let refused { return .refused(stored: seqs.count, error: refused) }
+        return .stored(seqs.count)
     }
 
     /// Resolves copies before any write in the batch can change their source.

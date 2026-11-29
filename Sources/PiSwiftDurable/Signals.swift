@@ -13,6 +13,38 @@ public enum SignalState<Value: Sendable>: Sendable {
     case expired
 }
 
+extension SignalState: Codable where Value: Codable {
+    private enum CodingKeys: String, CodingKey { case kind, value, expired }
+    private enum Kind: String, Codable { case value, expired }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let kind = try values.decodeIfPresent(Kind.self, forKey: .kind) {
+            switch kind {
+            case .value: self = .value(try values.decode(Value.self, forKey: .value))
+            case .expired: self = .expired
+            }
+        } else if values.contains(.value) {
+            self = .value(try values.decode(Value.self, forKey: .value))
+        } else if try values.decodeIfPresent(Bool.self, forKey: .expired) == true {
+            self = .expired
+        } else {
+            throw DecodingError.dataCorruptedError(forKey: .kind, in: values, debugDescription: "Unknown signal state")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .value(let value):
+            try values.encode(Kind.value, forKey: .kind)
+            try values.encode(value, forKey: .value)
+        case .expired:
+            try values.encode(Kind.expired, forKey: .kind)
+        }
+    }
+}
+
 /// A typed signal and its JSON schema.
 public struct SignalToken<Value: Codable & Sendable>: Sendable {
     public let name: String

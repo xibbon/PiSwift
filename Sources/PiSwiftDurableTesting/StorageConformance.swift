@@ -128,7 +128,7 @@ internal struct StorageChecks: Sendable {
     }
     @discardableResult func commit(_ writes: [JSONValue]) async throws -> Int64 {
         let (result, receipts) = try await commitBatches([writes])
-        if let refusal = result.refused { throw refusal }
+        if case .refused(stored: _, error: let refusal) = result { throw refusal }
         try StorageAssertions.strictEqual(result.stored, 1)
         return receipts[0].seq.rawValue
     }

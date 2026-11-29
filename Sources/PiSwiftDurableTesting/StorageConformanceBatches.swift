@@ -2,6 +2,12 @@ import Synchronization
 import PiSwiftChord
 import PiSwiftDurable
 
+private extension CommitResult {
+    var isRefused: Bool {
+        if case .refused = self { true } else { false }
+    }
+}
+
 extension StorageChecks {
     static func case25(_ h: StorageChecks) async throws {
         let root = try await h.root()
@@ -16,7 +22,7 @@ extension StorageChecks {
             read.withLock { if $0 == nil { $0 = Task { try await h.entry(last) } } }
         })
         try StorageAssertions.strictEqual(result.stored, 3)
-        try StorageAssertions.ok(result.refused == nil)
+        try StorageAssertions.ok(!result.isRefused)
         try StorageAssertions.strictEqual(receipts.map(\.index), [0, 1, 2])
         let observed = try await read.withLock { $0 }?.value
         try StorageAssertions.strictEqual(observed?["commitSeq"]?.int64Value, receipts[2].seq.rawValue)
@@ -36,14 +42,14 @@ extension StorageChecks {
             [write("entry", entry(after, root))],
         ])
         try StorageAssertions.strictEqual(result.stored, 1)
-        try StorageAssertions.ok(result.refused != nil)
+        try StorageAssertions.ok(result.isRefused)
         try StorageAssertions.strictEqual(receipts.map(\.index), [0])
         try StorageAssertions.ok(try await h.entry(first) != nil)
         try StorageAssertions.ok(try await h.entry(after) == nil)
         try StorageAssertions.strictEqual(try await h.scan("task").ids, [])
         let (refused, none) = try await h.commitBatches([[write("conversation", ["id": number(root)])]])
         try StorageAssertions.strictEqual(refused.stored, 0)
-        try StorageAssertions.ok(refused.refused != nil)
+        try StorageAssertions.ok(refused.isRefused)
         try StorageAssertions.ok(none.isEmpty)
         try await h.commit([write("entry", entry(after, root))])
         try StorageAssertions.ok(try await h.entry(after) != nil)
@@ -59,7 +65,7 @@ extension StorageChecks {
             [write("entry", entry(after, root))],
         ])
         try StorageAssertions.strictEqual(result.stored, 1)
-        try StorageAssertions.ok(result.refused != nil)
+        try StorageAssertions.ok(result.isRefused)
         try StorageAssertions.strictEqual(receipts.map(\.index), [0])
         try StorageAssertions.ok(try await h.entry(first) != nil)
         try StorageAssertions.ok(try await h.entry(second) == nil)
@@ -78,7 +84,7 @@ extension StorageChecks {
             [write("conversation", ["id": number(child)]), copy(record(copied, child), source)],
         ])
         try StorageAssertions.strictEqual(result.stored, 3)
-        try StorageAssertions.ok(result.refused == nil)
+        try StorageAssertions.ok(!result.isRefused)
         try StorageAssertions.deepEqual(try await h.document(copied)?["value"], ["count": 2])
         try StorageAssertions.deepEqual(try await h.document(source, number(receipts[0].seq.rawValue))?["value"], ["count": 1])
         let later = try await h.mint(), laterCopy = try await h.mint()
@@ -87,7 +93,7 @@ extension StorageChecks {
             change(source, [["s", ["count"], 3]]),
         ]])
         try StorageAssertions.strictEqual(refused.stored, 0)
-        try StorageAssertions.ok(refused.refused != nil)
+        try StorageAssertions.ok(refused.isRefused)
         try StorageAssertions.ok(none.isEmpty)
         try StorageAssertions.ok(try await h.conversation(later) == nil)
         try StorageAssertions.deepEqual(try await h.document(source)?["value"], ["count": 2])
@@ -119,7 +125,7 @@ extension StorageChecks {
             let writes = createFirst ? [creation, mutation] : [mutation, creation]
             let (result, receipts) = try await h.commitBatches([writes])
             try StorageAssertions.strictEqual(result.stored, 0)
-            try StorageAssertions.ok(result.refused != nil)
+            try StorageAssertions.ok(result.isRefused)
             try StorageAssertions.ok(receipts.isEmpty)
             try StorageAssertions.ok(try await h.document(id) == nil)
         }

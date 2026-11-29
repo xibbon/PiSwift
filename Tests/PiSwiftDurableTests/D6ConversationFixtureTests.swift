@@ -157,7 +157,7 @@ struct D6ConversationFixtureTests {
                 } else { setup.models.setResponses([.message(answer())]) }
                 if kind == "atomicSubmit" {
                     let id = try await chat.root.commit({ tx in
-                        let admitted = try await chat.root.submit(tx, .input(content: .text("question-\(seed)")))
+                        let admitted = try await chat.root.admit(tx, .input(content: .text("question-\(seed)")))
                         _ = try await tx.appendEntry(chat.root.id,
                             value: EntryDraft(kind: "d6.host-write", data: .object(["submission": .number(Double(admitted.rawValue))])))
                         return admitted

@@ -117,7 +117,7 @@ struct SqliteD2BatchTests {
             receipts.withLock { $0.append((index, seq)) }
         }, context: .background)
         #expect(result.stored == 3)
-        #expect(result.refused == nil)
+        if case .stored(3) = result {} else { Issue.record("Expected tagged stored commit") }
         #expect(receipts.withLock { $0.map(\.0) } == [0, 1, 2])
         #expect(receipts.withLock { $0.map { $0.1.rawValue } } == [2, 3, 4])
         #expect(try await storage.entry(EntryID(4), context: .background)?.commitSeq == Seq(4))
@@ -130,7 +130,9 @@ struct SqliteD2BatchTests {
         let receipts = Mutex<[Int]>([])
         let result = try await storage.commit([[batchEntry(2)], [batchEntry(3), batchEntry(2)], [batchEntry(4)]], receive: { index, _ in receipts.withLock { $0.append(index) } }, context: .background)
         #expect(result.stored == 1)
-        #expect(result.refused as? DurableStorageError == .idAlreadyOwned(id: 2, recordType: "entry"))
+        if case .refused(stored: 1, error: let error) = result {
+            #expect(error as? DurableStorageError == .idAlreadyOwned(id: 2, recordType: "entry"))
+        } else { Issue.record("Expected tagged refusal") }
         #expect(receipts.withLock { $0 } == [0])
         #expect(try await storage.entry(EntryID(2), context: .background) != nil)
         #expect(try await storage.entry(EntryID(3), context: .background) == nil)

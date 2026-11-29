@@ -42,7 +42,7 @@ struct JsonlD2BatchTests {
                 receipts.withLock { $0.append((index, seq)) }
             }, context: .background)
             #expect(result.stored == 3)
-            #expect(result.refused == nil)
+            if case .stored(3) = result {} else { Issue.record("Expected tagged stored commit") }
             #expect(receipts.withLock { $0.map(\.0) } == [0, 1, 2])
             #expect(receipts.withLock { $0.map { $0.1.rawValue } } == [3, 4, 5])
             try await storage.close(context: .background)
@@ -111,7 +111,7 @@ struct JsonlD2BatchTests {
                 [entry], [entry], [.entry(value: .init(id: after, conversationId: rootConversationID, kind: "after"))]
             ], receive: { index, _ in receipts.withLock { $0.append(index) } }, context: .background)
             #expect(result.stored == 1)
-            #expect(result.refused != nil)
+            if case .refused(stored: 1, error: _) = result {} else { Issue.record("Expected tagged refusal") }
             #expect(receipts.withLock { $0 } == [0])
             #expect(fs.operations == ["append:main.jsonl"])
             #expect(try jsonlLines(directory, "main.jsonl").count == 2)
@@ -168,7 +168,7 @@ struct JsonlD2BatchTests {
             getrusage(RUSAGE_SELF, &usage)
             print("JSONL D2: \(batchCount) batches, 10000 writes, \(elapsed), peak RSS \(usage.ru_maxrss) bytes")
             #expect(result.stored == batchCount)
-            #expect(result.refused == nil)
+            #expect(result.isRefused == false)
             #expect(receipts.withLock { $0 } == batchCount)
             #expect(fs.operations == ["append:main.jsonl"])
             #expect(try jsonlLines(directory, "main.jsonl").count == batchCount + 1)

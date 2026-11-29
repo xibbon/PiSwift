@@ -115,7 +115,8 @@ public actor JsonlStorage: DurableStorage {
         }
         for (index, seq) in seqs.enumerated() { receive(index, seq) }
         await reclaimSidecars(replacements, context: context)
-        return CommitResult(stored: seqs.count, refused: refused)
+        if let refused { return .refused(stored: seqs.count, error: refused) }
+        return .stored(seqs.count)
     }
 
     /// Allocates an unused positive ID from the shared record namespace.

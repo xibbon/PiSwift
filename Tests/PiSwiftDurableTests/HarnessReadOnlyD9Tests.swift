@@ -149,7 +149,7 @@ private func d9Head(_ path: String) throws -> SqliteValue? {
         await #expect(throws: ReadOnlySession.self) { _ = try await root.commit({ tx in try await tx.appendEntry(root.id, value: EntryDraft(kind: "refused")) }, context: .background) }
         for draft in [SubmissionDraft.input(content: .text("again")), .continue(), .write(entry: EntryDraft(kind: "refused"))] {
             await #expect(throws: ReadOnlySession("running tasks")) { _ = try await root.submit(draft, context: .background) }
-            await #expect(throws: ReadOnlySession("running tasks")) { _ = try await root.commit({ tx in try await root.submit(tx, draft) }, context: .background) }
+            await #expect(throws: ReadOnlySession("running tasks")) { _ = try await root.commit({ tx in try await root.admit(tx, draft) }, context: .background) }
         }
         #expect(throws: ReadOnlySession("running tasks")) { try viewer.resume() }
         await #expect(throws: ReadOnlySession.self) { try await viewer.waitForIdle(context: .background) }

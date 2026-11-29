@@ -54,8 +54,8 @@ private func askTask(_ answer: SignalToken<JSONValue>) -> AskTask {
 private func signalState(_ runtime: TaskRuntime, _ token: SignalToken<JSONValue>,
                          _ key: String, _ context: ChordContext) async throws -> JSONValue {
     switch try await runtime.readSignal(token, key: key, context: context) {
-    case .value(let value): ["value": value]
-    case .expired: ["expired": true]
+    case .value(let value): ["kind": "value", "value": value]
+    case .expired: ["kind": "expired"]
     case nil: .null
     }
 }
@@ -158,7 +158,7 @@ private func withSignalDatabase(_ body: (String) async throws -> Void) async thr
         }, context: .background) == .duplicate)
         let receipt = try await harness.waitForTask(id: id, context: .background)
         #expect(receipt.outcome == .completed(result: [
-            "wake": signalOutcome("a"), "states": [["value": ["text": "early"]]],
+            "wake": signalOutcome("a"), "states": [["kind": "value", "value": ["text": "early"]]],
         ]))
         #expect(try await harness.signal(taskId: id, token: answer, key: "b",
             value: ["text": "late"], context: .background) == .closed)
@@ -212,7 +212,7 @@ private func withSignalDatabase(_ body: (String) async throws -> Void) async thr
         let winner: JSONValue = results[0] == .delivered ? "first" : "second"
         let receipt = try await harness.waitForTask(id: id, context: .background)
         #expect(receipt.outcome == .completed(result: [
-            "wake": signalOutcome("a"), "states": [["value": ["text": winner]], ["value": ["text": "bee"]]],
+            "wake": signalOutcome("a"), "states": [["kind": "value", "value": ["text": winner]], ["kind": "value", "value": ["text": "bee"]]],
         ]))
         try await harness.close(context: .background)
     }
@@ -316,7 +316,7 @@ private func withSignalDatabase(_ body: (String) async throws -> Void) async thr
         #expect(try await harness.signal(taskId: id, token: answer, key: "b",
             value: ["text": "bee"], context: .background) == .delivered)
         #expect(try await harness.waitForTask(id: id, context: .background).outcome == .completed(result: [
-            "wake": signalOutcome("b"), "states": [.null, ["value": ["text": "bee"]]],
+            "wake": signalOutcome("b"), "states": [.null, ["kind": "value", "value": ["text": "bee"]]],
         ]))
         graph.dispose()
         try await harness.close(context: .background)
@@ -341,7 +341,7 @@ private func withSignalDatabase(_ body: (String) async throws -> Void) async thr
             try harness.resume()
         }
         #expect(try await harness.waitForTask(id: id, context: .background).outcome == .completed(result: [
-            "wake": ["reason": "expired"], "states": [["expired": true]],
+            "wake": ["reason": "expired"], "states": [["kind": "expired"]],
         ]))
         #expect(try await harness.signal(taskId: id, token: answer, key: "a",
             value: ["text": "late"], context: .background) == .closed)
@@ -402,7 +402,7 @@ extension HarnessSignalsTests {
                     checkpoint: JSONValue(encoding: HarnessTaskCheckpoint(phase: .joined)), context: context)
             case (.joined, 0):
                 #expect(try task.record.state.wakeReason() == .signal(signal: answerName, key: "a"))
-                #expect(try await signalState(runtime, answer, "b", context) == ["value": ["text": "bee"]])
+                #expect(try await signalState(runtime, answer, "b", context) == ["kind": "value", "value": ["text": "bee"]])
                 try await runtime.sleep(signals: [keys[1]],
                     checkpoint: JSONValue(encoding: HarnessTaskCheckpoint(phase: .joined, count: 1)), context: context)
             case (.joined, _):
@@ -440,7 +440,7 @@ extension HarnessSignalsTests {
         let get = switch mode { case "newer": older; case "migrates": migrating; default: newer }
         let task = harnessOneStep("test.read-versions") { _, runtime, context in
             if mode == "migrates" {
-                #expect(try await signalState(runtime, get, "k", context) == ["value": ["n": 42]])
+                #expect(try await signalState(runtime, get, "k", context) == ["kind": "value", "value": ["n": 42]])
             } else {
                 do {
                     _ = try await runtime.readSignal(get, key: "k", context: context)
@@ -475,7 +475,7 @@ extension HarnessSignalsTests {
                 }, context: context)
             case .joined:
                 let wake = try JSONValue(encoding: task.record.state.wakeReason())
-                #expect(try await signalState(runtime, answer, "self", context) == ["value": ["text": "me"]])
+                #expect(try await signalState(runtime, answer, "self", context) == ["kind": "value", "value": ["text": "me"]])
                 try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: wake)) }, context: context)
             }
         }
@@ -505,7 +505,7 @@ extension HarnessSignalsTests {
             }, context: .background) == .delivered)
             try await harnessEventually { reopened.wake().active }
             #expect(try await reopened.waitForTask(id: id, context: .background).outcome == .completed(result: [
-                "wake": signalOutcome("a"), "states": [["value": ["text": "later"]]],
+                "wake": signalOutcome("a"), "states": [["kind": "value", "value": ["text": "later"]]],
             ]))
             try await reopened.close(context: .background)
         }
@@ -689,7 +689,7 @@ private typealias AskPersonTask = TaskDefinition<PersonQuestion, AskCheckpoint, 
                     let wake = try task.record.state.wakeReason()
                     if text == .null {
                         #expect(wake == .expired())
-                        #expect(state == ["expired": true])
+                        #expect(state == ["kind": "expired"])
                     } else {
                         #expect(wake == .signal(signal: "example.answer", key: "answer"))
                     }

@@ -36,7 +36,7 @@ final class D3TestStorage: DurableStorage, Sendable {
         }
         if action == 1 {
             for index in batches.indices { receive(index, try Seq(9_000_000_000 + Int64(index))) }
-            return CommitResult(stored: batches.count)
+            return .stored(batches.count)
         }
         if action == 2 { events.append("failed " + statuses.joined(separator: ",")); throw TaskDefinitionError("D3 write failed") }
         let sequence = try await base.commit(batches, receive: receive, context: context)

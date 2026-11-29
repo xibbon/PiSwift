@@ -61,6 +61,7 @@ public func addUsage(total: inout Usage, usage: Usage) {
     total.totalTokens += usage.totalTokens
     if let value = usage.cacheWrite1h { total.cacheWrite1h = (total.cacheWrite1h ?? 0) + value }
     if let value = usage.reasoning { total.reasoning = (total.reasoning ?? 0) + value }
+    if let value = usage.imageOutput { total.imageOutput = (total.imageOutput ?? 0) + value }
     total.cost.input += usage.cost.input; total.cost.output += usage.cost.output
     total.cost.cacheRead += usage.cost.cacheRead; total.cost.cacheWrite += usage.cost.cacheWrite
     total.cost.total += usage.cost.total
@@ -96,18 +97,22 @@ internal func durableUsage(_ value: JSONValue) throws -> Usage {
     return Usage(input: try recordRequired(object, "input"), output: try recordRequired(object, "output"),
                  cacheRead: try recordRequired(object, "cacheRead"), cacheWrite: try recordRequired(object, "cacheWrite"),
                  cacheWrite1h: try recordOptional(object, "cacheWrite1h"), reasoning: try recordOptional(object, "reasoning"),
+                 imageOutput: try recordOptional(object, "imageOutput"),
                  totalTokens: try recordRequired(object, "totalTokens"),
                  cost: UsageCost(input: try recordRequired(cost, "input"), output: try recordRequired(cost, "output"),
                                  cacheRead: try recordRequired(cost, "cacheRead"), cacheWrite: try recordRequired(cost, "cacheWrite"),
-                                 total: try recordRequired(cost, "total")))
+                                 total: try recordRequired(cost, "total"), totalFromProvider: try recordOptional(cost, "totalFromProvider")))
 }
 internal func usageValue(_ usage: Usage) -> JSONValue {
+    var cost: JSONObject = ["input": .number(usage.cost.input), "output": .number(usage.cost.output),
+        "cacheRead": .number(usage.cost.cacheRead), "cacheWrite": .number(usage.cost.cacheWrite),
+        "total": .number(usage.cost.total)]
+    if let value = usage.cost.totalFromProvider { cost["totalFromProvider"] = .bool(value) }
     var object: JSONObject = ["input": .number(Double(usage.input)), "output": .number(Double(usage.output)),
         "cacheRead": .number(Double(usage.cacheRead)), "cacheWrite": .number(Double(usage.cacheWrite)),
-        "totalTokens": .number(Double(usage.totalTokens)), "cost": .object([
-            "input": .number(usage.cost.input), "output": .number(usage.cost.output), "cacheRead": .number(usage.cost.cacheRead),
-            "cacheWrite": .number(usage.cost.cacheWrite), "total": .number(usage.cost.total)])]
+        "totalTokens": .number(Double(usage.totalTokens)), "cost": .object(cost)]
     if let value = usage.cacheWrite1h { object["cacheWrite1h"] = .number(Double(value)) }
     if let value = usage.reasoning { object["reasoning"] = .number(Double(value)) }
+    if let value = usage.imageOutput { object["imageOutput"] = .number(Double(value)) }
     return .object(object)
 }

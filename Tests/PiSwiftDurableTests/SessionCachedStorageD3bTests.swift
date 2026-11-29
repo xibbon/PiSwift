@@ -67,6 +67,7 @@ struct SessionCachedStorageD3bTests {
         let writes: [StorageWrite] = [.task(value: try d3bTask(2, .running(checkpoint: .null)))]
         let result = try await cache.commit([writes], receive: { _, _ in }, context: .background)
         #expect(result.stored == 1)
+        if case .stored(1) = result {} else { Issue.record("Expected tagged stored commit") }
         #expect(try await cache.task(TaskID(2), context: .background)?.state.status == "pending")
         cache.published(writes)
         #expect(try await cache.task(TaskID(2), context: .background)?.state.status == "running")
