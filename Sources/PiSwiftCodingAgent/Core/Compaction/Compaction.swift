@@ -213,6 +213,8 @@ public func estimateTokens(_ message: AgentMessage) -> Int {
             }
         case "bashExecution":
             if let payload = custom.payload?.value as? [String: Any] {
+                // !! output is excluded from the LLM context.
+                if payload["excludeFromContext"] as? Bool == true { return 0 }
                 chars += (payload["command"] as? String)?.count ?? 0
                 chars += (payload["output"] as? String)?.count ?? 0
             }

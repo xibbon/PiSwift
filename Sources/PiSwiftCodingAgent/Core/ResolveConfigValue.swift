@@ -120,6 +120,12 @@ private let commandResultCache = LockedState<[String: CommandResult]>([:])
 
 public func clearConfigValueCache() { commandResultCache.withLock { $0.removeAll() } }
 
+/// Invalidates only a saved command-backed config value's cached result.
+public func clearConfigValueCacheEntry(_ config: String) {
+    guard isCommandConfigValue(config) else { return }
+    commandResultCache.withLock { $0.removeValue(forKey: config) }
+}
+
 public func resolveConfigValue(_ config: String, env: [String: String]? = nil) -> String? {
     switch parseConfigValueReference(config) {
     case .command(let command):

@@ -96,6 +96,25 @@ import Testing
         #expect(runtime.takeUnreportedDiagnostics().isEmpty)
     }
 
+    // Upstream models-json-error-diagnostic.test.ts: "is a warning in the services diagnostics, so SDK runtimes report it too".
+    @Test("reports invalid models.json once through the runtime diagnostics channel")
+    func reportsInvalidModelsJsonOnce() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try Data(#"{"providers":{"local":{"models":[{"id":"bad","contextWindow":-1}]}}}"#.utf8)
+            .write(to: fixture.agentDir.appendingPathComponent("models.json"))
+        let result = try await createAgentSession(fixture.options())
+        let runtime = fixture.runtime(result.session)
+        defer { runtime.dispose() }
+        let warning = try #require(result.diagnostics.first { $0.message.hasPrefix("models.json error: ") })
+        #expect(warning.type == "warning")
+        #expect(warning.message.contains("contextWindow"))
+        #expect(runtime.takeUnreportedDiagnostics().filter { $0.message.hasPrefix("models.json error: ") }.map(\.message) == [warning.message])
+        #expect(runtime.takeUnreportedDiagnostics().isEmpty)
+        try await runtime.newSessionRebinding()
+        #expect(runtime.takeUnreportedDiagnostics().isEmpty)
+    }
+
     @Test("writes a diagnostic that first appears on new_session to stderr once")
     func exposesNewScopeDiagnosticOnce() async throws {
         let fixture = try Fixture()

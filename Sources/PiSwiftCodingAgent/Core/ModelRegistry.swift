@@ -93,7 +93,9 @@ public enum ProviderLoginError: Error, LocalizedError, Sendable {
     }
 }
 
-/// Provider authentication status. This check does not execute configured commands.
+/// Provider authentication status. A stored key can be present but unresolved:
+/// `configured == false` with `source == "stored"`.
+/// Reading this status does not run configured commands.
 public struct ProviderAuthStatus: Sendable, Equatable {
     public let configured: Bool
     public let source: String?
@@ -877,6 +879,8 @@ public final class ModelRegistry: Sendable {
         var virtualModelsBySource: [String: [String: [String: VirtualModelDefinition]]] = [:]
         var dynamicSourceOrder: [String] = [remoteCatalogSourceId]
         var errorMessage: String?
+        var storedAuthResolution: [String: Bool] = [:]
+        var storedAuthSequence: [String: Int] = [:]
         var githubCopilotSupportedModelIds: Set<String>?
     }
 
@@ -914,6 +918,13 @@ public final class ModelRegistry: Sendable {
             return isConfigValueConfigured(value)
         })
         loadModels()
+        // Literal and environment-backed stored keys are checkable without running a command.
+        // A command-backed key stays unresolved until an asynchronous availability refresh.
+        for (provider, credential) in authStorage.getAll() {
+            if case .apiKey(let key) = credential, let value = key.key, isCommandConfigValue(value) { continue }
+            let configured = authStorage.hasAuth(provider)
+            state.withLock { $0.storedAuthResolution[provider] = configured }
+        }
 
         let sources = getProviders().map { provider -> ModelsRefreshSource in
             let providerId = provider.rawValue
@@ -994,12 +1005,43 @@ public final class ModelRegistry: Sendable {
         }
         customProviderApiKeys.withLock { $0 = [:] }
         loadModels()
-        guard let coordinator = refreshCoordinator.withLock({ $0 }) else {
-            return ModelsRefreshResult(aborted: options.signal?.isCancelled == true)
+        for provider in authStorage.list().sorted() {
+            await refreshProviderAuthStatus(provider)
         }
-        var effectiveOptions = options
-        effectiveOptions.allowNetwork = effectiveOptions.allowNetwork && networkEnabled
-        return await coordinator.refresh(effectiveOptions)
+        let result: ModelsRefreshResult
+        if let coordinator = refreshCoordinator.withLock({ $0 }) {
+            var effectiveOptions = options
+            effectiveOptions.allowNetwork = effectiveOptions.allowNetwork && networkEnabled
+            result = await coordinator.refresh(effectiveOptions)
+        } else {
+            result = ModelsRefreshResult(aborted: options.signal?.isCancelled == true)
+        }
+        return result
+    }
+
+    /// Rechecks one stored credential after a save. Status reads use this result and never run a command.
+    /// Call this after changing an external `AuthStorage`; `refresh(_:)` also updates all stored providers.
+    public func refreshProviderAuthStatus(_ provider: String) async {
+        let sequence = state.withLock { state in
+            let next = (state.storedAuthSequence[provider] ?? 0) + 1
+            state.storedAuthSequence[provider] = next
+            return next
+        }
+        let resolved: Bool
+        switch authStorage.get(provider) {
+        case .apiKey:
+            resolved = await authStorage.getApiKey(provider, includeFallback: false)?.isEmpty == false
+        case .oauth:
+            // Catalog refresh must not refresh or replace an expired OAuth login.
+            resolved = true
+        case nil:
+            resolved = false
+        }
+        let isStored = authStorage.has(provider)
+        state.withLock { state in
+            guard state.storedAuthSequence[provider] == sequence else { return }
+            state.storedAuthResolution[provider] = isStored ? resolved : nil
+        }
     }
 
     /// Compose built-in, models.json, and extension login methods in provider id order.
@@ -1264,6 +1306,7 @@ public final class ModelRegistry: Sendable {
     }
 
     public func getAvailable() async -> [Model] {
+        for provider in authStorage.list().sorted() { await refreshProviderAuthStatus(provider) }
         let models = state.withLock { $0.models }
         var available: [Model] = []
         for model in models {
@@ -1280,6 +1323,9 @@ public final class ModelRegistry: Sendable {
 
     /// Check account support after provider selection. An inline key can supply first-time auth.
     public func isAvailable(_ model: Model, inlineApiKey: Bool) async -> Bool {
+        if authStorage.has(model.provider), state.withLock({ $0.storedAuthResolution[model.provider] }) == nil {
+            await refreshProviderAuthStatus(model.provider)
+        }
         guard inlineApiKey || hasConfiguredAuth(model) else { return false }
         if isVirtualModel(model) { return true }
         guard model.provider == OAuthProvider.githubCopilot.rawValue else { return true }
@@ -1290,7 +1336,10 @@ public final class ModelRegistry: Sendable {
     /// Whether a model has usable provider authentication or request headers configured.
     /// Header-only local and extension providers are valid even when they do not use an API key.
     private func hasProviderConfiguredAuth(_ provider: String) -> Bool {
-        if authStorage.has(provider) || authStorage.getRuntimeApiKey(provider) != nil { return authStorage.hasAuth(provider) }
+        if authStorage.getRuntimeApiKey(provider) != nil { return true }
+        if authStorage.has(provider) {
+            return state.withLock { $0.storedAuthResolution[provider] } ?? false
+        }
         if let key = requestConfiguration(provider: provider).key { return isConfigValueConfigured(key) }
         return authStorage.hasAuth(provider)
     }
@@ -1309,7 +1358,9 @@ public final class ModelRegistry: Sendable {
 
     public func getProviderAuthStatus(_ provider: String, env: [String: String]? = nil) -> ProviderAuthStatus {
         if authStorage.getRuntimeApiKey(provider) != nil { return ProviderAuthStatus(configured: true, source: "runtime") }
-        if authStorage.has(provider) { return ProviderAuthStatus(configured: true, source: "stored") }
+        if authStorage.has(provider) {
+            return ProviderAuthStatus(configured: state.withLock { $0.storedAuthResolution[provider] } ?? false, source: "stored")
+        }
         let configuration = requestConfiguration(provider: provider)
         if let value = configuration.key {
             if isCommandConfigValue(value) { return ProviderAuthStatus(configured: true, source: "models_json_command") }
@@ -1346,6 +1397,9 @@ public final class ModelRegistry: Sendable {
     }
 
     public func getAvailableOfType(_ type: ModelType, provider: String? = nil) async -> [AnyModel] {
+        for id in (provider.map { [$0] } ?? authStorage.list().sorted()) where authStorage.has(id) {
+            await refreshProviderAuthStatus(id)
+        }
         var result: [AnyModel] = []
         for model in getModelsOfType(type, provider: provider) where await isAvailable(model) {
             result.append(model)
@@ -1354,6 +1408,9 @@ public final class ModelRegistry: Sendable {
     }
 
     public func getAllAvailable(provider: String? = nil) async -> [AnyModel] {
+        for id in (provider.map { [$0] } ?? authStorage.list().sorted()) where authStorage.has(id) {
+            await refreshProviderAuthStatus(id)
+        }
         var result: [AnyModel] = []
         for model in getAllModels(provider: provider) where await isAvailable(model) {
             result.append(model)
@@ -1362,6 +1419,9 @@ public final class ModelRegistry: Sendable {
     }
 
     private func isAvailable(_ model: AnyModel) async -> Bool {
+        if authStorage.has(model.provider), state.withLock({ $0.storedAuthResolution[model.provider] }) == nil {
+            await refreshProviderAuthStatus(model.provider)
+        }
         if case .classifier = model, model.provider == "openai", case .oauth = authStorage.get("openai") {
             return false
         }

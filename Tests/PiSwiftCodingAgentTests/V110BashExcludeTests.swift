@@ -41,6 +41,24 @@ private struct V110BashOperations: BashOperations {
     }
 }
 
+// Upstream compaction.test.ts: "does not count !! bash output that is excluded from the LLM context".
+@Test func v170ExcludedBashDoesNotCountTowardContextEstimate() {
+    let usage = Usage(input: 100, output: 50, cacheRead: 0, cacheWrite: 0, totalTokens: 150)
+    let anchor: [AgentMessage] = [
+        .user(UserMessage(content: .text("Hello"))),
+        .assistant(AssistantMessage(content: [.text(TextContent(text: "Hi"))],
+            api: .openAICompletions, provider: "test", model: "test", usage: usage, stopReason: .stop))
+    ]
+    func bash(_ excluded: Bool) -> AgentMessage {
+        makeBashExecutionAgentMessage(BashExecutionMessage(command: "git diff", output: String(repeating: "x", count: 800),
+            exitCode: 0, cancelled: false, truncated: false, excludeFromContext: excluded))
+    }
+    #expect(estimateTokens(bash(true)) == 0)
+    #expect(estimateContextTokens([bash(true)]).tokens == 0)
+    #expect(estimateContextTokens(anchor + [bash(true)]).trailingTokens == 0)
+    #expect(estimateContextTokens(anchor + [bash(false)]).trailingTokens == 202)
+}
+
 @Test func v110BashExcludedResultIsStored() async throws {
     // Decision U5: !! output stays in the session history.
     let session = v110BashSession()

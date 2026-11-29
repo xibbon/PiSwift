@@ -772,6 +772,11 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
     // `hasHandlers(...)`, so empty runners cost nothing.
     let hookRunner = HookRunner(allLoadedHooks, cwd, sessionManager, modelRegistry, settingsManager: settingsManager)
 
+    _ = await modelRegistry.refresh(ModelsRefreshOptions(allowNetwork: false))
+    if let modelsJsonError = modelRegistry.getError() {
+        extensionDiagnostics.append(ResourceDiagnostic(type: "warning", message: "models.json error: \(modelsJsonError)"))
+    }
+
     let existingSession = sessionManager.buildSessionContext()
     time("loadSession")
     let hasExistingSession = !existingSession.messages.isEmpty

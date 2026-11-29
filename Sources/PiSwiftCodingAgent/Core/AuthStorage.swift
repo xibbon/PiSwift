@@ -924,6 +924,9 @@ public final class AuthStorage: Sendable {
                     onCommit: self.cacheCommit(merged)
                 )
             }
+            if case .apiKey(let key)? = credential, let value = key.key {
+                clearConfigValueCacheEntry(value)
+            }
         } catch {
             state.withLock { state in
                 state.errors.append(error.localizedDescription)
