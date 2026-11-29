@@ -76,8 +76,8 @@ private func h2StrictBooleanSettings(_ field: H2StrictBooleanField) async throws
 }
 
 private enum H2TruthyBooleanField: String, CaseIterable, Sendable {
-    case fullscreenCopyOnSelect, hideThinkingBlock, showCacheMissNotices, collapseChangelog
-    case enableSkillCommands, showHardwareCursor, enableInstallTelemetry, enableAnalytics
+    case fullscreenCopyOnSelect, hideThinkingBlock, collapseChangelog
+    case enableSkillCommands, showHardwareCursor, enableAnalytics
     case compaction = "compaction.enabled"
     case branch = "branchSummary.skipPrompt"
     case retry = "retry.enabled"
@@ -93,11 +93,9 @@ private enum H2TruthyBooleanField: String, CaseIterable, Sendable {
         switch self {
         case .fullscreenCopyOnSelect: return settings.fullscreenCopyOnSelect
         case .hideThinkingBlock: return settings.hideThinkingBlock
-        case .showCacheMissNotices: return settings.showCacheMissNotices
         case .collapseChangelog: return settings.collapseChangelog
         case .enableSkillCommands: return manager.getEnableSkillCommands()
         case .showHardwareCursor: return manager.getShowHardwareCursor()
-        case .enableInstallTelemetry: return settings.enableInstallTelemetry
         case .enableAnalytics: return manager.getEnableAnalytics()
         case .compaction: return settings.compaction?.enabled
         case .branch: return settings.branchSummary?.skipPrompt

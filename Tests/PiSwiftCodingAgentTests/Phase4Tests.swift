@@ -53,19 +53,6 @@ import PiSwiftAI
     #expect(mgr2.getAnthropicExtraUsageWarning() == false)
 }
 
-/// v0.67.1: install telemetry can be disabled via setting OR PI_OFFLINE / PI_TELEMETRY env vars.
-@Test func settingsManagerInstallTelemetry() throws {
-    let dir = makeTempDir()
-    defer { try? FileManager.default.removeItem(atPath: dir) }
-    let mgr = SettingsManager.create(dir, dir)
-
-    // Default true (when env vars not set).
-    #expect(mgr.getInstallTelemetryEnabled() == true)
-
-    mgr.setInstallTelemetryEnabled(false)
-    #expect(mgr.getInstallTelemetryEnabled() == false)
-}
-
 /// v0.63.0 / v0.68.1: sessionDir setting round-trip + tilde expansion at resolution time.
 @Test func settingsManagerSessionDir() throws {
     let dir = makeTempDir()

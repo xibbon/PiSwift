@@ -101,14 +101,15 @@ struct E2ModelForwardingTests {
                 })
             }))
         do {
-            #expect(result.settings.getInstallTelemetryEnabled() == enabled)
+            // v1.7.0 (CC1): the install telemetry setting is gone; attribution is always sent
+            // (`client-identity.ts:8-13`), whatever the old setting says.
             await result.controller.submit("Check SDK identity", whenBusy: .followUp)
             try await eventually { requests.withLock { !$0.isEmpty } }
             let sent = try #require(requests.withLock { $0.first })
             #expect(sent.identity == getCodingAgentClientIdentity(result.settings))
             #expect(sent.identity?.userAgent == .detailed)
             #expect(sent.identity?.version == VERSION)
-            #expect(sent.identity?.attribution == (enabled ? .value(PI_ATTRIBUTION) : .disabled))
+            #expect(sent.identity?.attribution == .value(PI_ATTRIBUTION))
         } catch {
             await result.close()
             throw error

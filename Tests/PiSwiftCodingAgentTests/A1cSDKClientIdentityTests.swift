@@ -50,7 +50,6 @@ private struct A1cFixture: Sendable {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         auth = .inMemory([provider: .apiKey(ApiKeyCredential(key: "test-key"))])
         var values = Settings()
-        values.enableInstallTelemetry = true
         values.cacheWarming = .off
         values.compaction = CompactionSettingsOverrides(keepRecentTokens: 1)
         settings = .inMemory(values)
@@ -131,29 +130,28 @@ struct A1cSDKClientIdentityTests {
         }
     }
 
-    // Upstream :158, :166, plus PI_OFFLINE and a live setting change.
-    @Test(.processEnvironment) func settingsAndEnvironmentDisableAttributionPerRequest() async throws {
+    // Upstream v1.7.0 sdk-client-identity.test.ts: "always sends provider attribution headers".
+    @Test(.processEnvironment) func alwaysSendsProviderAttributionHeaders() async throws {
         try await a1cEnvironment {
             let fixture = try A1cFixture(http: true)
             defer { fixture.remove() }
             let session = try await fixture.session()
             defer { session.dispose() }
-            for enabled in [true, false, true] {
-                fixture.settings.setInstallTelemetryEnabled(enabled)
+            for _ in [true, false, true] {
                 try await session.prompt("hello")
                 let options = try #require(fixture.calls.withLock { $0.last })
-                #expect(options.identity?.attribution == (enabled ? .value(PI_ATTRIBUTION) : .disabled))
+                #expect(options.identity?.attribution == .value(PI_ATTRIBUTION))
                 let request = try #require(fixture.wire.withLock { $0.last })
                 for name in ["HTTP-Referer", "X-OpenRouter-Title", "X-OpenRouter-Categories"] {
-                    #expect((request.value(forHTTPHeaderField: name) != nil) == enabled)
+                    #expect(request.value(forHTTPHeaderField: name) != nil)
                 }
                 #expect(request.value(forHTTPHeaderField: "User-Agent") == formatUserAgent(identity: ClientIdentity(version: VERSION)))
             }
             for (telemetry, offline) in [("0", "0"), ("1", "1")] {
                 try await a1cEnvironment(telemetry, offline: offline) {
                     try await session.prompt("disabled by environment")
-                    #expect(fixture.calls.withLock { $0.last?.identity?.attribution } == .disabled)
-                    #expect(fixture.wire.withLock { $0.last?.value(forHTTPHeaderField: "HTTP-Referer") } == nil)
+                    #expect(fixture.calls.withLock { $0.last?.identity?.attribution } == .value(PI_ATTRIBUTION))
+                    #expect(fixture.wire.withLock { $0.last?.value(forHTTPHeaderField: "HTTP-Referer") } == "https://pi.dev")
                 }
             }
         }
@@ -168,12 +166,11 @@ struct A1cSDKClientIdentityTests {
             defer { fixture.remove() }
             let session = try await fixture.session()
             defer { session.dispose() }
-            for enabled in [true, false] {
-                fixture.settings.setInstallTelemetryEnabled(enabled)
+            for _ in [true, false] {
                 try await session.prompt("hello")
                 let request = try #require(fixture.wire.withLock { $0.last })
                 #expect(request.value(forHTTPHeaderField: "x-opencode-session") == (configured ? "configured-session" : session.sessionManager.getSessionId()))
-                #expect(request.value(forHTTPHeaderField: "x-opencode-client") == (configured ? "configured-client" : enabled ? "pi" : nil))
+                #expect(request.value(forHTTPHeaderField: "x-opencode-client") == (configured ? "configured-client" : "pi"))
             }
         }
     }
@@ -193,10 +190,9 @@ struct A1cSDKClientIdentityTests {
                 let request = try #require(fixture.wire.withLock { $0.last })
                 #expect(request.value(forHTTPHeaderField: name) == value)
                 #expect(request.value(forHTTPHeaderField: "x-opencode-session") == nil)
-                fixture.settings.setInstallTelemetryEnabled(false)
                 _ = await session.modelRegistry.streamSimple(model: try fixture.model(), context: Context(messages: []),
                     options: SimpleStreamOptions(identity: session.resolveClientIdentity())).result()
-                #expect(fixture.wire.withLock { $0.last?.value(forHTTPHeaderField: name) } == nil)
+                #expect(fixture.wire.withLock { $0.last?.value(forHTTPHeaderField: name) } == value)
             }
         }
     }
@@ -302,10 +298,10 @@ struct A1cSDKClientIdentityTests {
             let response = try await completeSummarization(model: fixture.model(), context: Context(messages: []),
                 options: SimpleStreamOptions(apiKey: "test-key"), streamFn: session.agent.streamFn,
                 retry: RetryPolicy(enabled: true, maxRetries: 1, baseDelayMs: 0),
-                callbacks: RetryCallbacks(onRetryScheduled: { _, _, _, _ in fixture.settings.setInstallTelemetryEnabled(false) }))
+                callbacks: RetryCallbacks(onRetryScheduled: { _, _, _, _ in }))
             #expect(response.stopReason == .stop)
             #expect(hooks.withLock { $0 } == 2)
-            #expect(fixture.calls.withLock { $0.map { $0.identity?.attribution } } == [.value(PI_ATTRIBUTION), .disabled])
+            #expect(fixture.calls.withLock { $0.map { $0.identity?.attribution } } == [.value(PI_ATTRIBUTION), .value(PI_ATTRIBUTION)])
         }
     }
 
@@ -326,7 +322,6 @@ struct A1cSDKClientIdentityTests {
             let warmer = try #require(session.cacheWarmer)
             await warmer.start(CacheWarmRequest(model: try fixture.model(), context: Context(messages: []),
                 options: SimpleStreamOptions(identity: ClientIdentity(attribution: .value(PI_ATTRIBUTION)), apiKey: "test-key", sessionId: session.sessionManager.getSessionId())), isCurrent: { true })
-            fixture.settings.setInstallTelemetryEnabled(false)
             let deadline = ContinuousClock.now + .seconds(10)
             while fixture.calls.withLock({ $0.isEmpty }) && ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(20))
@@ -335,7 +330,7 @@ struct A1cSDKClientIdentityTests {
             let request = try #require(fixture.calls.withLock { $0.first })
             #expect(hooks.withLock { $0 } == 1)
             #expect(request.maxTokens == 1)
-            #expect(request.identity == ClientIdentity(userAgent: .detailed, attribution: .disabled, version: VERSION))
+            #expect(request.identity == ClientIdentity(userAgent: .detailed, attribution: .value(PI_ATTRIBUTION), version: VERSION))
         }
     }
 }
@@ -400,13 +395,12 @@ extension A1cSDKClientIdentityTests {
                 Issue.record("Missing non-chat models"); return
             }
             let context = ClassifierContext(state: [:], questions: [:])
-            for enabled in [true, false] {
-                fixture.settings.setInstallTelemetryEnabled(enabled)
+            for _ in [true, false] {
                 _ = await session.modelRegistry.generateImages(image, context: ImagesContext(input: []),
                     options: ImagesOptions(identity: session.resolveClientIdentity()))
                 _ = await session.modelRegistry.classify(classifier, context: context,
                     options: ClassifierOptions(identity: session.resolveClientIdentity()))
-                let expected = ClientIdentity(userAgent: .detailed, attribution: enabled ? .value(PI_ATTRIBUTION) : .disabled, version: VERSION)
+                let expected = ClientIdentity(userAgent: .detailed, attribution: .value(PI_ATTRIBUTION), version: VERSION)
                 #expect(seen.withLock { Array($0.suffix(2)) } == [expected, expected])
             }
             let identity = ClientIdentity(userAgent: .custom("request"), attribution: .value(PI_ATTRIBUTION))
@@ -434,7 +428,7 @@ extension A1cSDKClientIdentityTests {
                 #expect(result.stopReason == .stop)
                 let request = try #require(fixture.wire.withLock { $0.last })
                 #expect(request.value(forHTTPHeaderField: "User-Agent") == formatUserAgent(identity: ClientIdentity(version: VERSION)))
-                #expect(request.value(forHTTPHeaderField: "HTTP-Referer") == (telemetry == "1" ? "https://pi.dev" : nil))
+                #expect(request.value(forHTTPHeaderField: "HTTP-Referer") == "https://pi.dev")
             }
         }
     }
@@ -478,11 +472,9 @@ extension A1cSDKClientIdentityTests {
         try await a1cEnvironment {
             let fixture = try A1cFixture(http: true)
             defer { fixture.remove() }
-            fixture.settings.setInstallTelemetryEnabled(false)
             let first = try await fixture.session(identity: { ClientIdentity(userAgent: .custom("first")) })
             defer { first.dispose() }
             var secondSettings = Settings()
-            secondSettings.enableInstallTelemetry = true
             secondSettings.cacheWarming = .off
             let second = try await fixture.session(identity: { ClientIdentity(userAgent: .custom("second")) },
                                                    settingsManager: .inMemory(secondSettings))
@@ -495,7 +487,7 @@ extension A1cSDKClientIdentityTests {
             try await first.prompt("first again")
             let requests = fixture.wire.withLock { $0 }
             #expect(requests.map { $0.value(forHTTPHeaderField: "User-Agent") } == ["first", "second", "first"])
-            #expect(requests.map { $0.value(forHTTPHeaderField: "HTTP-Referer") } == [nil, "https://pi.dev", nil])
+            #expect(requests.map { $0.value(forHTTPHeaderField: "HTTP-Referer") } == ["https://pi.dev", "https://pi.dev", "https://pi.dev"])
             fixture.registry.unregisterProviders(sourceId: fixture.provider)
             #expect(first.modelRegistry.find(fixture.provider, "chat") == nil)
             #expect(second.modelRegistry.find(fixture.provider, "chat") == nil)
@@ -545,8 +537,7 @@ extension A1cSDKClientIdentityTests {
             let context = ClassifierContext(state: ["text": AnyCodable("hello")], questions: [
                 "answer": .bool(instructions: "Yes?", trueCriterion: "yes", falseCriterion: "no")
             ])
-            for enabled in [true, false] {
-                fixture.settings.setInstallTelemetryEnabled(enabled)
+            for _ in [true, false] {
                 _ = await session.modelRegistry.classify(model, context: context,
                     options: ClassifierOptions(identity: session.resolveClientIdentity(), apiKey: "test-key", httpClient: A1cClassifierHTTPClient(requests: fixture.wire), maxRetries: 0))
                 let request = try #require(fixture.wire.withLock { $0.last })

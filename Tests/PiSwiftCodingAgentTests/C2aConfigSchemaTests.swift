@@ -23,10 +23,10 @@ private func c2aTemporaryDirectory() throws -> URL {
 }
 
 @Suite struct C2aConfigSchemaTests {
-    @Test func bundledArtifactsMatchV160() throws {
-        // Upstream v1.6.0: pin the published schema bytes.
+    @Test func bundledArtifactsMatchV170Settings() throws {
+        // Upstream v1.7.0: pin the published settings schema bytes.
         let expected: [BundledConfigSchema: String] = [
-            .settings: "10c0b73ace40dd0a3461a45f08cb819b39b1089ce7037e27b746fc812f28beb9",
+            .settings: "febfb4246c9adfb60795b32a0645c15aae1bf5a26bc5340c80c468e4a7057089",
             .models: "efc75d98adbcf641219b90dc63940b9e793b6432d13a043302eeb85d5a875032",
             .keybindings: "46d494b2493cd9fcf957d352aac653fe6f04121254f34033a5664e7c8f9928aa",
             .theme: "f526a690b63c6303296f683c9df6077ddc290ee9acb1bc27eedef169c0caad59",

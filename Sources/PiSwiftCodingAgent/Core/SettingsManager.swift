@@ -271,6 +271,25 @@ public struct CodemodeSettings: Sendable {
     }
 }
 
+public struct NoticeSettings: Sendable, Equatable {
+    public var cacheMisses: Bool?
+    public var cacheWarming: Bool?
+    public var compactionCosts: Bool?
+    public var reasoningDrops: Bool?
+
+    public init(cacheMisses: Bool? = nil, cacheWarming: Bool? = nil,
+                compactionCosts: Bool? = nil, reasoningDrops: Bool? = nil) {
+        self.cacheMisses = cacheMisses
+        self.cacheWarming = cacheWarming
+        self.compactionCosts = compactionCosts
+        self.reasoningDrops = reasoningDrops
+    }
+}
+
+public enum NoticeKey: String, Sendable, CaseIterable {
+    case cacheMisses, cacheWarming, compactionCosts, reasoningDrops
+}
+
 public struct Settings: Sendable {
     public var lastChangelogVersion: String?
     public var extensionChangelogVersions: [String: String]?
@@ -292,9 +311,9 @@ public struct Settings: Sendable {
     public var branchSummary: BranchSummarySettings?
     public var retry: RetrySettings?
     public var hideThinkingBlock: Bool?
-    /// Whether significant prompt-cache misses should be surfaced by a presentation layer.
-    /// Defaults to false.
+    /// Legacy input. Use `notices` for new settings.
     public var showCacheMissNotices: Bool?
+    public var notices: NoticeSettings?
     /// Global setting only: each refresh can incur provider charges.
     public var cacheWarming: CacheWarmingMode?
     public var shellPath: String?
@@ -333,9 +352,6 @@ public struct Settings: Sendable {
     /// v0.70.3: per-warning opt-outs. Currently controls the Anthropic third-party-usage
     /// billing notice when subscription auth is active.
     public var warnings: WarningsSettings?
-    /// v0.67.1: install telemetry ping. Defaults to true (interactive mode); set false to
-    /// disable. Also disabled by env vars `PI_OFFLINE=1` / `PI_TELEMETRY=0`.
-    public var enableInstallTelemetry: Bool?
     /// Opt-in analytics data sharing. Defaults to false; enabling generates a tracking ID.
     public var enableAnalytics: Bool?
     public var trackingId: String?
@@ -1020,8 +1036,32 @@ public final class SettingsManager: Sendable {
         settings.hideThinkingBlock ?? false
     }
 
+    public func getNotices() -> NoticeSettings {
+        let value = settings.notices ?? NoticeSettings()
+        return NoticeSettings(cacheMisses: value.cacheMisses ?? false,
+                              cacheWarming: value.cacheWarming ?? false,
+                              compactionCosts: value.compactionCosts ?? false,
+                              reasoningDrops: value.reasoningDrops ?? false)
+    }
+
+    public func setNotice(_ key: NoticeKey, shown: Bool) {
+        var value = globalSettings.notices ?? NoticeSettings()
+        switch key {
+        case .cacheMisses: value.cacheMisses = shown
+        case .cacheWarming: value.cacheWarming = shown
+        case .compactionCosts: value.compactionCosts = shown
+        case .reasoningDrops: value.reasoningDrops = shown
+        }
+        globalSettings.notices = value
+        markModified("notices", key.rawValue)
+        save()
+    }
+
+    @available(*, deprecated, message: "Use getNotices() / setNotice(_:shown:)")
     public func getShowCacheMissNotices() -> Bool {
-        settings.showCacheMissNotices ?? false
+        let value = getNotices()
+        return value.cacheMisses == true && value.cacheWarming == true &&
+            value.compactionCosts == true && value.reasoningDrops == true
     }
 
     public func setHideThinkingBlock(_ hide: Bool) {
@@ -1030,10 +1070,9 @@ public final class SettingsManager: Sendable {
         save()
     }
 
+    @available(*, deprecated, message: "Use getNotices() / setNotice(_:shown:)")
     public func setShowCacheMissNotices(_ show: Bool) {
-        globalSettings.showCacheMissNotices = show
-        markModified("showCacheMissNotices")
-        save()
+        for key in NoticeKey.allCases { setNotice(key, shown: show) }
     }
 
     public func getShellPath() -> String? {
@@ -1441,21 +1480,6 @@ public final class SettingsManager: Sendable {
         save()
     }
 
-    /// v0.67.1: install telemetry ping. Default true.
-    public func getInstallTelemetryEnabled() -> Bool {
-        // Env-var overrides (PI_OFFLINE, PI_TELEMETRY=0) take precedence.
-        let env = ProcessInfo.processInfo.environment
-        if env["PI_OFFLINE"] == "1" { return false }
-        if env["PI_TELEMETRY"] == "0" { return false }
-        return settings.enableInstallTelemetry ?? true
-    }
-
-    public func setInstallTelemetryEnabled(_ enabled: Bool) {
-        globalSettings.enableInstallTelemetry = enabled
-        markModified("enableInstallTelemetry")
-        save()
-    }
-
     public func getEnableAnalytics() -> Bool {
         settings.enableAnalytics ?? false
     }
@@ -1689,7 +1713,8 @@ public final class SettingsManager: Sendable {
 
         writeQueue.sync {
             do {
-                let currentJson = try SettingsManager.loadRawJson(projectPath)
+                var currentJson = try SettingsManager.loadRawJson(projectPath)
+                SettingsManager.migrateLegacyNotices(&currentJson)
                 let encoded = encodeSettingsToJson(settings)
                 var merged = currentJson
 
@@ -1747,7 +1772,21 @@ public final class SettingsManager: Sendable {
         self.settings = mergeSettings(globalSettings, projectSettings)
     }
 
-    private static func decodeSettings(_ json: [String: Any]) -> Settings {
+    private static func migrateLegacyNotices(_ json: inout [String: Any]) {
+        if let shown = jsonBoolean(json["showCacheMissNotices"]) {
+            var notices = json["notices"] as? [String: Any] ?? [:]
+            for key in NoticeKey.allCases where notices[key.rawValue] == nil {
+                notices[key.rawValue] = shown
+            }
+            json["notices"] = notices
+        }
+        json.removeValue(forKey: "showCacheMissNotices")
+        json.removeValue(forKey: "enableInstallTelemetry")
+    }
+
+    private static func decodeSettings(_ input: [String: Any]) -> Settings {
+        var json = input
+        migrateLegacyNotices(&json)
         var settings = Settings()
         if let queueMode = json["queueMode"] as? String, json["steeringMode"] == nil {
             settings.steeringMode = queueMode
@@ -1777,7 +1816,14 @@ public final class SettingsManager: Sendable {
             settings.defaultProjectTrust = DefaultProjectTrust(rawValue: trust)
         }
         settings.hideThinkingBlock = decodeTruthyBoolean(json["hideThinkingBlock"])
-        settings.showCacheMissNotices = decodeTruthyBoolean(json["showCacheMissNotices"])
+        if let notices = json["notices"] as? [String: Any] {
+            settings.notices = NoticeSettings(
+                cacheMisses: decodeTruthyBoolean(notices["cacheMisses"]),
+                cacheWarming: decodeTruthyBoolean(notices["cacheWarming"]),
+                compactionCosts: decodeTruthyBoolean(notices["compactionCosts"]),
+                reasoningDrops: decodeTruthyBoolean(notices["reasoningDrops"])
+            )
+        }
         settings.cacheWarming = (json["cacheWarming"] as? String).flatMap(CacheWarmingMode.init(rawValue:))
         settings.shellPath = json["shellPath"] as? String
         settings.externalEditor = json["externalEditor"] as? String
@@ -1915,10 +1961,6 @@ public final class SettingsManager: Sendable {
             )
         }
 
-        if let telemetry = decodeTruthyBoolean(json["enableInstallTelemetry"]) {
-            settings.enableInstallTelemetry = telemetry
-        }
-
         if let analytics = decodeTruthyBoolean(json["enableAnalytics"]) {
             settings.enableAnalytics = analytics
         }
@@ -2001,7 +2043,8 @@ public final class SettingsManager: Sendable {
                     let dir = URL(fileURLWithPath: settingsPath).deletingLastPathComponent()
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-                    let currentJson = try SettingsManager.loadRawJson(settingsPath)
+                    var currentJson = try SettingsManager.loadRawJson(settingsPath)
+                    SettingsManager.migrateLegacyNotices(&currentJson)
                     let encoded = encodeSettingsToJson(globalSettingsSnapshot)
 
                     var merged = currentJson
@@ -2098,7 +2141,14 @@ public final class SettingsManager: Sendable {
         json["theme"] = settings.theme
         json["defaultProjectTrust"] = settings.defaultProjectTrust?.rawValue
         json["hideThinkingBlock"] = settings.hideThinkingBlock
-        json["showCacheMissNotices"] = settings.showCacheMissNotices
+        if let notices = settings.notices {
+            var value: [String: Any] = [:]
+            value["cacheMisses"] = notices.cacheMisses
+            value["cacheWarming"] = notices.cacheWarming
+            value["compactionCosts"] = notices.compactionCosts
+            value["reasoningDrops"] = notices.reasoningDrops
+            json["notices"] = value
+        }
         json["cacheWarming"] = settings.cacheWarming?.rawValue
         json["shellPath"] = settings.shellPath
         json["externalEditor"] = settings.externalEditor
@@ -2217,10 +2267,6 @@ public final class SettingsManager: Sendable {
             json["warnings"] = [
                 "anthropicExtraUsage": warnings.anthropicExtraUsage as Any,
             ]
-        }
-
-        if let telemetry = settings.enableInstallTelemetry {
-            json["enableInstallTelemetry"] = telemetry
         }
 
         if let analytics = settings.enableAnalytics {
@@ -2377,7 +2423,15 @@ public final class SettingsManager: Sendable {
             result.retry = mergedRetry
         }
         if override.hideThinkingBlock != nil { result.hideThinkingBlock = override.hideThinkingBlock }
-        if override.showCacheMissNotices != nil { result.showCacheMissNotices = override.showCacheMissNotices }
+        if let value = override.notices {
+            let base = result.notices ?? NoticeSettings()
+            result.notices = NoticeSettings(
+                cacheMisses: value.cacheMisses ?? base.cacheMisses,
+                cacheWarming: value.cacheWarming ?? base.cacheWarming,
+                compactionCosts: value.compactionCosts ?? base.compactionCosts,
+                reasoningDrops: value.reasoningDrops ?? base.reasoningDrops
+            )
+        }
         // cacheWarming is intentionally global only.
         if override.shellPath != nil { result.shellPath = override.shellPath }
         if override.externalEditor != nil { result.externalEditor = override.externalEditor }
@@ -2473,7 +2527,6 @@ public final class SettingsManager: Sendable {
                 anthropicExtraUsage: value.anthropicExtraUsage ?? baseValue.anthropicExtraUsage
             )
         }
-        if override.enableInstallTelemetry != nil { result.enableInstallTelemetry = override.enableInstallTelemetry }
         if override.enableAnalytics != nil { result.enableAnalytics = override.enableAnalytics }
         if override.trackingId != nil { result.trackingId = override.trackingId }
         if override.deviceId != nil { result.deviceId = override.deviceId }

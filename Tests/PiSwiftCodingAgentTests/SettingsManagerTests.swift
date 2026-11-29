@@ -85,7 +85,9 @@ import PiSwiftAI
     let settingsPath = URL(fileURLWithPath: tempDir).appendingPathComponent("settings.json").path
     let data = try Data(contentsOf: URL(fileURLWithPath: settingsPath))
     let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-    #expect(json?["showCacheMissNotices"] as? Bool == true)
+    #expect(json?["showCacheMissNotices"] == nil)
+    let notices = json?["notices"] as? [String: Bool]
+    #expect(notices == ["cacheMisses": true, "cacheWarming": true, "compactionCosts": true, "reasoningDrops": true])
     #expect(SettingsManager.create(tempDir, tempDir).getShowCacheMissNotices() == true)
 }
 
