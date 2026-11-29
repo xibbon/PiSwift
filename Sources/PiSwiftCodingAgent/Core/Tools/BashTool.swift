@@ -39,27 +39,39 @@ private func bashSecondsText(_ value: Double) -> String {
 public struct BashToolDetails: Sendable {
     public var truncation: TruncationResult?
     public var fullOutputPath: String?
+    public var fullOutputError: String?
 }
 
 private let structuredOutputMaxBytes = 1024 * 1024
 
 /// Read the complete output when it fits. Otherwise, keep the first and last 512 KiB.
 /// The temp file is the source when output is large, as in the upstream accumulator.
-func structuredBashOutput(_ output: String, tempFilePath: String?) throws -> (content: String, truncated: Bool) {
+func structuredBashOutput(_ output: String, tempFilePath: String?, writer: OutputFileWriter = .live, fileFailed: Bool = false) -> (content: String, truncated: Bool) {
     let bytes = Data(output.utf8)
-    guard bytes.count > structuredOutputMaxBytes else {
+    let retainedLimit = DEFAULT_MAX_BYTES * 2
+    guard bytes.count > (fileFailed ? retainedLimit : structuredOutputMaxBytes) else {
         return (output, false)
     }
-    let path = try tempFilePath ?? writeOutputFile(prefix: "pi-bash", extension: ".log", data: bytes)
-    let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
-    defer { try? file.close() }
-    let size = try file.seekToEnd()
+    if fileFailed {
+        var start = bytes.count - retainedLimit
+        while start < bytes.count && (bytes[start] & 0xC0) == 0x80 { start += 1 }
+        let rawTail = Data(bytes[start...])
+        let text = String(decoding: rawTail, as: UTF8.self)
+        let tail: String
+        if let newline = text.firstIndex(of: "\n"), newline < text.index(before: text.endIndex),
+           text[text.index(after: newline)...].contains("\n") {
+            tail = String(text[text.index(after: newline)...])
+        } else {
+            tail = text
+        }
+        return ("[... \(bytes.count - tail.utf8.count) bytes omitted ...]\n\n\(tail)", true)
+    }
+    if tempFilePath == nil { _ = writer.write("pi-bash", ".log", bytes) }
+    let size = bytes.count
     let headSize = structuredOutputMaxBytes / 2
     let tailSize = structuredOutputMaxBytes - headSize
-    try file.seek(toOffset: 0)
-    let head = try file.read(upToCount: headSize) ?? Data()
-    try file.seek(toOffset: size - UInt64(tailSize))
-    let tail = try file.read(upToCount: tailSize) ?? Data()
+    let head = Data(bytes.prefix(headSize))
+    let tail = Data(bytes.suffix(tailSize))
 
     // Remove an incomplete final character from the head and continuation bytes from the tail.
     var headEnd = head.count
@@ -75,7 +87,7 @@ func structuredBashOutput(_ output: String, tempFilePath: String?) throws -> (co
     }
     let headText = String(decoding: headBytes[..<headEnd], as: UTF8.self)
     let tailText = String(decoding: tailBytes[tailStart...], as: UTF8.self)
-    let omitted = Int(size) - headSize - tailSize
+    let omitted = size - headSize - tailSize
     return ("\(headText)\n\n[... \(omitted) bytes omitted ...]\n\n\(tailText)", true)
 }
 
@@ -98,6 +110,7 @@ public struct BashToolOptions: Sendable {
     /// Supplies current session metadata at execution time. Default tools expose it.
     public var sessionEnvironment: (@Sendable () -> [String: String])?
     public var exposeSessionEnvironment: Bool
+    var outputFileWriter: OutputFileWriter?
 
     public init(
         operations: BashOperations? = nil,
@@ -154,6 +167,7 @@ public func createBashTool(cwd: String, options: BashToolOptions? = nil) -> PiSw
             ],
             "truncated": ["type": "boolean"],
             "full_output_path": ["type": "string", "description": "Full output, when truncated"],
+            "full_output_error": ["type": "string", "description": "Why the full output could not be saved, when truncated and saving failed"],
             "exit_code": ["type": "number"],
             "wall_time_seconds": ["type": "number"],
         ]),
@@ -186,42 +200,50 @@ public func createBashTool(cwd: String, options: BashToolOptions? = nil) -> PiSw
         // Track output for truncation using thread-safe state
         struct TempFileState: Sendable {
             var output: String = ""
-            var tempFilePath: String? = nil
-            var tempFileHandle: FileHandle? = nil
+            var tempFilePath: String?
+            var tempFileHandle: FileHandle?
+            var tempFileError: String?
         }
         let state: LockedState<TempFileState> = LockedState(TempFileState())
 
         // Always capture output for truncation, even without streaming
         let onChunk: @Sendable (String) -> Void = { chunk in
-            let (current, _, tempPath): (String, Int, String?) = state.withLock { s in
+            let (current, tempPath, tempError): (String, String?, String?) = state.withLock { s in
                 s.output += chunk
-                let bytes = s.output.utf8.count
-
-                // Start writing to temp file once we exceed the threshold
-                if bytes > DEFAULT_MAX_BYTES && s.tempFilePath == nil {
-                    if let file = try? createOutputFileStream(prefix: "pi-bash", extension: ".log") {
-                        s.tempFilePath = file.path
-                        s.tempFileHandle = file.stream
-                        // Write buffered content to file
-                        if let data = s.output.data(using: .utf8) {
-                            try? file.stream.write(contentsOf: data)
+                if options?.outputFileWriter == nil && s.tempFileError == nil {
+                    let data: Data
+                    if s.output.utf8.count > DEFAULT_MAX_BYTES && s.tempFileHandle == nil {
+                        do {
+                            let file = try createOutputFileStream(prefix: "pi-bash", extension: ".log")
+                            s.tempFilePath = file.path
+                            s.tempFileHandle = file.stream
+                            data = Data(s.output.utf8)
+                        } catch {
+                            s.tempFileError = String(describing: error)
+                            return (s.output, nil, s.tempFileError)
+                        }
+                    } else {
+                        data = Data(chunk.utf8)
+                    }
+                    if let handle = s.tempFileHandle {
+                        do { try handle.write(contentsOf: data) }
+                        catch {
+                            s.tempFileError = String(describing: error)
+                            try? handle.close()
+                            if let path = s.tempFilePath { try? FileManager.default.removeItem(atPath: path) }
+                            s.tempFilePath = nil
+                            s.tempFileHandle = nil
                         }
                     }
-                } else if let handle = s.tempFileHandle {
-                    // Write new chunk to temp file
-                    if let data = chunk.data(using: .utf8) {
-                        try? handle.write(contentsOf: data)
-                    }
                 }
-
-                return (s.output, bytes, s.tempFilePath)
+                return (s.output, s.tempFilePath, s.tempFileError)
             }
 
             // Stream truncated output to callback if provided
             if let onUpdate {
                 let truncation = truncateTail(current)
                 let text = truncation.content.isEmpty ? "(no output)" : truncation.content
-                let details: AnyCodable? = truncation.truncated ? AnyCodable([
+                var detailFields: [String: Any] = [
                     "truncation": [
                         "truncated": truncation.truncated,
                         "truncatedBy": truncation.truncatedBy as Any,
@@ -230,55 +252,71 @@ public func createBashTool(cwd: String, options: BashToolOptions? = nil) -> PiSw
                         "outputLines": truncation.outputLines,
                         "outputBytes": truncation.outputBytes,
                     ],
-                    "fullOutputPath": tempPath as Any,
-                ]) : nil
+                ]
+                if let tempPath { detailFields["fullOutputPath"] = tempPath }
+                if let tempError { detailFields["fullOutputError"] = tempError }
+                let details: AnyCodable? = truncation.truncated ? AnyCodable(detailFields) : nil
                 onUpdate(AgentToolResult(content: [.text(TextContent(text: text))], details: details))
             }
         }
 
         let startedAt = ContinuousClock.now
+        var executorOptions = BashExecutorOptions(
+            onChunk: onChunk,
+            signal: signal,
+            timeoutSeconds: timeoutValue,
+            environment: options?.exposeSessionEnvironment == false ? nil : options?.sessionEnvironment?(),
+            cwd: cwd
+        )
+        executorOptions.outputFileWriter = options?.outputFileWriter ?? .live
         let result: BashResult = try await executeBashWithOperations(
             resolvedCommand,
             operations: operations,
-            options: BashExecutorOptions(
-                onChunk: onChunk,
-                signal: signal,
-                timeoutSeconds: timeoutValue,
-                environment: options?.exposeSessionEnvironment == false ? nil : options?.sessionEnvironment?(),
-                cwd: cwd
-            )
+            options: executorOptions
         )
 
         // Get final state and close temp file handle
-        let (fullOutput, initialTempFilePath): (String, String?) = state.withLock { s in
-            try? s.tempFileHandle?.close()
-            return (s.output, s.tempFilePath)
+        let (fullOutput, streamedFile): (String, OutputFileResult?) = state.withLock { s in
+            if let handle = s.tempFileHandle {
+                do { try handle.close() }
+                catch {
+                    s.tempFileError = String(describing: error)
+                    if let path = s.tempFilePath { try? FileManager.default.removeItem(atPath: path) }
+                    s.tempFilePath = nil
+                }
+                s.tempFileHandle = nil
+            }
+            let file: OutputFileResult? = s.tempFileError.map { .failed($0) }
+                ?? s.tempFilePath.map { .saved($0) }
+            return (s.output, file)
         }
 
         let truncation = truncateTail(fullOutput)
-        var tempFilePath = initialTempFilePath
-        if truncation.truncated && tempFilePath == nil {
-            tempFilePath = try writeOutputFile(prefix: "pi-bash", extension: ".log", data: Data(fullOutput.utf8))
-        }
+        let outputFile: OutputFileResult? = truncation.truncated
+            ? (streamedFile ?? (options?.outputFileWriter ?? .live).write("pi-bash", ".log", Data(fullOutput.utf8))) : nil
+        let tempFilePath = outputFile?.path
+        let fullOutputError = outputFile?.error
         var outputText = truncation.content.isEmpty ? "(no output)" : truncation.content
 
         // Build details with truncation info
         var details: AnyCodable? = nil
         if truncation.truncated {
+            let fullOutputNote = fullOutputError.map { "Could not save the full output: \($0)" }
+                ?? "Full output: \(tempFilePath ?? "unavailable")"
             let startLine = truncation.totalLines - truncation.outputLines + 1
             let endLine = truncation.totalLines
 
             // Build actionable notice
             if truncation.lastLinePartial {
-                let lastLineSize = formatSize(fullOutput.split(separator: "\n").last.map { $0.utf8.count } ?? 0)
-                outputText += "\n\n[Showing last \(formatSize(truncation.outputBytes)) of line \(endLine) (line is \(lastLineSize)). Full output: \(tempFilePath ?? "unavailable")]"
+                let lastLineSize = formatSize(fullOutput.split(separator: "\n", omittingEmptySubsequences: false).dropLast(truncation.totalLines - startLine).last.map { $0.utf8.count } ?? 0)
+                outputText += "\n\n[Showing last \(formatSize(truncation.outputBytes)) of line \(startLine) (line is \(lastLineSize)). \(fullOutputNote)]"
             } else if truncation.truncatedBy == "lines" {
-                outputText += "\n\n[Showing lines \(startLine)-\(endLine) of \(truncation.totalLines). Full output: \(tempFilePath ?? "unavailable")]"
+                outputText += "\n\n[Showing lines \(startLine)-\(endLine) of \(truncation.totalLines). \(fullOutputNote)]"
             } else {
-                outputText += "\n\n[Showing lines \(startLine)-\(endLine) of \(truncation.totalLines) (\(formatSize(DEFAULT_MAX_BYTES)) limit). Full output: \(tempFilePath ?? "unavailable")]"
+                outputText += "\n\n[Showing lines \(startLine)-\(endLine) of \(truncation.totalLines) (\(formatSize(DEFAULT_MAX_BYTES)) limit). \(fullOutputNote)]"
             }
 
-            details = AnyCodable([
+            var detailFields: [String: Any] = [
                 "truncation": [
                     "truncated": truncation.truncated,
                     "truncatedBy": truncation.truncatedBy as Any,
@@ -288,8 +326,10 @@ public func createBashTool(cwd: String, options: BashToolOptions? = nil) -> PiSw
                     "outputBytes": truncation.outputBytes,
                     "lastLinePartial": truncation.lastLinePartial,
                 ],
-                "fullOutputPath": tempFilePath as Any,
-            ])
+            ]
+            if let tempFilePath { detailFields["fullOutputPath"] = tempFilePath }
+            if let fullOutputError { detailFields["fullOutputError"] = fullOutputError }
+            details = AnyCodable(detailFields)
         }
 
         if result.cancelled {
@@ -301,7 +341,8 @@ public func createBashTool(cwd: String, options: BashToolOptions? = nil) -> PiSw
         guard let exitCode = result.exitCode else {
             throw BashToolError.noExitCode(output: outputText)
         }
-        let structuredOutput = try structuredBashOutput(fullOutput, tempFilePath: tempFilePath)
+        let structuredOutput = structuredBashOutput(fullOutput, tempFilePath: tempFilePath,
+            writer: options?.outputFileWriter ?? .live, fileFailed: fullOutputError != nil)
         let wallTime = ContinuousClock.now - startedAt
         let wallTimeSeconds = Double(wallTime.components.seconds) + Double(wallTime.components.attoseconds) / 1e18
         let structuredContent: [String: Any] = [
@@ -313,6 +354,9 @@ public func createBashTool(cwd: String, options: BashToolOptions? = nil) -> PiSw
         var structured = structuredContent
         if structuredOutput.truncated, let tempFilePath {
             structured["full_output_path"] = tempFilePath
+        }
+        if structuredOutput.truncated, let fullOutputError {
+            structured["full_output_error"] = fullOutputError
         }
         if exitCode != 0 {
             outputText += "\n\nCommand exited with code \(exitCode)"

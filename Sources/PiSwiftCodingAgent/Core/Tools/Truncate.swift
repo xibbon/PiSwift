@@ -152,10 +152,14 @@ public func truncateTail(_ content: String, options: TruncationOptions = Truncat
 
         if outputBytesCount + lineBytes > maxBytes {
             truncatedBy = "bytes"
-            if outputLinesArr.isEmpty {
-                let truncatedLine = truncateStringToBytesFromEnd(line, maxBytes: maxBytes)
+            let remainingBytes = maxBytes - outputBytesCount - (outputLinesArr.isEmpty ? 0 : 1)
+            if outputLinesArr.isEmpty ||
+                (!line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                 outputLinesArr.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
+                 remainingBytes > 0) {
+                let truncatedLine = truncateStringToBytesFromEnd(line, maxBytes: remainingBytes)
                 outputLinesArr.insert(truncatedLine, at: 0)
-                outputBytesCount = truncatedLine.utf8.count
+                outputBytesCount += truncatedLine.utf8.count + (outputLinesArr.count > 1 ? 1 : 0)
                 lastLinePartial = true
             }
             break

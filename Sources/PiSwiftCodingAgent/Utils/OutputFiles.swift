@@ -27,14 +27,41 @@ func createOutputFileStream(prefix: String, extension fileExtension: String) thr
     return (path, try createOutputFileStream(at: path))
 }
 
-func writeOutputFile(prefix: String, extension fileExtension: String, data: Data) throws -> String {
+func writeOutputFile(prefix: String, extension fileExtension: String, data: Data,
+                     write: (FileHandle, Data) throws -> Void = { try $0.write(contentsOf: $1) },
+                     close: (FileHandle) throws -> Void = { try $0.close() }) throws -> String {
     let file = try createOutputFileStream(prefix: prefix, extension: fileExtension)
     do {
-        try file.stream.write(contentsOf: data)
-        try file.stream.close()
+        try write(file.stream, data)
+        try close(file.stream)
     } catch {
         try? file.stream.close()
+        try? FileManager.default.removeItem(atPath: file.path)
         throw error
     }
     return file.path
+}
+
+enum OutputFileResult: Sendable {
+    case saved(String)
+    case failed(String)
+
+    var path: String? {
+        if case .saved(let path) = self { return path }
+        return nil
+    }
+
+    var error: String? {
+        if case .failed(let error) = self { return error }
+        return nil
+    }
+}
+
+struct OutputFileWriter: Sendable {
+    var write: @Sendable (String, String, Data) -> OutputFileResult
+
+    static let live = OutputFileWriter { prefix, fileExtension, data in
+        do { return .saved(try writeOutputFile(prefix: prefix, extension: fileExtension, data: data)) }
+        catch { return .failed(String(describing: error)) }
+    }
 }

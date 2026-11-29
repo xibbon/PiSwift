@@ -3249,6 +3249,7 @@ public final class AgentSession: Sendable {
             cancelled: result.cancelled,
             truncated: result.truncated,
             fullOutputPath: result.fullOutputPath,
+            fullOutputError: result.fullOutputError,
             excludeFromContext: excludeFromContext ? true : nil
         )
 

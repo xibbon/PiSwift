@@ -12,6 +12,7 @@ public struct BashExecutorOptions: Sendable {
     public var timeoutSeconds: Double?
     public var environment: [String: String]?
     public var cwd: String?
+    var outputFileWriter: OutputFileWriter = .live
 
     public init(
         onChunk: (@Sendable (String) -> Void)? = nil,
@@ -39,14 +40,16 @@ public struct BashResult: Sendable {
     public var cancelled: Bool
     public var truncated: Bool
     public var fullOutputPath: String?
+    public var fullOutputError: String?
     var timeoutShellExit: BashShellExit?
 
-    public init(output: String, exitCode: Int?, cancelled: Bool, truncated: Bool, fullOutputPath: String? = nil) {
+    public init(output: String, exitCode: Int?, cancelled: Bool, truncated: Bool, fullOutputPath: String? = nil, fullOutputError: String? = nil) {
         self.output = output
         self.exitCode = exitCode
         self.cancelled = cancelled
         self.truncated = truncated
         self.fullOutputPath = fullOutputPath
+        self.fullOutputError = fullOutputError
     }
 }
 
@@ -96,19 +99,20 @@ public func executeBashWithOperations(
     } catch {
         // v1.1.0 bash-executor.ts:122-130: keep partial output when canceled.
         guard options?.signal?.isCancelled == true else { throw error }
-        buffer.flushPending(onChunk: options?.onChunk)
+        buffer.freeze(onChunk: options?.onChunk)
         let data = buffer.snapshot()
         let truncation = truncateTail(buffer.retainedOutput)
-        var path: String?
+        var file: OutputFileResult?
         if truncation.truncated || buffer.discardedOutput {
-            path = try? writeOutputFile(prefix: "pi-bash", extension: ".log", data: data)
+            file = forwardedOptions.outputFileWriter.write("pi-bash", ".log", data)
         }
         return BashResult(
             output: truncation.content, exitCode: nil, cancelled: true,
-            truncated: truncation.truncated || buffer.discardedOutput, fullOutputPath: path
+            truncated: truncation.truncated || buffer.discardedOutput,
+            fullOutputPath: file?.path, fullOutputError: file?.error
         )
     }
-    buffer.flushPending(onChunk: options?.onChunk)
+    buffer.freeze(onChunk: options?.onChunk)
     if buffer.snapshot(matchingRawText: Data(result.output.utf8)) != nil {
         // Keep the chunk boundaries that released long unfinished ANSI sequences.
         let truncation = truncateTail(buffer.retainedOutput)
@@ -120,8 +124,10 @@ public func executeBashWithOperations(
         result.output = outputStream.appendText(result.output) + outputStream.finish()
     }
     result.truncated = result.truncated || buffer.discardedOutput
-    if result.truncated && result.fullOutputPath == nil {
-        result.fullOutputPath = try? writeOutputFile(prefix: "pi-bash", extension: ".log", data: buffer.snapshot())
+    if result.truncated && result.fullOutputPath == nil && result.fullOutputError == nil {
+        let file = forwardedOptions.outputFileWriter.write("pi-bash", ".log", buffer.snapshot())
+        result.fullOutputPath = file.path
+        result.fullOutputError = file.error
     }
     // A custom operation can return a spill file with raw bytes. Keep its file intact.
     if let path = result.fullOutputPath,
@@ -130,7 +136,9 @@ public func executeBashWithOperations(
         let cleanBytes = buffer.snapshot(matchingRawText: bytes) ??
             Data((fileStream.append(bytes) + fileStream.finish()).utf8)
         if cleanBytes != bytes {
-            result.fullOutputPath = try? writeOutputFile(prefix: "pi-bash", extension: ".log", data: cleanBytes)
+            let file = forwardedOptions.outputFileWriter.write("pi-bash", ".log", cleanBytes)
+            result.fullOutputPath = file.path
+            result.fullOutputError = file.error
         }
     }
     return result
@@ -317,32 +325,32 @@ private func executeSystemBash(_ command: String, options: BashExecutorOptions? 
     return await withCheckedContinuation { continuation in
         readers.notify(queue: .global()) {
             untrackDetachedChildPid(spawnedPid)
-            buffer.flushPending(onChunk: options?.onChunk)
+            buffer.freeze(onChunk: options?.onChunk)
             removeCancellationHandler?()
             timeoutTimerRef?.cancel()
 
             let combinedData = buffer.snapshot()
+            let cancelled = cancelledFlag.load()
 
             var output = String(decoding: combinedData, as: UTF8.self)
 
-            var fullOutputPath: String? = nil
+            var fullOutputFile: OutputFileResult? = nil
             var truncated = false
 
-            if buffer.receivedByteCount > DEFAULT_MAX_BYTES {
+            let truncation = truncateTail(output)
+            if truncation.truncated || buffer.discardedOutput {
                 truncated = true
-                fullOutputPath = try? writeOutputFile(prefix: "pi-bash", extension: ".log", data: combinedData)
-                let truncation = truncateTail(output)
+                fullOutputFile = (options?.outputFileWriter ?? .live).write("pi-bash", ".log", combinedData)
                 output = truncation.content
             }
-
-            let cancelled = cancelledFlag.load()
 
             var result = BashResult(
                 output: output.isEmpty ? "" : output,
                 exitCode: cancelled ? nil : Int(process.terminationStatus) + (process.terminationReason == .uncaughtSignal ? 128 : 0),
                 cancelled: cancelled,
                 truncated: truncated,
-                fullOutputPath: fullOutputPath
+                fullOutputPath: fullOutputFile?.path,
+                fullOutputError: fullOutputFile?.error
             )
             result.timeoutShellExit = timeoutShellExit.withLock { $0 }
             continuation.resume(returning: result)
@@ -403,6 +411,7 @@ private final class OutputBuffer: Sendable {
         var retainedChunks: [String] = []
         var retainedBytes = 0
         var discardedOutput = false
+        var acceptingOutput = true
 
         mutating func retain(_ text: String) {
             guard !text.isEmpty else { return }
@@ -420,6 +429,7 @@ private final class OutputBuffer: Sendable {
     func append(_ chunk: Data, onChunk: (@Sendable (String) -> Void)?) {
         guard !chunk.isEmpty else { return }
         let text = state.withLock { state in
+            guard state.acceptingOutput else { return "" }
             state.receivedByteCount += chunk.count
             let text = state.stream.append(chunk)
             state.data.append(contentsOf: text.utf8)
@@ -432,6 +442,7 @@ private final class OutputBuffer: Sendable {
     func appendText(_ chunk: String, onChunk: (@Sendable (String) -> Void)?) {
         guard !chunk.isEmpty else { return }
         let text = state.withLock { state in
+            guard state.acceptingOutput else { return "" }
             state.receivedByteCount += chunk.utf8.count
             if state.rawText == nil { state.rawText = Data() }
             state.rawText?.append(contentsOf: chunk.utf8)
@@ -445,6 +456,18 @@ private final class OutputBuffer: Sendable {
 
     func flushPending(onChunk: (@Sendable (String) -> Void)?) {
         let text = state.withLock { state in
+            let text = state.stream.finish()
+            state.data.append(contentsOf: text.utf8)
+            state.retain(text)
+            return text
+        }
+        if !text.isEmpty { onChunk?(text) }
+    }
+
+    func freeze(onChunk: (@Sendable (String) -> Void)?) {
+        let text = state.withLock { state in
+            guard state.acceptingOutput else { return "" }
+            state.acceptingOutput = false
             let text = state.stream.finish()
             state.data.append(contentsOf: text.utf8)
             state.retain(text)

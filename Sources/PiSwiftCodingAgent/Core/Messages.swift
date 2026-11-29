@@ -27,6 +27,7 @@ public struct BashExecutionMessage: Sendable {
     public var cancelled: Bool
     public var truncated: Bool
     public var fullOutputPath: String?
+    public var fullOutputError: String?
     public var timestamp: Int64
     /// Exclude this shell result from model context for the `!!` prefix.
     public var excludeFromContext: Bool?
@@ -38,6 +39,7 @@ public struct BashExecutionMessage: Sendable {
         cancelled: Bool,
         truncated: Bool,
         fullOutputPath: String? = nil,
+        fullOutputError: String? = nil,
         timestamp: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
         excludeFromContext: Bool? = nil
     ) {
@@ -47,6 +49,7 @@ public struct BashExecutionMessage: Sendable {
         self.cancelled = cancelled
         self.truncated = truncated
         self.fullOutputPath = fullOutputPath
+        self.fullOutputError = fullOutputError
         self.timestamp = timestamp
         self.excludeFromContext = excludeFromContext
     }
@@ -115,10 +118,16 @@ public func bashExecutionToText(_ message: BashExecutionMessage) -> String {
     } else if let exitCode = message.exitCode, exitCode != 0 {
         text += "\n\nCommand exited with code \(exitCode)"
     }
-    if message.truncated, let path = message.fullOutputPath {
-        text += "\n\n[Output truncated. Full output: \(path)]"
+    if message.truncated {
+        text += "\n\n[\(bashTruncationNote(message))]"
     }
     return text
+}
+
+public func bashTruncationNote(_ message: BashExecutionMessage) -> String {
+    if let path = message.fullOutputPath { return "Output truncated. Full output: \(path)" }
+    if let error = message.fullOutputError { return "Output truncated. Could not save the full output: \(error)" }
+    return "Output truncated"
 }
 
 public func createBranchSummaryMessage(summary: String, fromId: String? = nil, timestamp: String) -> BranchSummaryMessage {
@@ -234,8 +243,9 @@ public func makeBashExecutionAgentMessage(_ message: BashExecutionMessage) -> Ag
         "exitCode": message.exitCode as Any,
         "cancelled": message.cancelled,
         "truncated": message.truncated,
-        "fullOutputPath": message.fullOutputPath as Any,
     ]
+    if let path = message.fullOutputPath { payload["fullOutputPath"] = path }
+    if let error = message.fullOutputError { payload["fullOutputError"] = error }
     if message.excludeFromContext == true { payload["excludeFromContext"] = true }
     return .custom(AgentCustomMessage(role: "bashExecution", payload: AnyCodable(payload), timestamp: message.timestamp))
 }
@@ -321,6 +331,7 @@ private func decodeBashExecutionMessage(_ custom: AgentCustomMessage) -> BashExe
     let cancelled = payload["cancelled"] as? Bool ?? false
     let truncated = payload["truncated"] as? Bool ?? false
     let fullOutputPath = payload["fullOutputPath"] as? String
+    let fullOutputError = payload["fullOutputError"] as? String
     return BashExecutionMessage(
         command: command,
         output: output,
@@ -328,6 +339,7 @@ private func decodeBashExecutionMessage(_ custom: AgentCustomMessage) -> BashExe
         cancelled: cancelled,
         truncated: truncated,
         fullOutputPath: fullOutputPath,
+        fullOutputError: fullOutputError,
         timestamp: custom.timestamp,
         excludeFromContext: payload["excludeFromContext"] as? Bool
     )
