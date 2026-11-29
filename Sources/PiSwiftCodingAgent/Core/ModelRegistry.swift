@@ -1019,6 +1019,16 @@ public final class ModelRegistry: Sendable {
         return result
     }
 
+    /// Resolve stored provider credentials that have no status yet. Call before synchronous
+    /// `hasConfiguredAuth` or `getProviderAuthStatus` reads during startup.
+    public func resolveUnknownStoredProviderAuth() async {
+        for provider in authStorage.list().sorted() {
+            if state.withLock({ $0.storedAuthResolution[provider] }) == nil {
+                await refreshProviderAuthStatus(provider)
+            }
+        }
+    }
+
     /// Rechecks one stored credential after a save. Status reads use this result and never run a command.
     /// Call this after changing an external `AuthStorage`; `refresh(_:)` also updates all stored providers.
     public func refreshProviderAuthStatus(_ provider: String) async {
@@ -1039,6 +1049,7 @@ public final class ModelRegistry: Sendable {
         }
         let isStored = authStorage.has(provider)
         state.withLock { state in
+            guard !Task.isCancelled else { return }
             guard state.storedAuthSequence[provider] == sequence else { return }
             state.storedAuthResolution[provider] = isStored ? resolved : nil
         }

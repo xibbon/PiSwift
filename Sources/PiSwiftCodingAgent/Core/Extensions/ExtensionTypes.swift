@@ -17,6 +17,89 @@ public struct ExtensionUIDialogOptions: Sendable {
     }
 }
 
+private final class ExtensionDialogCompletion<Value: Sendable>: Sendable {
+    private struct State: Sendable {
+        var completed = false
+        var request: Task<Void, Never>?
+        var timer: Task<Void, Never>?
+        var removeSignal: (@Sendable () -> Void)?
+    }
+
+    private let state = LockedState(State())
+    private let continuation: CheckedContinuation<Value, Never>
+
+    init(_ continuation: CheckedContinuation<Value, Never>) { self.continuation = continuation }
+
+    var isCompleted: Bool { state.withLock { $0.completed } }
+
+    func finish(_ value: Value) {
+        let cleanup = state.withLock { state -> (Task<Void, Never>?, Task<Void, Never>?, (@Sendable () -> Void)?)? in
+            guard !state.completed else { return nil }
+            state.completed = true
+            return (state.request, state.timer, state.removeSignal)
+        }
+        guard let cleanup else { return }
+        cleanup.0?.cancel()
+        cleanup.1?.cancel()
+        cleanup.2?()
+        continuation.resume(returning: value)
+    }
+
+    func setRequest(_ task: Task<Void, Never>) {
+        if state.withLock({ state -> Bool in
+            if state.completed { return false }
+            state.request = task
+            return true
+        }) == false { task.cancel() }
+    }
+
+    func setTimer(_ task: Task<Void, Never>) {
+        if state.withLock({ state -> Bool in
+            if state.completed { return false }
+            state.timer = task
+            return true
+        }) == false { task.cancel() }
+    }
+
+    func setSignalRemoval(_ remove: @escaping @Sendable () -> Void) {
+        if state.withLock({ state -> Bool in
+            if state.completed { return false }
+            state.removeSignal = remove
+            return true
+        }) == false { remove() }
+    }
+}
+
+/// Run an extension dialog with the RPC default-on-cancel and default-on-timeout behavior.
+/// The timeout is in milliseconds. Hosts can use this around their own dialog operation.
+@MainActor
+public func runExtensionDialog<Value: Sendable>(
+    options: ExtensionUIDialogOptions?, defaultValue: Value,
+    operation: @escaping @MainActor @Sendable () async -> Value
+) async -> Value {
+    if options?.signal?.isCancelled == true { return defaultValue }
+    return await withCheckedContinuation { continuation in
+        let completion = ExtensionDialogCompletion(continuation)
+        if let signal = options?.signal {
+            let remove = signal.onCancel { completion.finish(defaultValue) }
+            completion.setSignalRemoval(remove)
+        }
+        if let timeout = options?.timeout, timeout > 0 {
+            let timer = Task {
+                try? await Task.sleep(for: .milliseconds(timeout))
+                if !Task.isCancelled { completion.finish(defaultValue) }
+            }
+            completion.setTimer(timer)
+        }
+        if completion.isCompleted { return }
+        let request = Task {
+            guard !Task.isCancelled else { return }
+            completion.finish(await operation())
+        }
+        completion.setRequest(request)
+    }
+}
+
 // MARK: - Extension Formats
 
 /// How the extension was loaded

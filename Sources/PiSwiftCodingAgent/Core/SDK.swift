@@ -773,6 +773,7 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
     let hookRunner = HookRunner(allLoadedHooks, cwd, sessionManager, modelRegistry, settingsManager: settingsManager)
 
     _ = await modelRegistry.refresh(ModelsRefreshOptions(allowNetwork: false))
+    await modelRegistry.resolveUnknownStoredProviderAuth()
     if let modelsJsonError = modelRegistry.getError() {
         extensionDiagnostics.append(ResourceDiagnostic(type: "warning", message: "models.json error: \(modelsJsonError)"))
     }

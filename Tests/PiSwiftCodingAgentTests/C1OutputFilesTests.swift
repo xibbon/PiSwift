@@ -77,22 +77,20 @@ private struct C1OutputBashOperations: BashOperations {
     #expect(try Data(contentsOf: URL(fileURLWithPath: path)) == Data(chunks.joined().utf8))
 }
 
-// The structured-output fallback is a separate Swift writer from the accumulator.
-@Test func c1OutputFilesBashStructuredFallback() throws {
+// Without a reported path, structured output keeps its bounded text and writes no file.
+@Test func c1OutputFilesBashStructuredFallbackDoesNotWriteUnreportedFile() throws {
     let directory = FileManager.default.temporaryDirectory
     let previous = Set(try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))
-    let output = UUID().uuidString + String(repeating: "x", count: 1_048_577)
-    let expected = Data(output.utf8)
+    let prefix = UUID().uuidString
+    let output = prefix + String(repeating: "x", count: 1_048_577)
     let result = try structuredBashOutput(output, tempFilePath: nil)
     let paths = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         .filter { !previous.contains($0) && $0.lastPathComponent.hasPrefix("pi-bash-") }
-        .filter { (try? Data(contentsOf: $0)) == expected }
-    defer { for path in paths { try? FileManager.default.removeItem(at: path) } }
     #expect(result.truncated)
-    #expect(paths.count == 1)
-    let path = try #require(paths.first)
-    try c1ExpectPrivateOutput(path.path, prefix: "pi-bash", extension: ".log")
-    #expect(try Data(contentsOf: path) == expected)
+    #expect(result.content.hasPrefix(prefix))
+    #expect(result.content.hasSuffix("x"))
+    #expect(result.content.contains("bytes omitted"))
+    #expect(paths.isEmpty)
 }
 
 #if !canImport(UIKit)

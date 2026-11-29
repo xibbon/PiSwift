@@ -19,3 +19,13 @@ import PiSwiftAI
     }
     #expect(restored.cost.totalFromProvider == nil)
 }
+
+@Test func r1ProxyUsageDecodesImageAndReasoning() throws {
+    let data = Data(#"{"type":"done","reason":"stop","usage":{"input":1,"output":2,"cacheRead":0,"cacheWrite":0,"imageOutput":3,"reasoning":4,"totalTokens":10,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}"#.utf8)
+    guard case .done(_, let usage) = try decodeProxyAssistantMessageEventJSON(data) else {
+        Issue.record("Missing proxy done event")
+        return
+    }
+    #expect(usage.imageOutput == 3)
+    #expect(usage.reasoning == 4)
+}

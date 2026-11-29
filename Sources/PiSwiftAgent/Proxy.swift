@@ -619,6 +619,8 @@ private struct ProxyUsage: Decodable {
     let cacheRead: Int
     let cacheWrite: Int
     let cacheWrite1h: Int?
+    let reasoning: Int?
+    let imageOutput: Int?
     let totalTokens: Int
     let cost: ProxyUsageCost
 
@@ -629,6 +631,8 @@ private struct ProxyUsage: Decodable {
             cacheRead: cacheRead,
             cacheWrite: cacheWrite,
             cacheWrite1h: cacheWrite1h,
+            reasoning: reasoning,
+            imageOutput: imageOutput,
             totalTokens: totalTokens,
             cost: UsageCost(
                 input: cost.input,

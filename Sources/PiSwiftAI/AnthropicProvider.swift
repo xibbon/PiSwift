@@ -1705,10 +1705,13 @@ func injectAnthropicRequestBody(
     // Anthropic's OAuth endpoint only serves Claude Code-shaped requests: the
     // first system block must be its identity line (matching upstream pi).
     if isOAuthToken {
-        let spoof: [String: Any] = ["type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."]
+        var spoof: [String: Any] = ["type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."]
+        if cacheEnabled { spoof["cache_control"] = cacheControlPayload(ttl: ttl) }
         if var list = payload["system"] as? [[String: Any]] {
             list.insert(spoof, at: 0)
             payload["system"] = list
+        } else if let system = payload["system"] as? String, !system.isEmpty {
+            payload["system"] = [spoof, ["type": "text", "text": sanitizeSurrogates(system)]]
         } else {
             payload["system"] = [spoof]
         }

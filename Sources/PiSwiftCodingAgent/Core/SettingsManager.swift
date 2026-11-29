@@ -584,7 +584,25 @@ public final class SettingsManager: Sendable {
     }
 
     public static func inMemory(_ settings: Settings = Settings()) -> SettingsManager {
-        SettingsManager(settingsPath: nil, projectSettingsPath: nil, initial: settings, initialProject: Settings(), persist: false)
+        var migrated = settings
+        if let shown = migrated.showCacheMissNotices {
+            var notices = migrated.notices ?? NoticeSettings()
+            if notices.cacheMisses == nil { notices.cacheMisses = shown }
+            if notices.cacheWarming == nil { notices.cacheWarming = shown }
+            if notices.compactionCosts == nil { notices.compactionCosts = shown }
+            if notices.reasoningDrops == nil { notices.reasoningDrops = shown }
+            migrated.notices = notices
+        }
+        migrated.showCacheMissNotices = nil
+        if let skills = migrated.skills {
+            if migrated.enableSkillCommands == nil {
+                migrated.enableSkillCommands = skills.enableSkillCommands
+            }
+            if migrated.skillPaths == nil, let paths = skills.customDirectories, !paths.isEmpty {
+                migrated.skillPaths = paths
+            }
+        }
+        return SettingsManager(settingsPath: nil, projectSettingsPath: nil, initial: migrated, initialProject: Settings(), persist: false)
     }
 
     /// Wait for settings writes, then read global and trusted project settings again.

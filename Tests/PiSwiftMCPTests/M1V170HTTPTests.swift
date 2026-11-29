@@ -54,6 +54,23 @@ func v170StringEchoedHTTPResponseID() async throws {
     await server.stop()
 }
 
+@Test("matches a decimal string request ID through the public HTTP transport", .timeLimit(.minutes(1)))
+func r1DecimalStringHTTPResponseID() async throws {
+    let body = Data(#"data: {"jsonrpc":"2.0","id":"7","result":{}}"#.utf8) + Data("\n\n".utf8)
+    let server = try V170HTTPServer(body: body)
+    let transport = StreamableHTTPTransport(url: try await server.start(), openGetStream: false,
+        reconnect: McpHTTPReconnectOptions(maxRetries: 0))
+    try await transport.send(Data(#"{"jsonrpc":"2.0","id":"7","method":"tools/list"}"#.utf8))
+    let response = try JsonRpc.decodeResponse(await transport.receive())
+    #expect(response.id == .string("7"))
+    #expect(await server.getCount() == 0)
+    let extra = Task { try? await transport.receive() }
+    try await Task.sleep(for: .milliseconds(100))
+    await transport.close()
+    #expect(await extra.value == nil)
+    await server.stop()
+}
+
 @Test("v1.7.0: client accepts canonical numeric string responses", .timeLimit(.minutes(1)))
 func v170ClientStringEchoedResponseID() async throws {
     let (clientTransport, serverTransport) = InMemoryTransport.pair()

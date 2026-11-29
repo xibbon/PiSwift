@@ -467,7 +467,7 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         enqueue(data)
         if let responseID,
            let id = try? JSONDecoder().decode(SSEMessageID.self, from: data).id {
-            return id.normalizedOwnRequestID == responseID
+            return id.normalizedOwnRequestID == responseID.normalizedOwnRequestID
         }
         return false
     }

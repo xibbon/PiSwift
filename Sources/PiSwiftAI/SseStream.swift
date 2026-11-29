@@ -23,7 +23,7 @@ public func iterateSseEvents(
     signal: CancellationToken? = nil
 ) -> AsyncThrowingStream<ServerSentEvent, Error> {
     AsyncThrowingStream { continuation in
-        Task {
+        let task = Task {
             do {
                 var lines = SseLineBuffer()
                 var state = SseDecoderState()
@@ -40,6 +40,7 @@ public func iterateSseEvents(
                 continuation.finish(throwing: error)
             }
         }
+        continuation.onTermination = { _ in task.cancel() }
     }
 }
 
@@ -49,7 +50,7 @@ public func iterateSseEvents(
     signal: CancellationToken? = nil
 ) -> AsyncThrowingStream<ServerSentEvent, Error> {
     AsyncThrowingStream { continuation in
-        Task {
+        let task = Task {
             do {
                 var lines = SseLineBuffer()
                 var state = SseDecoderState()
@@ -64,6 +65,7 @@ public func iterateSseEvents(
                 continuation.finish(throwing: error)
             }
         }
+        continuation.onTermination = { _ in task.cancel() }
     }
 }
 
@@ -73,7 +75,7 @@ public func iterateSseEvents(
     signal: CancellationToken? = nil
 ) -> AsyncThrowingStream<ServerSentEvent, Error> {
     AsyncThrowingStream { continuation in
-        Task {
+        let task = Task {
             do {
                 var lines = SseLineBuffer()
                 var state = SseDecoderState()
@@ -90,6 +92,7 @@ public func iterateSseEvents(
                 continuation.finish(throwing: error)
             }
         }
+        continuation.onTermination = { _ in task.cancel() }
     }
 }
 

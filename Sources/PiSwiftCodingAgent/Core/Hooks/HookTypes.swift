@@ -857,15 +857,21 @@ public protocol HookUIContext: Sendable {
 
 public extension HookUIContext {
     func select(_ title: String, _ choices: [String], options: ExtensionUIDialogOptions?) async -> String? {
-        await select(title, choices)
+        await runExtensionDialog(options: options, defaultValue: Optional<String>.none) {
+            await self.select(title, choices)
+        }
     }
 
     func confirm(_ title: String, _ message: String, options: ExtensionUIDialogOptions?) async -> Bool {
-        await confirm(title, message)
+        await runExtensionDialog(options: options, defaultValue: false) {
+            await self.confirm(title, message)
+        }
     }
 
     func input(_ title: String, _ placeholder: String?, options: ExtensionUIDialogOptions?) async -> String? {
-        await input(title, placeholder)
+        await runExtensionDialog(options: options, defaultValue: Optional<String>.none) {
+            await self.input(title, placeholder)
+        }
     }
 
     func setWidget(_ key: String, _ lines: [String]) {

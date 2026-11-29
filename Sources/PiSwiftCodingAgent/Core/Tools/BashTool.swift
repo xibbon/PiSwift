@@ -66,7 +66,6 @@ func structuredBashOutput(_ output: String, tempFilePath: String?, writer: Outpu
         }
         return ("[... \(bytes.count - tail.utf8.count) bytes omitted ...]\n\n\(tail)", true)
     }
-    if tempFilePath == nil { _ = writer.write("pi-bash", ".log", bytes) }
     let size = bytes.count
     let headSize = structuredOutputMaxBytes / 2
     let tailSize = structuredOutputMaxBytes - headSize
@@ -308,7 +307,9 @@ public func createBashTool(cwd: String, options: BashToolOptions? = nil) -> PiSw
 
             // Build actionable notice
             if truncation.lastLinePartial {
-                let lastLineSize = formatSize(fullOutput.split(separator: "\n", omittingEmptySubsequences: false).dropLast(truncation.totalLines - startLine).last.map { $0.utf8.count } ?? 0)
+                var lines = fullOutput.components(separatedBy: "\n")
+                if fullOutput.hasSuffix("\n") { lines.removeLast() }
+                let lastLineSize = formatSize(lines.indices.contains(startLine - 1) ? lines[startLine - 1].utf8.count : 0)
                 outputText += "\n\n[Showing last \(formatSize(truncation.outputBytes)) of line \(startLine) (line is \(lastLineSize)). \(fullOutputNote)]"
             } else if truncation.truncatedBy == "lines" {
                 outputText += "\n\n[Showing lines \(startLine)-\(endLine) of \(truncation.totalLines). \(fullOutputNote)]"
