@@ -164,7 +164,7 @@ let package = Package(
         ),
         .target(
             name: "PiSwiftMCP",
-            dependencies: ["PiSwiftAI"],
+            dependencies: ["PiSwiftAI", "PiSwiftSchema"],
             swiftSettings: strictConcurrencySettings
         ),
         .target(
@@ -303,7 +303,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PiSwiftMCPTests",
-            dependencies: ["PiSwiftMCP", "PiSwiftAI"],
+            dependencies: ["PiSwiftMCP", "PiSwiftAI", "PiSwiftSchema"],
             resources: [.copy("fixtures")],
             swiftSettings: strictConcurrencySettings
         ),

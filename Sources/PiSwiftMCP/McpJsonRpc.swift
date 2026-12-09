@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 import PiSwiftAI
 
@@ -26,6 +27,14 @@ public enum JsonRpcId: Hashable, Sendable, Codable {
 }
 
 extension JsonRpcId {
+    init?(wireValue: Any?) {
+        if let string = wireValue as? String { self = .string(string); return }
+        guard let number = wireValue as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              number.doubleValue.isFinite else { return nil }
+        if let integer = number as? Int { self = .integer(integer) }
+        else { self = .number(number.doubleValue) }
+    }
+
     /// Our request IDs and progress tokens are integers. A server may echo one
     /// as its canonical decimal string. Keep other string IDs distinct.
     var normalizedOwnRequestID: JsonRpcId {

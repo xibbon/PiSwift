@@ -55,6 +55,11 @@ public func validateMcpServerConfig(
     guard let fields = value as? [String: Any] else { return invalid("server \"\(name)\" must be an object") }
     let prefix = "server \"\(name)\": "
     if let enabled = fields["enabled"], !isMcpBoolean(enabled) { return invalid(prefix + "enabled must be a boolean") }
+    if let value = fields["protocol"] {
+        guard let mode = value as? String, McpProtocolMode(rawValue: mode) != nil else {
+            return invalid(prefix + "protocol must be \"auto\" or \"\(STATELESS_PROTOCOL_VERSION)\"")
+        }
+    }
     if let description = fields["description"], !(description is String) { return invalid(prefix + "description must be a string") }
     if let timeout = fields["timeout"], (!isMcpNumber(timeout) || (timeout as? NSNumber)?.doubleValue ?? 0 <= 0) {
         return invalid(prefix + "timeout must be a positive number of seconds")

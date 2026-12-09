@@ -93,9 +93,12 @@ struct M3HelpersTests {
         if case .stdio(let value) = validateMcpServerConfig(name: "files", value: stdio) {
             #expect(value.fields["command"] as? String == "npx")
         } else { Issue.record("Expected stdio") }
-        let http: [String: Any] = ["url": "https://example.com/mcp", "timeout": 30, "description": "Docs"]
+        let http: [String: Any] = [
+            "url": "https://example.com/mcp", "timeout": 30, "description": "Docs", "protocol": "2026-07-28",
+        ]
         if case .http(let value) = validateMcpServerConfig(name: "docs", value: http) {
             #expect(value.fields["description"] as? String == "Docs")
+            #expect(value.fields["protocol"] as? String == "2026-07-28")
         } else { Issue.record("Expected HTTP") }
     }
 
@@ -115,6 +118,8 @@ struct M3HelpersTests {
             "invalid server name \"bad name\" (use letters, digits, \"_\" and \"-\")")
         #expect(error(validateMcpServerConfig(name: "s", value: ["command": "x", "enabled": "yes"])) ==
             "server \"s\": enabled must be a boolean")
+        #expect(error(validateMcpServerConfig(name: "s", value: ["command": "x", "protocol": "legacy"])) ==
+            "server \"s\": protocol must be \"auto\" or \"2026-07-28\"")
         #expect(error(validateMcpServerConfig(name: "s", value: ["url": "file:///x"])) ==
             "server \"s\": url must be an http or https URL")
     }

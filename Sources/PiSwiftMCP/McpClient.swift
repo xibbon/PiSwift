@@ -48,8 +48,26 @@ public typealias McpRootsProvider = @Sendable () async -> [McpRoot]
 
 private struct McpToolHeaderMismatch: Error {}
 
+private struct PreparedRequest: Sendable {
+    let id: JsonRpcId
+    let data: Data
+    let transport: any McpTransport
+}
+
+private enum PendingResponse: Sendable {
+    case request(CheckedContinuation<McpRequestReply, any Error>)
+    case subscription(McpPendingSubscription)
+
+    func resume(with result: Result<McpRequestReply, any Error>) {
+        switch self {
+        case .request(let continuation): continuation.resume(with: result)
+        case .subscription(let subscription): subscription.finish(result.map { _ in () })
+        }
+    }
+}
+
 private struct PendingRequest: Sendable {
-    let continuation: CheckedContinuation<McpRequestReply, any Error>
+    var response: PendingResponse
     let dispatchSignal: CancellationToken
     let stateless: Bool
     let method: String
@@ -57,7 +75,7 @@ private struct PendingRequest: Sendable {
     let legacyTimeout: Bool
     let onProgress: McpProgressHandler?
     var timer: Task<Void, Never>?
-    var signalWatcher: Task<Void, Never>?
+    var stopObserving: (@Sendable () -> Void)?
 }
 
 public actor McpClient {
@@ -76,7 +94,6 @@ public actor McpClient {
 
     private var toolCache: [String: (outputSchema: AnyCodable?, headers: [McpToolHeaderBinding])] = [:]
     private let onError: (@Sendable (String) async -> Void)?
-    private var cancelledRequestIDs: Set<JsonRpcId> = []
     private var negotiatedVersion: String?
     private var isClosed = false
     private var roots: [McpRoot]?
@@ -562,6 +579,36 @@ public actor McpClient {
     public func negotiatedProtocolVersion() -> String? { negotiatedVersion }
     public func serverImplementation() -> AnyCodable? { serverInfo }
     public func advertisedServerCapabilities() -> AnyCodable? { serverCapabilities }
+
+    /// Open a stateless subscription and wait for the server to accept a filter.
+    public func listen(_ filter: McpSubscriptionFilter, signal: CancellationToken? = nil) async throws -> McpSubscription {
+        guard stateless else {
+            throw McpError.protocolError("subscriptions/listen needs a server on the stateless revision")
+        }
+        let method = "subscriptions/listen"
+        let options = McpRequestOptions(signal: signal)
+        let request = try prepareRequest(method, params: AnyCodable(["notifications": filter.fields]), options: options,
+                                         cancellationError: McpPendingSubscription.endedBeforeAcknowledgement)
+        let completion = McpSubscriptionCompletion()
+        let id = request.id
+        let close: @Sendable () async -> Void = { [weak self] in
+            await self?.cancelPendingRequest(id: id, error: McpError.aborted, reason: "Aborted")
+        }
+        let accepted = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<McpSubscriptionFilter, any Error>) in
+                if Task.isCancelled || signal?.isCancelled == true {
+                    continuation.resume(throwing: McpPendingSubscription.endedBeforeAcknowledgement)
+                    return
+                }
+                let subscription = McpPendingSubscription(acknowledgement: continuation, completion: completion)
+                startRequest(request, method: method, options: options, response: .subscription(subscription), timeoutMs: nil)
+            }
+        } onCancel: {
+            Task { await close() }
+        }
+        return McpSubscription(notifications: accepted, completion: completion, closeSubscription: close)
+    }
+
     /// Whether setup completed and the receive loop has not closed the transport.
     public func isConnected() -> Bool { transport != nil && !isClosed && negotiatedVersion != nil }
 
@@ -598,13 +645,8 @@ public actor McpClient {
         isClosed = true
         receiveTask?.cancel()
         receiveTask = nil
-        let pending = pendingRequests
-        pendingRequests.removeAll()
-        for entry in pending.values {
-            entry.dispatchSignal.cancel()
-            entry.timer?.cancel()
-            entry.signalWatcher?.cancel()
-            entry.continuation.resume(throwing: error)
+        for id in Array(pendingRequests.keys) {
+            failPendingRequest(id: id, error: error)
         }
         if let transport {
             await transport.close()
@@ -680,21 +722,36 @@ public actor McpClient {
         useLegacyTimeoutError: Bool = false,
         allowConnecting: Bool = false
     ) async throws -> McpRequestReply {
-        let signal = options.signal
-        let timeoutMs = options.timeoutMs
-        let onProgress = options.onProgress
+        let request = try prepareRequest(method, params: params, options: options, allowConnecting: allowConnecting)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: McpError.aborted)
+                    return
+                }
+                startRequest(request, method: method, options: options, response: .request(continuation),
+                             timeoutMs: options.timeoutMs ?? requestTimeoutMs ?? 30_000,
+                             legacyTimeout: options.timeoutMs == nil || useLegacyTimeoutError)
+            }
+        } onCancel: {
+            Task { await self.cancelPendingRequest(id: request.id, error: McpError.aborted, reason: "Aborted") }
+        }
+    }
+
+    private func prepareRequest(
+        _ method: String, params: AnyCodable?, options: McpRequestOptions, allowConnecting: Bool = false,
+        cancellationError: any Error = CancellationError()
+    ) throws -> PreparedRequest {
         guard let transport, !isClosed else { throw McpError.transportClosed }
         // A legacy caller can send a second request while initialize is pending.
         if !allowConnecting, negotiatedVersion == nil, stateless || protocolMode == .stateless20260728 {
             throw McpError.connectionFailed("MCP client is connecting")
         }
-        if signal?.isCancelled == true { throw CancellationError() }
-        try Task.checkCancellation()
-
+        if Task.isCancelled || options.signal?.isCancelled == true { throw cancellationError }
         let id = JsonRpcId.integer(nextId)
         nextId += 1
         var requestParams = params
-        if stateless || onProgress != nil {
+        if stateless || options.onProgress != nil {
             var object = params?.value as? [String: Any] ?? [:]
             var meta = object["_meta"] as? [String: Any] ?? [:]
             if stateless {
@@ -703,52 +760,39 @@ public actor McpClient {
                 meta["io.modelcontextprotocol/clientCapabilities"] = capabilities.value
                 if let level = options.logLevel ?? logLevel { meta["io.modelcontextprotocol/logLevel"] = level.rawValue }
             }
-            if onProgress != nil { meta["progressToken"] = nextId - 1 }
+            if options.onProgress != nil { meta["progressToken"] = nextId - 1 }
             object["_meta"] = meta
             requestParams = AnyCodable(object)
         }
         let data = try JsonRpc.encodeToLine(JsonRpcRequest(id: id, method: method, params: requestParams))
-        let effectiveTimeout = timeoutMs ?? requestTimeoutMs ?? 30_000
+        return PreparedRequest(id: id, data: data, transport: transport)
+    }
+
+    private func startRequest(
+        _ request: PreparedRequest, method: String, options: McpRequestOptions, response: PendingResponse,
+        timeoutMs: Int?, legacyTimeout: Bool = false
+    ) {
+        let id = request.id
         let dispatchSignal = CancellationToken()
-        return try await withTaskCancellationHandler(operation: {
-            try await withCheckedThrowingContinuation { continuation in
-                if cancelledRequestIDs.remove(id) != nil {
-                    dispatchSignal.cancel()
-                    continuation.resume(throwing: McpError.aborted)
-                    return
-                }
-                pendingRequests[id] = PendingRequest(
-                    continuation: continuation,
-                    dispatchSignal: dispatchSignal,
-                    stateless: stateless,
-                    method: method,
-                    timeoutMs: effectiveTimeout,
-                    legacyTimeout: timeoutMs == nil || useLegacyTimeoutError,
-                    onProgress: onProgress,
-                    timer: nil,
-                    signalWatcher: nil
-                )
-                armTimeout(id)
-                if let signal {
-                    let watcher = Task { [weak self] in
-                        while !Task.isCancelled {
-                            if signal.isCancelled {
-                                await self?.cancelPendingRequest(id: id, error: CancellationError(), reason: "Aborted")
-                                return
-                            }
-                            try? await Task.sleep(for: .milliseconds(20))
-                        }
-                    }
-                    pendingRequests[id]?.signalWatcher = watcher
-                }
-                Task { [weak self] in
-                    do { try await transport.send(data, options: .init(signal: dispatchSignal, headers: options.headers)) }
-                    catch { await self?.failPendingRequest(id: id, error: error) }
-                }
+        guard !isClosed else {
+            response.resume(with: .failure(McpError.transportClosed))
+            return
+        }
+        pendingRequests[id] = PendingRequest(
+            response: response, dispatchSignal: dispatchSignal, stateless: stateless,
+            method: method, timeoutMs: timeoutMs, legacyTimeout: legacyTimeout, onProgress: options.onProgress
+        )
+        armTimeout(id)
+        if let signal = options.signal {
+            pendingRequests[id]?.stopObserving = signal.onCancel { [weak self] in
+                Task { await self?.cancelPendingRequest(id: id, error: CancellationError(), reason: "Aborted") }
             }
-        }, onCancel: {
-            Task { await self.cancelPendingRequest(id: id, error: McpError.aborted, reason: "Aborted") }
-        })
+        }
+        let sendOptions = McpTransportSendOptions(signal: dispatchSignal, headers: options.headers)
+        Task { [weak self] in
+            do { try await request.transport.send(request.data, options: sendOptions) }
+            catch { await self?.failPendingRequest(id: id, error: error) }
+        }
     }
 
     private func armTimeout(_ id: JsonRpcId) {
@@ -774,27 +818,29 @@ public actor McpClient {
         guard let entry = pendingRequests.removeValue(forKey: id) else { return nil }
         entry.dispatchSignal.cancel()
         entry.timer?.cancel()
-        entry.signalWatcher?.cancel()
+        entry.stopObserving?()
         return entry
     }
 
     private func failPendingRequest(id: JsonRpcId, error: any Error) {
-        takePendingRequest(id)?.continuation.resume(throwing: error)
+        takePendingRequest(id)?.response.resume(with: .failure(error))
     }
 
     private func cancelPendingRequest(id: JsonRpcId, error: any Error, reason: String) async {
-        guard let entry = takePendingRequest(id) else {
-            cancelledRequestIDs.insert(id)
-            return
+        guard let entry = takePendingRequest(id) else { return }
+        switch entry.response {
+        case .request(let continuation):
+            continuation.resume(throwing: error)
+            if entry.method != "initialize" { await sendCancellation(id, reason: reason) }
+        case .subscription(let subscription):
+            subscription.finish(.success(()))
+            // The caller can close even if the peer has stopped reading its pipe.
+            Task { await sendCancellation(id, reason: reason) }
         }
-        entry.continuation.resume(throwing: error)
-        if entry.method != "initialize", let transport {
-            let notification = JsonRpcNotification(
-                method: "notifications/cancelled",
-                params: AnyCodable(["requestId": idValue(id), "reason": reason])
-            )
-            try? await transport.send(JsonRpc.encodeNotificationToLine(notification))
-        }
+    }
+
+    private func sendCancellation(_ id: JsonRpcId, reason: String) async {
+        try? await notify("notifications/cancelled", params: AnyCodable(["requestId": idValue(id), "reason": reason]))
     }
 
     private func idValue(_ id: JsonRpcId) -> Any {
@@ -830,13 +876,13 @@ public actor McpClient {
                       let entry = takePendingRequest(id) else { return }
                 if let error = response.error {
                     if entry.stateless, let data = error.data {
-                        entry.continuation.resume(throwing: McpRPCResponseError(
-                            code: Double(error.code), message: error.message, data: data))
+                        entry.response.resume(with: .failure(McpRPCResponseError(
+                            code: Double(error.code), message: error.message, data: data)))
                     } else {
-                        entry.continuation.resume(throwing: McpError.rpcError(code: error.code, message: error.message))
+                        entry.response.resume(with: .failure(McpError.rpcError(code: error.code, message: error.message)))
                     }
                 } else {
-                    entry.continuation.resume(returning: McpRequestReply(result: response.result, data: data))
+                    entry.response.resume(with: .success(McpRequestReply(result: response.result, data: data)))
                 }
             case .request(let request):
                 incomingTasks[request.id] = Task { [weak self] in
@@ -853,9 +899,15 @@ public actor McpClient {
                     handleProgress(notification.params)
                 } else if notification.method == "notifications/cancelled",
                           let params = notification.params?.value as? [String: Any],
-                          let rawID = params["requestId"] {
-                    if let string = rawID as? String { incomingTasks[.string(string)]?.cancel() }
-                    else if let integer = rawID as? Int { incomingTasks[.integer(integer)]?.cancel() }
+                          let id = JsonRpcId(wireValue: params["requestId"]) {
+                    incomingTasks[id]?.cancel()
+                    let ownID = id.normalizedOwnRequestID
+                    if case .subscription(let subscription) = pendingRequests[ownID]?.response {
+                        _ = takePendingRequest(ownID)
+                        subscription.finish(.success(()))
+                    }
+                } else if notification.method == "notifications/subscriptions/acknowledged" {
+                    acknowledgeSubscription(notification.params)
                 }
                 await serverNotificationHandler?(notification.method, notification.params)
             }
@@ -872,6 +924,16 @@ public actor McpClient {
 
     private func removeIncomingTask(_ id: JsonRpcId) {
         incomingTasks.removeValue(forKey: id)
+    }
+
+    private func acknowledgeSubscription(_ value: AnyCodable?) {
+        guard let params = value?.value as? [String: Any], let meta = params["_meta"] as? [String: Any],
+              let id = JsonRpcId(wireValue: meta["io.modelcontextprotocol/subscriptionId"])?.normalizedOwnRequestID,
+              case .subscription(var subscription) = pendingRequests[id]?.response,
+              let acknowledgement = subscription.acknowledgement else { return }
+        subscription.acknowledgement = nil
+        pendingRequests[id]?.response = .subscription(subscription)
+        acknowledgement.resume(returning: McpSubscriptionFilter(accepted: params["notifications"]))
     }
 
     private func handleProgress(_ value: AnyCodable?) {

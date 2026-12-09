@@ -10,6 +10,7 @@ private actor M5HTTPPeer {
     private(set) var requests: [FixtureRequest] = []
     private(set) var closedStreams: [String] = []
     private var releaseOtherCall = false
+    private var endNextListen = false
 
     init(opening: Opening = .rejected) { self.opening = opening }
 
@@ -61,6 +62,10 @@ private actor M5HTTPPeer {
             let meta = #"{"io.modelcontextprotocol/subscriptionId":\#(id)}"#
             let ack = #"{"jsonrpc":"2.0","method":"notifications/subscriptions/acknowledged","params":{"_meta":\#(meta),"notifications":{"toolsListChanged":true}}}"#
             let change = #"{"jsonrpc":"2.0","method":"notifications/tools/list_changed","params":{"_meta":\#(meta)}}"#
+            if endNextListen {
+                endNextListen = false
+                return FixtureReply(200, headers: ["Content-Type": "text/event-stream"], body: "data: \(ack)\n\n")
+            }
             return held("listen", .afterBody, body: "data: \(ack)\n\ndata: \(change)\n\n")
         case "tools/call":
             if name == "before headers" { return held("before headers", .beforeHeaders) }
@@ -107,6 +112,8 @@ private actor M5HTTPPeer {
     }
 
     func finishOtherCall() { releaseOtherCall = true }
+
+    func endNextListenAfterAcknowledgement() { endNextListen = true }
 }
 
 private enum M5WaitError: Error { case deadline }
@@ -239,6 +246,66 @@ struct M5StatelessHTTPTests {
             let requests = await peer.requests
             #expect(requests.map { $0.rpcMethod ?? $0.method } == ["subscriptions/listen"])
             #expect(requests.first?.headers["mcp-method"] == "subscriptions/listen")
+        }
+    }
+
+    // streamable-http.test.ts:839 also covers the client handle.
+    @Test func closingSubscriptionLeavesConcurrentPOSTOpen() async throws {
+        try await withM5HTTPPeer { peer, transport in
+            let changes = SubscriptionChanges()
+            let client = McpClient(requestTimeoutMs: 5_000, serverNotificationHandler: { await changes.receive($0, $1) })
+            let deadline = Task {
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                Issue.record("Timed out waiting for the HTTP subscription")
+                await client.close()
+            }
+            defer { deadline.cancel() }
+            try await client.connect(transport: transport)
+            let handle = try await client.listen(.init(toolsListChanged: true))
+            #expect(handle.notifications == .init(toolsListChanged: true))
+            try await changes.waitForChange()
+            let requests = await peer.requests
+            let listen = try #require(requests.first { $0.rpcMethod == "subscriptions/listen" })
+            let id = try #require(listen.rpcBody?["id"] as? Int)
+            #expect(listen.headers["mcp-method"] == "subscriptions/listen")
+            #expect(await changes.changes == [AnyCodable(["_meta": ["io.modelcontextprotocol/subscriptionId": id]])])
+            #expect(await peer.closedStreams.isEmpty)
+
+            let other = Task { try await client.callTool(name: "other") }
+            try await peer.waitForCall("other")
+            await handle.close()
+            try await handle.closed
+            try await peer.waitForPeerClose("listen")
+            await peer.finishOtherCall()
+            #expect(try await other.value.content.map(\.text) == ["done"])
+            await client.close()
+            #expect(await peer.requests.map { $0.rpcMethod ?? $0.method } == [
+                "initialize", "server/discover", "subscriptions/listen", "tools/call",
+            ])
+        }
+    }
+
+    @Test func unexpectedEndOfListenStreamFailsOnlyThatSubscription() async throws {
+        try await withM5HTTPPeer { peer, transport in
+            let client = McpClient(requestTimeoutMs: 5_000, protocolMode: .stateless20260728)
+            let deadline = Task {
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                Issue.record("Timed out waiting for the failed HTTP subscription")
+                await client.close()
+            }
+            defer { deadline.cancel() }
+            try await client.connect(transport: transport)
+            await peer.endNextListenAfterAcknowledgement()
+            let handle = try await client.listen(.init(toolsListChanged: true))
+            #expect(handle.notifications == .init(toolsListChanged: true))
+            let message = "MCP response stream failed: stream ended without a response"
+            await #expect(throws: McpError.rpcError(code: -32603, message: message)) { try await handle.closed }
+            let tools = try await client.listAllTools()
+            #expect(tools.map(\.name) == ["deploy"])
+            await client.close()
+            #expect(await peer.requests.map { $0.rpcMethod ?? $0.method } == [
+                "server/discover", "subscriptions/listen", "tools/list",
+            ])
         }
     }
 

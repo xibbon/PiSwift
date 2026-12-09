@@ -17,6 +17,7 @@ actor RequestPeer: McpTransport {
     private let (reader, writer) = InMemoryTransport.pair()
     private var replies: [String: [String]]
     private var sends: [Send] = []
+    private(set) var notifications: [JsonRpcNotification] = []
     private var serverReplies: [JsonRpcId: JsonRpcResponse] = [:]
     private(set) var separateAnswers = 0
 
@@ -31,6 +32,7 @@ actor RequestPeer: McpTransport {
 
     func receive() async throws -> Data { try await reader.receive() }
     func close() async { await reader.close() }
+    func deliver(_ data: Data) async throws { try await writer.send(data) }
 
     func ask(_ request: JsonRpcRequest) async throws -> JsonRpcResponse {
         try await writer.send(JsonRpc.encodeToLine(request))
@@ -51,8 +53,8 @@ actor RequestPeer: McpTransport {
         case .response(let response):
             separateAnswers += 1
             if let id = response.id { serverReplies[id] = response }
-        case .notification:
-            break
+        case .notification(let notification):
+            notifications.append(notification)
         case .request(let request):
             sends.append(Send(request: request, headers: options.headers))
             let json: String

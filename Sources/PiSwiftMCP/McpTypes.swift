@@ -13,7 +13,7 @@ public enum McpProtocolVersion: String, CaseIterable, Sendable {
 
 /// Select the opening request (tag `protocol/types.ts:17–22`: `"auto" | "2026-07-28"`).
 /// A legacy connection offers its configured protocol version.
-public enum McpProtocolMode: String, Sendable {
+public enum McpProtocolMode: String, Codable, Sendable {
     /// Send initialize first. Try discovery if the server rejects initialize.
     case auto
     /// Start with server/discover on revision 2026-07-28.
