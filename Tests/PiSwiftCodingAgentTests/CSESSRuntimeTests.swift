@@ -117,6 +117,53 @@ struct CSESSRuntimeTests {
         #expect(session.clearQueue().followUp == ["pending"])
     }
 
+    @Test func failedNewSessionHeaderKeepsTranscriptQueuesAndResources() async throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = SessionManager.create(root.path, root.path)
+        let message = userMsg("keep this message")
+        try source.appendMessageChecked(message)
+        let file = try #require(source.getSessionFile())
+        let oldId = source.getSessionId()
+        let contents = try Data(contentsOf: URL(fileURLWithPath: file))
+
+        // A regular file cannot contain the new session file.
+        let manager = try SessionManager.open(file, file)
+        let hooks = LockedState<[String]>([])
+        let api = HookAPI()
+        api.on("session_before_switch") { (_: SessionBeforeSwitchEvent, _: HookContext) in
+            hooks.withLock { $0.append("before") }
+            return SessionBeforeSwitchResult(cancel: false)
+        }
+        api.on("session_start") { (_: SessionStartEvent, _: HookContext) in
+            hooks.withLock { $0.append("start") }
+            return nil
+        }
+        let session = hookedSession(manager, api)
+        defer { session.dispose() }
+        let cleaned = LockedState(false)
+        let removeCleanup = registerSessionResourceCleanup { id in
+            if id == oldId { cleaned.withLock { $0 = true } }
+        }
+        defer { removeCleanup() }
+        session.refreshContext()
+        let transcript = session.messages.map { encodeAgentMessageJSON($0).serialized() }
+        #expect(transcript.contains(encodeAgentMessageJSON(message).serialized()))
+        session.followUp("pending")
+
+        #expect(await session.newSession(.init(id: "replacement")) == false)
+        #expect(manager.getLastWriteError() != nil)
+        #expect(session.sessionId == oldId)
+        #expect(session.agent.sessionId == oldId)
+        #expect(session.sessionFile == file)
+        #expect(try Data(contentsOf: URL(fileURLWithPath: file)) == contents)
+        #expect(session.messages.map { encodeAgentMessageJSON($0).serialized() } == transcript)
+        #expect(session.agent.hasQueuedMessages())
+        #expect(session.clearQueue().followUp == ["pending"])
+        #expect(hooks.withLock { $0 } == ["before"])
+        #expect(!cleaned.withLock { $0 })
+    }
+
     // d0fe21308, branch-summarization.test.ts:135
     @Test("applies context edits to branch entries")
     func appliesContextEditsToBranchEntries() throws {

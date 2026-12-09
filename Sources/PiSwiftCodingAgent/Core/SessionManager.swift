@@ -21,7 +21,7 @@ public enum SessionManagerError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidSessionFile(let path):
-            return "Session file is not a valid \(APP_NAME) session: \(path)"
+            return "Session file is not a valid \(APP_NAME) session: \(path). Repair or delete the file."
         case .entryNotFound(let id):
             return "Entry \(id) not found"
         case .invalidContextEdit(let reason):
@@ -731,7 +731,9 @@ public func loadEntriesFromFile(_ filePath: String) -> [FileEntry] {
     return entries
 }
 
-private func readSessionHeaderForDiscovery(_ filePath: String) -> SessionHeader? {
+private func readSessionHeaderForDiscovery(
+    _ filePath: String, onInvalidSession: (SessionManagerError) -> Void = { _ in }
+) -> SessionHeader? {
     guard let handle = FileHandle(forReadingAtPath: filePath) else { return nil }
     defer { try? handle.close() }
     func candidate(_ line: Data) -> (parsed: Bool, header: SessionHeader?) {
@@ -745,22 +747,34 @@ private func readSessionHeaderForDiscovery(_ filePath: String) -> SessionHeader?
     }
     var line = Data()
     var scanned = 0
-    while scanned < 1_048_576 {
-        guard let chunk = try? handle.read(upToCount: min(4096, 1_048_576 - scanned)), !chunk.isEmpty else {
-            return candidate(line).header
+    func finish(_ header: SessionHeader?) -> SessionHeader? {
+        if header == nil && scanned > 0 {
+            onInvalidSession(.invalidSessionFile(filePath))
         }
+        return header
+    }
+    while scanned < 1_048_576 {
+        let chunk: Data
+        do {
+            chunk = try handle.read(upToCount: min(4096, 1_048_576 - scanned)) ?? Data()
+        } catch {
+            return nil
+        }
+        if chunk.isEmpty { return finish(candidate(line).header) }
         scanned += chunk.count
         for byte in chunk {
             if byte == 0x0a {
                 let result = candidate(line)
-                if result.parsed { return result.header }
+                if result.parsed { return finish(result.header) }
                 line.removeAll(keepingCapacity: true)
             } else { line.append(byte) }
         }
     }
     // A header at the exact bound is valid only if the file ends there.
-    guard (try? handle.read(upToCount: 1))?.isEmpty == true else { return nil }
-    return candidate(line).header
+    do {
+        if let extra = try handle.read(upToCount: 1), !extra.isEmpty { return nil }
+    } catch { return nil }
+    return finish(candidate(line).header)
 }
 
 public func isValidSessionFile(_ filePath: String) -> Bool { readSessionHeaderForDiscovery(filePath) != nil }
@@ -772,6 +786,12 @@ private func sessionFileModificationDate(_ path: String) -> Date {
 }
 
 public func findMostRecentSession(_ dir: String, cwd: String? = nil) -> String? {
+    findMostRecentSession(dir, cwd: cwd, onInvalidSession: { _ in })
+}
+
+private func findMostRecentSession(
+    _ dir: String, cwd: String?, onInvalidSession: (SessionManagerError) -> Void
+) -> String? {
     guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return nil }
     let jsonlFiles = files.filter { $0.hasSuffix(".jsonl") }
     let candidates: [(path: String, modified: Date)] = jsonlFiles.map { file in
@@ -783,7 +803,9 @@ public func findMostRecentSession(_ dir: String, cwd: String? = nil) -> String? 
     }
     let resolvedCwd = cwd.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
     return sortedCandidates.first { candidate in
-        guard let header = readSessionHeaderForDiscovery(candidate.path) else { return false }
+        guard let header = readSessionHeaderForDiscovery(candidate.path, onInvalidSession: onInvalidSession) else {
+            return false
+        }
         guard let resolvedCwd else { return true }
         return !header.cwd.isEmpty && URL(fileURLWithPath: header.cwd).standardizedFileURL.path == resolvedCwd
     }?.path
@@ -930,7 +952,10 @@ public final class SessionManager: Sendable {
         var byId: [String: SessionEntry]
         var labelsById: [String: String]
         var leafId: String?
-        var sessionId: String
+        var sessionGeneration: UInt64 = 0
+        var sessionId: String {
+            didSet { sessionGeneration &+= 1 }
+        }
         var lastWriteError: String?
     }
 
@@ -1105,9 +1130,18 @@ public final class SessionManager: Sendable {
     }
 
     public static func continueRecent(_ cwd: String, _ sessionDir: String? = nil) -> SessionManager {
+        (try? continueRecentChecked(cwd, sessionDir, onInvalidSession: { _ in })) ?? create(cwd, sessionDir)
+    }
+
+    /// Report damaged files skipped during discovery, then validate the file selected for use.
+    public static func continueRecentChecked(
+        _ cwd: String, _ sessionDir: String? = nil, onInvalidSession: (SessionManagerError) -> Void
+    ) throws -> SessionManager {
         let directories = SessionDirectories.forDiscovery(cwd: cwd, candidate: sessionDir)
-        let mostRecent = findMostRecentSession(directories.effective, cwd: directories.custom == nil ? nil : cwd)
-        return SessionManager(cwd, sessionDir, mostRecent, true)
+        guard let path = findMostRecentSession(
+            directories.effective, cwd: directories.custom == nil ? nil : cwd, onInvalidSession: onInvalidSession
+        ) else { return create(cwd, sessionDir) }
+        return try open(path, sessionDir, cwd)
     }
 
     public static func findById(_ cwd: String, _ id: String, _ sessionDir: String? = nil) -> String? {
@@ -1327,6 +1361,7 @@ public final class SessionManager: Sendable {
     /// True when this session uses the profile's normal directory for its working directory.
     public func usesDefaultSessionDir() -> Bool { getCustomSessionDir() == nil }
     public func getSessionId() -> String { sessionId }
+    var sessionGeneration: UInt64 { state.withLock { $0.sessionGeneration } }
     public func getSessionFile() -> String? { sessionFile }
     /// Return the ID for a file in the effective directory, or the full path for an external file.
     /// A session without a file on disk has no resume target.
@@ -1367,8 +1402,12 @@ public final class SessionManager: Sendable {
     public func setSessionFile(_ path: String, cwdOverride: String? = nil) {
         do {
             let opened = try Self.openFile(path, getCustomSessionDir(), cwdOverride, persist: persist)
-            let replacement = opened.state.withLock { $0 }
-            state.withLock { $0 = replacement }
+            var replacement = opened.state.withLock { $0 }
+            state.withLock { st in
+                // Whole-struct assignment does not run sessionId's didSet; keep the generation increasing.
+                replacement.sessionGeneration = st.sessionGeneration &+ 1
+                st = replacement
+            }
         } catch {
             state.withLock { $0.lastWriteError = String(describing: error) }
         }
@@ -1471,7 +1510,7 @@ public final class SessionManager: Sendable {
                 st.lastWriteError = nil
                 return file
             } catch {
-                st.lastWriteError = error.localizedDescription
+                st.lastWriteError = String(describing: error)
                 throw error
             }
         }
@@ -1545,17 +1584,29 @@ public final class SessionManager: Sendable {
         commitEntry(.usage(UsageEntry(id: "", timestamp: isoNow(), kind: kind, provider: provider, model: model, usage: usage, note: note)))
     }
 
+    /// A cache replay can finish after the manager starts another session with the same ID.
+    func appendUsage(_ record: UsageRecord, forSessionGeneration generation: UInt64) throws -> UsageEntry? {
+        try state.withLock { st in
+            guard st.sessionGeneration == generation else { return nil }
+            let committed = try commitUsageLocked(&st, record)
+            guard case .usage(let usage) = committed else { return nil }
+            return usage
+        }
+    }
+
     @discardableResult
     public func appendUsage(_ record: UsageRecord) throws -> SessionEntry {
+        try state.withLock { try commitUsageLocked(&$0, record) }
+    }
+
+    private func commitUsageLocked(_ st: inout State, _ record: UsageRecord) throws -> SessionEntry {
         guard JSONSerialization.isValidJSONObject(usageToJSONObject(record.usage)) else {
             throw EncodingError.invalidValue(record.usage, .init(codingPath: [],
                 debugDescription: "Session usage must contain finite costs."))
         }
         let entry = UsageEntry(id: "", timestamp: isoNow(), kind: record.kind, provider: record.provider,
                                model: record.model, usage: record.usage, note: record.note == "" ? nil : record.note)
-        return try state.withLock {
-            try commitEntryLocked(&$0, .usage(entry), parent: .leaf)
-        }
+        return try commitEntryLocked(&st, .usage(entry), parent: .leaf)
     }
 
     @discardableResult

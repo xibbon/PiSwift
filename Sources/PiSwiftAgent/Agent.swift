@@ -207,16 +207,6 @@ public final class Agent: Sendable {
         return prepared
     }
 
-    private var steeringQueue: [AgentMessage] {
-        get { stateBox.withLock { $0.steeringQueue } }
-        set { stateBox.withLock { $0.steeringQueue = newValue } }
-    }
-
-    private var followUpQueue: [AgentMessage] {
-        get { stateBox.withLock { $0.followUpQueue } }
-        set { stateBox.withLock { $0.followUpQueue = newValue } }
-    }
-
     public var steeringMode: AgentSteeringMode {
         get { stateBox.withLock { $0.steeringMode } }
         set { stateBox.withLock { $0.steeringMode = newValue } }
@@ -511,11 +501,11 @@ public final class Agent: Sendable {
     /// Delivered after the current assistant turn finishes executing its tool calls,
     /// before the next LLM call.
     public func steer(_ message: AgentMessage) {
-        steeringQueue.append(message)
+        stateBox.withLock { $0.steeringQueue.append(message) }
     }
 
     public func followUp(_ message: AgentMessage) {
-        followUpQueue.append(message)
+        stateBox.withLock { $0.followUpQueue.append(message) }
     }
 
     public func clearMessageQueue() {
@@ -523,20 +513,22 @@ public final class Agent: Sendable {
     }
 
     public func clearSteeringQueue() {
-        steeringQueue.removeAll()
+        stateBox.withLock { $0.steeringQueue.removeAll() }
     }
 
     public func clearFollowUpQueue() {
-        followUpQueue.removeAll()
+        stateBox.withLock { $0.followUpQueue.removeAll() }
     }
 
     public func clearAllQueues() {
-        steeringQueue.removeAll()
-        followUpQueue.removeAll()
+        stateBox.withLock { state in
+            state.steeringQueue.removeAll()
+            state.followUpQueue.removeAll()
+        }
     }
 
     public func hasQueuedMessages() -> Bool {
-        !steeringQueue.isEmpty || !followUpQueue.isEmpty
+        stateBox.withLock { !$0.steeringQueue.isEmpty || !$0.followUpQueue.isEmpty }
     }
 
     /// Preview the next selected queued batch without consuming it.
@@ -549,33 +541,31 @@ public final class Agent: Sendable {
         }
     }
 
-    private func dequeueSteeringMessages() -> [AgentMessage] {
-        switch steeringMode {
-        case .oneAtATime:
-            if let first = steeringQueue.first {
-                steeringQueue.removeFirst()
-                return [first]
+    func dequeueSteeringMessages() -> [AgentMessage] {
+        stateBox.withLock { state in
+            switch state.steeringMode {
+            case .oneAtATime:
+                guard !state.steeringQueue.isEmpty else { return [] }
+                return [state.steeringQueue.removeFirst()]
+            case .all:
+                let queued = state.steeringQueue
+                state.steeringQueue.removeAll()
+                return queued
             }
-            return []
-        case .all:
-            let queued = steeringQueue
-            steeringQueue.removeAll()
-            return queued
         }
     }
 
-    private func dequeueFollowUpMessages() -> [AgentMessage] {
-        switch followUpMode {
-        case .oneAtATime:
-            if let first = followUpQueue.first {
-                followUpQueue.removeFirst()
-                return [first]
+    func dequeueFollowUpMessages() -> [AgentMessage] {
+        stateBox.withLock { state in
+            switch state.followUpMode {
+            case .oneAtATime:
+                guard !state.followUpQueue.isEmpty else { return [] }
+                return [state.followUpQueue.removeFirst()]
+            case .all:
+                let queued = state.followUpQueue
+                state.followUpQueue.removeAll()
+                return queued
             }
-            return []
-        case .all:
-            let queued = followUpQueue
-            followUpQueue.removeAll()
-            return queued
         }
     }
 
@@ -591,6 +581,11 @@ public final class Agent: Sendable {
 
     /// Clears transcript, runtime state, and queued messages while the agent is idle.
     public func reset() throws {
+        try reset(preservingQueues: false)
+    }
+
+    /// Keep queued input until the session manager commits a switch.
+    package func reset(preservingQueues: Bool) throws {
         try stateBox.withLock { state in
             guard state.runningTask == nil, !state.agentState.isStreaming else {
                 throw AgentError.alreadyStreamingReset
@@ -601,8 +596,10 @@ public final class Agent: Sendable {
             state.agentState._setStreamingMessage(nil)
             state.agentState._setPendingToolCalls([])
             state.agentState._setErrorMessage(nil)
-            state.steeringQueue.removeAll()
-            state.followUpQueue.removeAll()
+            if !preservingQueues {
+                state.steeringQueue.removeAll()
+                state.followUpQueue.removeAll()
+            }
         }
     }
 

@@ -347,6 +347,27 @@ private final class WarmingHarness: Sendable {
     #expect(harness.calls.count == 1)
 }
 
+@Test(.timeLimit(.minutes(1))) func cacheWarmingSkipsUsageWhenSessionChangesDuringReplay() async throws {
+    let session = warmingSession()
+    let originalId = session.getSessionId()
+    let clock = ManualWarmingClock()
+    let warmed = LockedState(false)
+    let warmer = CacheWarmer(stream: { model, _, _ in
+        // Even if the caller uses the same ID, this is a new session.
+        try session.newSessionChecked(.init(id: originalId))
+        return warmingResponse(model: model)
+    }, sessionManager: session, getMode: { .idle },
+       onWarmed: { _ in warmed.withLock { $0 = true } }, clock: clock.clock)
+
+    await warmer.start(CacheWarmRequest(model: warmingModel, context: Context(messages: []),
+                                        options: SimpleStreamOptions())) { true }
+    await clock.advance(by: 270_000)
+    await waitForWarming { await warmer.status().reason == "session changed" }
+    #expect(await warmer.status().reason == "session changed")
+    #expect(session.getEntries().isEmpty)
+    #expect(!warmed.withLock { $0 })
+}
+
 @Test func cacheWarmingFormatsStatusAndUsage() {
     let decision = CacheWarmingDecision(
         phase: .idle, warmCost: 0.013, missCost: 0.621,

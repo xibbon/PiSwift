@@ -231,7 +231,7 @@ private func storageTempDir() throws -> URL {
             _ = try SessionManager.openValidated(path.path)
             Issue.record("Invalid file must throw")
         } catch {
-            #expect(error.localizedDescription == "Session file is not a valid \(APP_NAME) session: \(path.path)")
+            #expect(error.localizedDescription == "Session file is not a valid \(APP_NAME) session: \(path.path). Repair or delete the file.")
         }
         #expect(try String(contentsOf: path, encoding: .utf8) == input)
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["invalid.jsonl"])

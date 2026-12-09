@@ -253,6 +253,23 @@ import TestEnvironmentSupport
     #expect(try SessionManager.open(explicitPath.path).getEntryCount() == 1)
 }
 
+@Test func setSessionFileAdvancesSessionGeneration() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("session-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let other = try SessionManager.open(tempDir.appendingPathComponent("other.jsonl").path, tempDir.path)
+    try other.appendMessageChecked(userMsg("other"))
+    let sm = SessionManager.create(tempDir.path, tempDir.path)
+    for _ in 0..<3 { _ = sm.newSession() }
+    let before = sm.sessionGeneration
+    #expect(before > other.sessionGeneration)
+    sm.setSessionFile(other.getSessionFile()!)
+    // A cache warm that started before the switch must not match the replacement session.
+    #expect(sm.getSessionFile() == other.getSessionFile())
+    #expect(sm.sessionGeneration > before)
+}
+
 @Test func openUsesCwdOverrideInsteadOfHeaderCwd() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("session-test-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -548,7 +565,7 @@ func createRejectsInvalidSessionId(_ id: String) throws {
     let contents = try Data(contentsOf: URL(fileURLWithPath: path))
     let options = NewSessionOptions(id: "my id")
     #expect(manager.newSession(options) == nil)
-    #expect(manager.getLastWriteError() == SessionManagerError.invalidSessionId.errorDescription)
+    #expect(manager.getLastWriteError() == String(describing: SessionManagerError.invalidSessionId))
     #expect(throws: SessionManagerError.self) { try manager.newSessionChecked(options) }
     #expect(manager.getSessionId() == "A-1_b.2")
     #expect(manager.getHeader()?.id == "A-1_b.2")

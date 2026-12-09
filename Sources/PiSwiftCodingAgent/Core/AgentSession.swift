@@ -1399,7 +1399,7 @@ public final class AgentSession: Sendable {
         }
     }
 
-    /// End the outgoing session before its manager replaces the session ID.
+    /// Release resources for the specified session.
     private func cleanupOutgoingSession(_ oldSessionId: String) async {
         if let cacheWarmer { await cacheWarmer.cancel() }
         cleanupSessionResourcesRecordingError(oldSessionId)
@@ -3429,19 +3429,21 @@ public final class AgentSession: Sendable {
             }
         }
         await abort()
+        let outgoingId = sessionId
         do {
-            try agent.reset()
+            try agent.reset(preservingQueues: true)
         } catch {
             return false
         }
-        await cleanupOutgoingSession(sessionId)
         do {
             try sessionManager.newSessionChecked(options)
         } catch {
+            refreshContext()
             return false
         }
+        await cleanupOutgoingSession(outgoingId)
         agent.sessionId = sessionManager.getSessionId()
-        _ = takeQueuedMessages()
+        _ = clearQueue()
         pendingNextTurnMessages.removeAll()
         await refreshCreationDiagnostics()
         if let hookRunner = _hookRunner {

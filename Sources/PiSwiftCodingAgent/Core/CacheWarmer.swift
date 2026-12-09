@@ -105,6 +105,7 @@ public actor CacheWarmer {
 
     private struct Run {
         var id: UUID
+        let sessionGeneration: UInt64
         var request: CacheWarmRequest
         var isCurrent: @Sendable () -> Bool
         var ttlMs: Int64
@@ -190,7 +191,7 @@ public actor CacheWarmer {
         let token = CancellationToken()
         cancellationState.withLock { $0.token = token }
         run = Run(
-            id: UUID(), request: request, isCurrent: isCurrent,
+            id: UUID(), sessionGeneration: sessionManager.sessionGeneration, request: request, isCurrent: isCurrent,
             ttlMs: ttlMs, delayMs: delayMs, refreshDeadlineAt: 0, startedAt: now,
             token: token, phase: .streaming, nextWarmAt: 0,
             extensionOverride: false, timer: nil
@@ -314,13 +315,14 @@ public actor CacheWarmer {
         do {
             let message = try await stream(current.request.model, current.request.context, options)
             if validate(id), message.stopReason != .error, message.stopReason != .aborted {
-                let entryId = sessionManager.appendUsage(
-                    "cache_warm", message.provider, message.responseModel ?? message.model,
-                    message.usage, note: extensionOverride ? "extension override" : nil
-                )
-                if let onWarmed, case .usage(let entry)? = sessionManager.getEntry(entryId) {
-                    await onWarmed(entry)
+                let usage = UsageRecord(kind: "cache_warm",
+                    provider: message.provider, model: message.responseModel ?? message.model,
+                    usage: message.usage, note: extensionOverride ? "extension override" : nil)
+                guard let entry = try sessionManager.appendUsage(usage, forSessionGeneration: current.sessionGeneration) else {
+                    stop("session changed")
+                    return
                 }
+                await onWarmed?(entry)
             }
         } catch {
             // Cache warming is best effort and must not affect the agent run.
