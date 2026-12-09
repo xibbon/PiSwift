@@ -151,7 +151,7 @@ private struct C1CatalogClient: ProviderHTTPClient {
 
 @Test func c1BuiltinWarningsReachStartupDiagnosticsAndNoExtensions() async throws {
     // Keep the C1 fixture and the real tool-search built-in in the same CLI-style list.
-    let model = try #require(getModel(provider: .anthropic, modelId: "claude-sonnet-4-5"))
+    let model = sonnet45TestModel
     let auth = AuthStorage.inMemory([model.provider: .apiKey(ApiKeyCredential(key: "test"))])
     let loads = LockedState(0)
     let builtin = InlineExtension(name: "mcp", builtin: true, replaceable: true) { api in
@@ -247,7 +247,7 @@ private struct C1CatalogClient: ProviderHTTPClient {
     sessionManager.appendMessage(userMsg("first"))
     #expect(sessionManager.getEntryCount() == 1)
 
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let auth = AuthStorage.inMemory([model.provider: .apiKey(ApiKeyCredential(key: "test"))])
     var settings = Settings()
     settings.defaultTools = ["read"]
@@ -272,7 +272,7 @@ private struct C1CatalogClient: ProviderHTTPClient {
 }
 
 @Test(.timeLimit(.minutes(1))) func c1PromptAndQueuedInputDispositions() async throws {
-    let model = try #require(getModel(provider: .anthropic, modelId: "claude-sonnet-4-5"))
+    let model = sonnet45TestModel
     let auth = AuthStorage.inMemory([model.provider: .apiKey(ApiKeyCredential(key: "test"))])
     let registry = ModelRegistry(auth)
     let agent = Agent(AgentOptions(
@@ -314,7 +314,7 @@ private struct C1CatalogClient: ProviderHTTPClient {
 }
 
 @Test func c1ProviderStreamEventReachesExtension() async throws {
-    let model = try #require(getModel(provider: .anthropic, modelId: "claude-sonnet-4-5"))
+    let model = sonnet45TestModel
     let auth = AuthStorage.inMemory([model.provider: .apiKey(ApiKeyCredential(key: "test"))])
     let captured = LockedState<ProviderStreamEvent?>(nil)
     // C1 U3: SDK tool-list validation now throws.
@@ -336,7 +336,7 @@ private struct C1CatalogClient: ProviderHTTPClient {
 }
 
 @Test(.timeLimit(.minutes(1))) func c1RejectedPromptDoesNotReportDisposition() async throws {
-    let model = try #require(getModel(provider: .anthropic, modelId: "claude-sonnet-4-5"))
+    let model = sonnet45TestModel
     let auth = AuthStorage.inMemory([model.provider: .apiKey(ApiKeyCredential(key: "test"))])
     let recorded = LockedState<[String]>([])
     let agent = Agent(AgentOptions(initialState: AgentState(systemPrompt: "Test", model: model, tools: []),

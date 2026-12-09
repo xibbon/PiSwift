@@ -67,7 +67,7 @@ private func containsOrderedSubsequence(_ values: [String], _ expected: [String]
         return nil
     }
 
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let agent = Agent(AgentOptions(
         initialState: AgentState(systemPrompt: "Test", model: model, tools: []),
         streamFn: { model, _, _ in
@@ -148,7 +148,7 @@ private func containsOrderedSubsequence(_ values: [String], _ expected: [String]
         return nil
     }
 
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let streamCount = LockedState(0)
     let agent = Agent(AgentOptions(
         initialState: AgentState(

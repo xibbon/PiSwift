@@ -877,7 +877,7 @@ func remoteCatalogWithNoDecodableEntryKeepsTheCachedCatalog(payload: String) asy
         "anthropic": ModelsStoreEntry(
             models: [
                 catalogModel(id: "claude-opus-4-5", name: "Claude Opus 4.5 (latest)", provider: "anthropic"),
-                catalogModel(id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5 (latest)", provider: "anthropic")
+                catalogModel(id: "claude-haiku-4-5", name: "Claude Haiku 4.5 (latest)", provider: "anthropic")
             ],
             lastModified: 2_100_000_000_000,
             checkedAt: 2_100_000_000_000
@@ -892,8 +892,8 @@ func remoteCatalogWithNoDecodableEntryKeepsTheCachedCatalog(payload: String) asy
       "providers": {
         "anthropic": {
           "models": [{
-            "id": "claude-sonnet-4-5",
-            "name": "Claude Sonnet 4.5 (latest)",
+            "id": "claude-haiku-4-5",
+            "name": "Claude Haiku 4.5 (latest)",
             "reasoning": false,
             "input": ["text"],
             "contextWindow": 9000,
@@ -922,7 +922,7 @@ func remoteCatalogWithNoDecodableEntryKeepsTheCachedCatalog(payload: String) asy
     // The pi.dev entry is in use, not the built-in one.
     #expect(opus.baseUrl == "https://api.example.invalid/v1")
     // models.json is applied after the corrections, so the user's name stays.
-    #expect(registry.find("anthropic", "claude-sonnet-4-5")?.name == "Claude Sonnet 4.5 (latest)")
+    #expect(registry.find("anthropic", "claude-haiku-4-5")?.name == "Claude Haiku 4.5 (latest)")
 }
 
 // Port v1.3.0 packages/ai/test/models-runtime.test.ts:442.

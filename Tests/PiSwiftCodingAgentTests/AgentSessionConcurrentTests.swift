@@ -35,7 +35,7 @@ private func waitForStreaming(_ session: AgentSession, timeoutNanoseconds: UInt6
     try? FileManager.default.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: tempDir) }
 
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
 
     let agent = Agent(AgentOptions(
         initialState: AgentState(systemPrompt: "Test", model: model, tools: []),
@@ -95,7 +95,7 @@ private func waitForStreaming(_ session: AgentSession, timeoutNanoseconds: UInt6
     try? FileManager.default.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: tempDir) }
 
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let agent = Agent(AgentOptions(
         initialState: AgentState(systemPrompt: "Test", model: model, tools: []),
         streamFn: { _model, _context, options in
@@ -237,7 +237,7 @@ private func waitForStreaming(_ session: AgentSession, timeoutNanoseconds: UInt6
 }
 
 @Test(.timeLimit(.minutes(1))) func steerWhileStreaming() async throws {
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let agent = Agent(AgentOptions(
         initialState: AgentState(systemPrompt: "Test", model: model, tools: []),
         streamFn: { _model, _context, options in
@@ -274,7 +274,7 @@ private func waitForStreaming(_ session: AgentSession, timeoutNanoseconds: UInt6
 }
 
 @Test(.timeLimit(.minutes(1))) func followUpWhileStreaming() async throws {
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let agent = Agent(AgentOptions(
         initialState: AgentState(systemPrompt: "Test", model: model, tools: []),
         streamFn: { _model, _context, options in
@@ -312,7 +312,7 @@ private func waitForStreaming(_ session: AgentSession, timeoutNanoseconds: UInt6
 
 @Test(.timeLimit(.minutes(1))) func promptAfterCompletion() async throws {
     guard let apiKey = API_KEY else { return }
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let agent = Agent(AgentOptions(
         initialState: AgentState(systemPrompt: "Test", model: model, tools: []),
         streamFn: { _model, _context, _options in

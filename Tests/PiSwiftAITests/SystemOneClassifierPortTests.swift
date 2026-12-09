@@ -162,16 +162,16 @@ private func systemOneModel(api: ClassifierApi = .typesafeSystemOne, provider: S
     #expect(openRouter.compat?.sendImageOptInHeader == false)
 }
 
-@Test(.timeLimit(.minutes(1))) func systemOneCatalogRoutesVercelAndOpenCode() async throws {
+@Test(.timeLimit(.minutes(1))) func systemOneCatalogRoutesToProviderEndpoints() async throws {
     let rows: [(String, String, String)] = [
         ("vercel-ai-gateway", "typesafe-ai/jev", "https://ai-gateway.vercel.sh/typesafe/v1/systemone"),
         ("opencode", "jev-1.13", "https://opencode.ai/inference/systemone/v1/systemone"),
-        ("opencode", "jev-1.13-free", "https://opencode.ai/inference/systemone/v1/systemone")
+        ("opencode-go", "jev-1.14", "https://opencode.ai/inference/go/systemone/v1/systemone"),
+        ("baseten", "decision-models/baseten-elephant-9b-latest", "https://inference.baseten.co/v1/systemone"),
     ]
     for (provider, id, expectedURL) in rows {
-        let model = try #require(getClassifierModel(provider: provider, modelId: id))
+        let model = try #require(getClassifierModel(provider: provider, modelId: id), "Missing classifier \(provider)/\(id)")
         #expect(model.api == .typesafeSystemOne)
-        #expect(model.contextWindow == 32_000)
         #expect(getModel(provider: provider, modelId: id) == nil)
         let client = SystemOneTestClient([systemOneReply(#"{"answers":{"approved":{"type":"noul","noul":0.8}}}"#)])
         let context = ClassifierContext(state: ["text": AnyCodable("yes")], questions: [

@@ -292,7 +292,7 @@ import PiSwiftAI
     defer { try? FileManager.default.removeItem(atPath: dir) }
 
     let authStorage = AuthStorage(URL(fileURLWithPath: dir).appendingPathComponent("auth.json").path)
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     authStorage.setRuntimeApiKey(model.provider, "test-key")
 
     let customTool = CustomTool(

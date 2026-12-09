@@ -44,7 +44,7 @@ private func withTempDir(_ body: (String) async throws -> Void) async rethrows {
 }
 
 private func createSession(tempDir: String, hooks: [LoadedHook]) -> HookTestContext {
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-6")
     let agent = Agent(AgentOptions(
         initialState: AgentState(
             systemPrompt: "You are a helpful assistant. Be concise.",

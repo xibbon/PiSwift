@@ -90,7 +90,7 @@ private func startReviewSession(
     sessionManager: SessionManager? = nil,
     options: PiReviewOptions = PiReviewOptions()
 ) async throws -> ReviewSession {
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-6")
     let authStorage = AuthStorage(":memory:")
     authStorage.setRuntimeApiKey(model.provider, "test-key")
     // C1 U3: the SDK now throws; authorized follow-up test edit.

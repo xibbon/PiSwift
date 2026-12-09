@@ -23,7 +23,6 @@ public let modelNameCorrections: [ModelNameCorrection] = [
     // Version aliases: "(latest)" suggests the newest model across versions.
     ModelNameCorrection(provider: "anthropic", id: "claude-haiku-4-5", upstreamName: "Claude Haiku 4.5 (latest)", name: "Claude Haiku 4.5"),
     ModelNameCorrection(provider: "anthropic", id: "claude-opus-4-5", upstreamName: "Claude Opus 4.5 (latest)", name: "Claude Opus 4.5"),
-    ModelNameCorrection(provider: "anthropic", id: "claude-sonnet-4-5", upstreamName: "Claude Sonnet 4.5 (latest)", name: "Claude Sonnet 4.5"),
     ModelNameCorrection(provider: "cloudflare-ai-gateway", id: "claude-haiku-4-5", upstreamName: "Claude Haiku 4.5 (latest)", name: "Claude Haiku 4.5"),
     ModelNameCorrection(provider: "cloudflare-ai-gateway", id: "claude-opus-4-5", upstreamName: "Claude Opus 4.5 (latest)", name: "Claude Opus 4.5"),
     ModelNameCorrection(provider: "cloudflare-ai-gateway", id: "claude-sonnet-4-5", upstreamName: "Claude Sonnet 4.5 (latest)", name: "Claude Sonnet 4.5"),
@@ -31,7 +30,6 @@ public let modelNameCorrections: [ModelNameCorrection] = [
     // Dated snapshots: a date keeps names unique within the provider.
     ModelNameCorrection(provider: "anthropic", id: "claude-haiku-4-5-20251001", upstreamName: "Claude Haiku 4.5", name: "Claude Haiku 4.5 (2025-10-01)"),
     ModelNameCorrection(provider: "anthropic", id: "claude-opus-4-5-20251101", upstreamName: "Claude Opus 4.5", name: "Claude Opus 4.5 (2025-11-01)"),
-    ModelNameCorrection(provider: "anthropic", id: "claude-sonnet-4-5-20250929", upstreamName: "Claude Sonnet 4.5", name: "Claude Sonnet 4.5 (2025-09-29)"),
 ]
 
 private let modelNameCorrectionsByKey: [String: ModelNameCorrection] = Dictionary(

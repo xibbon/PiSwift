@@ -303,7 +303,7 @@ private struct EntryBuilder {
     let entries = loadLargeSessionEntries()
     let preparation = prepareCompaction(entries, DEFAULT_COMPACTION_SETTINGS)
     guard let prep = preparation else { return }
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-6")
     let result = try await compact(prep, model, apiKey)
     #expect(result.summary.count > 10)
     #expect(!result.firstKeptEntryId.isEmpty)

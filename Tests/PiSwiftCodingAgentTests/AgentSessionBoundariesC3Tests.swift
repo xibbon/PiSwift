@@ -42,7 +42,7 @@ private func c3Session(
     authStorage: AuthStorage? = nil,
     response: (@Sendable (Int, Model) -> AssistantMessage)? = nil
 ) -> AgentSession {
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let calls = LockedState(0)
     let agent = Agent(AgentOptions(
         initialState: AgentState(systemPrompt: "Test", model: model, tools: []),

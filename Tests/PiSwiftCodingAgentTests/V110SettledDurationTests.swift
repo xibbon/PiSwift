@@ -13,7 +13,7 @@ private func v110Assistant(_ model: Model, content: [ContentBlock] = [], reason:
 
 private func v110EventSession(_ api: HookAPI = HookAPI(), retry: Bool = false,
                              response: (@Sendable (Int, Model) -> AssistantMessage)? = nil) -> AgentSession {
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let calls = LockedState(0)
     let agent = Agent(AgentOptions(initialState: AgentState(systemPrompt: "Test", model: model, tools: []),
         streamFn: { model, _, _ in
@@ -169,7 +169,7 @@ private struct V110AbortObserverBashOperations: BashOperations {
     defer { try? FileManager.default.removeItem(at: directory) }
     let manager = SessionManager.create(directory.path, directory.path)
     manager.appendMessage(.user(UserMessage(content: .text("start"))))
-    manager.appendMessage(.assistant(v110Assistant(getModel(provider: .anthropic, modelId: "claude-sonnet-4-5"))))
+    manager.appendMessage(.assistant(v110Assistant(sonnet45TestModel)))
     for duration in [Int?.none, 37] {
         let message = ToolResultMessage(toolCallId: "call", toolName: "test", content: [], isError: false, durationMs: duration)
         manager.appendMessage(.toolResult(message))
@@ -177,7 +177,7 @@ private struct V110AbortObserverBashOperations: BashOperations {
         if let duration { #expect(json.hasSuffix("\"durationMs\":\(duration)}")) }
         else { #expect(!json.contains("durationMs")) }
         for event in [AgentEvent.messageEnd(message: .toolResult(message)),
-                      .turnEnd(message: .assistant(v110Assistant(getModel(provider: .anthropic, modelId: "claude-sonnet-4-5"))), toolResults: [message])] {
+                      .turnEnd(message: .assistant(v110Assistant(sonnet45TestModel)), toolResults: [message])] {
             let object = encodeSessionEvent(.agent(event))
             let result = (object["toolResults"] as? [[String: Any]])?.first ?? (object["message"] as? [String: Any])
             #expect(result?["durationMs"] as? Int == duration)
@@ -283,7 +283,7 @@ private enum V110CompactionError: Error, LocalizedError {
     defer { try? FileManager.default.removeItem(at: directory) }
     let observed = LockedState<[ToolExecutionEndEvent]>([])
     let auth = AuthStorage(":memory:")
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     auth.setRuntimeApiKey(model.provider, "test-key")
     var settings = Settings()
     settings.compaction = CompactionSettingsOverrides(enabled: false)

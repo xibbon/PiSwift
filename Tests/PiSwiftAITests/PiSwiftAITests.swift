@@ -6295,7 +6295,7 @@ struct ApiRegistryTests {
     #expect(completions.cacheRetention == .short)
     #expect(completions.sessionId == "session-1")
 
-    let anthropic = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let anthropic = sonnet45TestModel
     let anthropicOptions = mapAnthropicSimpleOptions(model: anthropic, context: normalizeContext(Context(messages: [.user(UserMessage(content: .text("hello")))])), options: options, apiKey: "key")
     #expect(anthropicOptions.timeoutMs == 2345)
     #expect(anthropicOptions.maxRetries == 2)
@@ -6506,8 +6506,8 @@ struct ApiRegistryTests {
     #expect(getProviders().count == 41)
     #expect(!getProviders().contains(.typesafe))
     #expect(getBuiltinProviders().contains(.typesafe))
-    #expect(allModels.count == 1630) // 2026-11-28 hydration, excluding Radius
-    #expect(compared == 1630) // 2026-11-28 hydration, excluding Radius
+    #expect(allModels.count == 1656) // 2026-12-09 hydration, excluding Radius
+    #expect(compared == 1656) // 2026-12-09 hydration, excluding Radius
     #expect(getProviders().contains(.antLing))
     #expect(getProviders().contains(.nvidia))
     #expect(getProviders().contains(.moonshotai))
@@ -6571,11 +6571,13 @@ struct ApiRegistryTests {
     let providers = getImageProviders()
     let models = getImageModels(provider: .openrouter)
     #expect(providers == [.openrouter])
-    #expect(models.count == 71) // 2026-11-28 hydration
-    #expect(compared == 71) // 2026-11-28 hydration
+    #expect(models.count == 78) // 2026-12-09 hydration
+    #expect(compared == 78) // 2026-12-09 hydration
+    #expect(models.filter { $0.api == .openrouterImages }.count == 58)
+    #expect(models.filter { $0.api == .openrouterChatImages }.count == 20)
 
     let model = getImageModel(provider: .openrouter, modelId: "google/gemini-3-pro-image-preview")
-    #expect(model.api == .openrouterImages)
+    #expect(model.api == .openrouterChatImages)
     #expect(model.provider == "openrouter")
     #expect(model.input == [.image, .text])
     #expect(model.output == [.image, .text])
@@ -6586,8 +6588,8 @@ struct ApiRegistryTests {
     let upstream = try loadJSONResource("upstream-classifier-models.generated")
     #expect(Set(ClassifierModelsData.keys) == Set(upstream.keys))
     #expect(ClassifierModelsData.mapValues(\.count) == [
-        "cloudflare-workers-ai": 5, "github-copilot": 2, "openai": 1, "opencode": 2,
-        "openrouter": 45, "typesafe": 1, "vercel-ai-gateway": 27,
+        "baseten": 5, "cloudflare-workers-ai": 5, "github-copilot": 2, "openai": 1,
+        "opencode": 5, "opencode-go": 3, "openrouter": 48, "typesafe": 1, "vercel-ai-gateway": 27,
     ])
     #expect(Set(ClassifierModelsData["cloudflare-workers-ai"]?.keys.map { $0 } ?? []) == Set([
         "@cf/cloudflare/clef", "@cf/cloudflare/clef-flash", "@cf/cloudflare/clef-omni",
@@ -6613,7 +6615,7 @@ struct ApiRegistryTests {
             switch provider {
             case "cloudflare-workers-ai":
                 expectedCompat = SystemOneCompat(imageInput: modelId.hasPrefix("@cf/cloudflare/clef") ? .images : .assets)
-            case "openrouter":
+            case "baseten", "opencode", "opencode-go", "openrouter":
                 expectedCompat = SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
             case "typesafe":
                 expectedCompat = SystemOneCompat(imageInput: .assets, sendImageOptInHeader: true)
@@ -6626,7 +6628,7 @@ struct ApiRegistryTests {
             compared += 1
         }
     }
-    #expect(compared == 83) // 2026-11-28 hydration
+    #expect(compared == 97) // 2026-12-09 hydration
     #expect(getClassifierModel(provider: "typesafe", modelId: "jev-latest")?.api == .typesafeSystemOne)
     #expect(getClassifierModel(provider: "cloudflare-workers-ai", modelId: "typesafe/jev")?.contextWindow == 32000)
 }

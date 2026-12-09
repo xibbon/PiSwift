@@ -65,7 +65,7 @@ private func c6SessionFile(_ directory: URL, name: String, id: String, modified:
         return InputEventResult.transform(text: "transformed: \(input.text)")
     }]], isExtension: true)
     let runner = HookRunner([hook], "/tmp", manager, registry)
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let agent = Agent(AgentOptions(initialState: AgentState(systemPrompt: "test", model: model),
         streamFn: { _, _, options in
             let stream = AssistantMessageEventStream()

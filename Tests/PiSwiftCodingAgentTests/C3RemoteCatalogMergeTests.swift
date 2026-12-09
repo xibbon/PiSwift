@@ -8,10 +8,25 @@ private func c3MergeChat(_ id: String, _ name: String, provider: String = "c3-ca
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0), contextWindow: 1000, maxTokens: 100)
 }
 
-private func c3MergeImage(_ id: String, _ name: String, provider: String = "c3-catalog") -> AnyModel {
-    .image(ImageModel(id: id, name: name, api: .openrouterImages, provider: provider,
+private func c3MergeImage(_ id: String, _ name: String, provider: String = "c3-catalog", api: ImageApi = .openrouterImages) -> AnyModel {
+    .image(ImageModel(id: id, name: name, api: api, provider: provider,
         baseUrl: "https://catalog.invalid", input: [.text], output: [.image],
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0)))
+}
+
+// v1.8.0 remote-catalog-provider.test.ts:402.
+@Test(.timeLimit(.minutes(1))) func c3MixedSavedImageListKeepsBothRoutes() async throws {
+    let saved: [AnyModel] = [c3MergeImage("chat", "Chat image", provider: "openrouter", api: .openrouterChatImages),
+                             c3MergeImage("dedicated", "Dedicated image", provider: "openrouter")]
+    let store = InMemoryCodingAgentModelsStore(entries: ["openrouter": ModelsStoreEntry(models: saved)])
+    let registry = ModelRegistry(AuthStorage.inMemory(), modelsStore: store, networkEnabled: false)
+    let refresh = await registry.refresh(.init(allowNetwork: false, providers: ["openrouter"]))
+    #expect(refresh.errors.isEmpty)
+    #expect(try a3ModelJSON(registry.getAllModels(provider: "openrouter")) == a3ModelJSON(saved))
+    let chat = try #require(registry.getModelOfType(.image, provider: "openrouter", modelId: "chat"))
+    let dedicated = try #require(registry.getModelOfType(.image, provider: "openrouter", modelId: "dedicated"))
+    #expect(hasApi(chat, api: .openrouterChatImages))
+    #expect(hasApi(dedicated, api: .openrouterImages))
 }
 
 private func c3MergeClassifier(_ id: String, _ name: String) -> AnyModel {

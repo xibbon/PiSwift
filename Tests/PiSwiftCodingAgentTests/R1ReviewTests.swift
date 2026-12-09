@@ -28,7 +28,7 @@ import Testing
     auth.set("anthropic", credential: .apiKey(ApiKeyCredential(
         key: "!printf run >> '\(marker.path)'; printf token")))
     let registry = ModelRegistry(auth, nil, modelsStore: InMemoryModelsStore(), networkEnabled: false)
-    let model = try #require(registry.find("anthropic", "claude-sonnet-4-5"))
+    let model = try #require(registry.find("anthropic", "claude-sonnet-4-6"))
     #expect(!registry.hasConfiguredAuth(model))
     #expect(!FileManager.default.fileExists(atPath: marker.path))
     await registry.resolveUnknownStoredProviderAuth()

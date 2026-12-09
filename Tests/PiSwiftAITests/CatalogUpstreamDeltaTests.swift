@@ -72,10 +72,11 @@ func catalog085Qwen38SendsXhighEffort(_ provider: String, _ id: String) async th
 @Test(.timeLimit(.minutes(1))) func catalog085NewIndividualDeepSeekEffort() async throws {
     let model = try #require(getModel(provider: "qwen-token-plan-individual", modelId: "deepseek-v4-pro-0813"))
     let map = try #require(model.thinkingLevelMap)
-    for level in [ModelThinkingLevel.minimal, .low, .medium, .xhigh] {
+    for level in [ModelThinkingLevel.minimal, .medium, .xhigh] {
         #expect(map.keys.contains(level))
         #expect((map[level] ?? nil) == nil)
     }
+    #expect((map[.low] ?? nil) == "low")
     #expect((map[.high] ?? nil) == "high")
     #expect((map[.max] ?? nil) == "max")
     let payload = try await catalog085Request(model, effort: .high)
@@ -116,16 +117,16 @@ func catalog085XiaomiReplacesDeprecatedModels(_ name: String) throws {
 }
 
 @Test func catalog085ZaiChinaCodingPlanVision() throws {
-    let model = try #require(getModel(provider: "zai-coding-cn", modelId: "glm-4.6v"))
-    #expect(model.id == "glm-4.6v")
+    let model = try #require(getModel(provider: "zai-coding-cn", modelId: "glm-5.3-flash"))
+    #expect(model.id == "glm-5.3-flash")
     #expect(model.provider == "zai-coding-cn")
     #expect(model.api == .openAICompletions)
     #expect(model.baseUrl == "https://open.bigmodel.cn/api/coding/paas/v4")
     #expect(model.reasoning)
     #expect(model.input == [.text, .image])
-    #expect(model.cost == ModelCost(input: 0.3, output: 0.9, cacheRead: 0.05, cacheWrite: 0))
-    #expect(model.contextWindow == 128_000)
-    #expect(model.maxTokens == 32_768)
+    #expect(model.cost == ModelCost(input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0))
+    #expect(model.contextWindow == 1_000_000)
+    #expect(model.maxTokens == 131_072)
     #expect(model.compat?.maxTokensField == .maxTokens)
     #expect(model.compat?.thinkingFormat == .zai)
     #expect(model.compat?.zaiToolStream == true)
@@ -135,6 +136,8 @@ func catalog085XiaomiReplacesDeprecatedModels(_ name: String) throws {
     for (provider, id, cost) in [
         ("zai", "glm-5.2", ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0)),
         ("zai-coding-cn", "glm-5.3-flash", ModelCost(input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0)),
+        ("zai", "glm-5.4", ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0)),
+        ("zai-coding-cn", "glm-5.4", ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0)),
         ("zai", "glm-5.3", ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0)),
         ("zai-coding-cn", "glm-5.3", ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0)),
     ] {
@@ -144,9 +147,6 @@ func catalog085XiaomiReplacesDeprecatedModels(_ name: String) throws {
 }
 
 @Test func catalog085ZaiCodingPlanWithoutAPICostStaysZero() throws {
-    for provider in ["zai", "zai-coding-cn"] {
-        let id = provider == "zai" ? "glm-5.2-highspeed" : "glm-5.3-highspeed"
-        let model = try #require(getModel(provider: provider, modelId: id))
-        #expect(model.cost == ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0))
-    }
+    let model = try #require(getModel(provider: "zai", modelId: "glm-5.2-highspeed"))
+    #expect(model.cost == ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0))
 }

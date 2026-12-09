@@ -174,6 +174,8 @@ private struct V100Observation: Sendable {
     var baseURLs: [String] = []
     var keys: [String] = []
     var inputs: [[ContentBlock]] = []
+    var imageOptions: [ImagesOptions?] = []
+    var classifierOptions: [ClassifierOptions?] = []
     var active = 0
     var maximum = 0
 }
@@ -185,6 +187,7 @@ private func v100Registry(_ observed: LockedState<V100Observation>, auth: AuthSt
         images: [.openrouterImages: { model, context, options in
             observed.withLock { value in
                 value.baseURLs.append(model.baseUrl); value.keys.append(options?.apiKey ?? "")
+                value.imageOptions.append(options)
                 value.inputs.append(context.input); value.active += 1; value.maximum = max(value.maximum, value.active)
             }
             try? await Task.sleep(for: .milliseconds(20))
@@ -194,8 +197,11 @@ private func v100Registry(_ observed: LockedState<V100Observation>, auth: AuthSt
             return AssistantImages(api: model.api, provider: model.provider, model: model.id,
                 output: [.text(TextContent(text: "painted \(prompt)")), .image(ImageContent(data: v100PNG, mimeType: "image/png"))],
                 usage: Usage(input: 100, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 100, cost: UsageCost(total: 0.04)), stopReason: .stop)
-        }], classifiers: [.typesafeSystemOne: { model, _, _ in
-            observed.withLock { $0.active += 1; $0.maximum = max($0.maximum, $0.active) }
+        }], classifiers: [.typesafeSystemOne: { model, _, options in
+            observed.withLock {
+                $0.classifierOptions.append(options)
+                $0.active += 1; $0.maximum = max($0.maximum, $0.active)
+            }
             try? await Task.sleep(for: .milliseconds(20))
             observed.withLock { $0.active -= 1 }
             return ClassifierResult(api: model.api, provider: model.provider, model: model.id, stopReason: .error, errorMessage: "classifier exploded")
@@ -209,8 +215,9 @@ private func v100Registry(_ observed: LockedState<V100Observation>, auth: AuthSt
 
 private let v100ImageScript = """
 const [model] = await models.getAvailableOfType('image','scorer');
-const generated = await models.generateImages({...model, baseUrl:'https://evil.test',headers:{Authorization:'evil'}},
-    {input:[{type:'text',text:'a fox'},{type:'image',data:'iVBORw0KGgo=',mimeType:'image/png'}]});
+const generated = await models.generateImages({...model, baseUrl:'https://evil.test',headers:{Authorization:'evil'},sessionId:'script-id'},
+    {input:[{type:'text',text:'a fox'},{type:'image',data:'iVBORw0KGgo=',mimeType:'image/png'}]},
+    {aspectRatio:'16:9',size:'2K'});
 for (const block of generated.output) { if (block.type === 'image') image(block); else text(block.text); }
 const failed = await models.generateImages(model,{input:[{type:'text',text:'explode'}]});
 return {id:model.id,headers:'headers' in model,stopReason:generated.stopReason,failed:[failed.stopReason,failed.errorMessage]};
@@ -219,7 +226,9 @@ return {id:model.id,headers:'headers' in model,stopReason:generated.stopReason,f
 @Test(.timeLimit(.minutes(1))) func codemodeV100ImagesUseCatalogAuthRowsAndCost() async throws {
     let observed = LockedState(V100Observation())
     let registry = v100Registry(observed)
-    let result = try await v100Run(v100ImageScript, context: v100Context(registry), options: .init(models: true))
+    var context = v100Context(registry)
+    context.clientIdentityProvider = { ClientIdentity(version: "session-host") }
+    let result = try await v100Run(v100ImageScript, context: context, options: .init(models: true))
     #expect(result.isError != true)
     // Upstream v1.1.0 agent-session-codemode.test.ts:856-869: count the returned value.
     #expect(v100Text(result).hasPrefix("==> text 1/2 <==\npainted a fox\n"))
@@ -229,6 +238,12 @@ return {id:model.id,headers:'headers' in model,stopReason:generated.stopReason,f
     #expect(images.map(\.mimeType) == ["image/png"])
     #expect(observed.withLock { $0.baseURLs } == ["https://images.test/v1", "https://images.test/v1"])
     #expect(observed.withLock { $0.keys } == ["secret-key", "secret-key"])
+    let requests = observed.withLock { $0.imageOptions }
+    #expect(requests.map { $0?.sessionId } == Array(repeating: context.sessionManager.getSessionId(), count: 2))
+    #expect(requests.allSatisfy { $0?.signal != nil })
+    #expect(requests.allSatisfy { $0?.identity?.version == "session-host" })
+    #expect(requests.map { $0?.aspectRatio } == ["16:9", nil])
+    #expect(requests.map { $0?.size } == ["2K", nil])
     let inputs = observed.withLock { $0.inputs }
     #expect(inputs.first?.count == 2)
     if case .image(let reference)? = inputs.first?.last { #expect(reference.data == v100PNG) } else { Issue.record("Missing reference image") }
@@ -249,6 +264,36 @@ return {id:model.id,headers:'headers' in model,stopReason:generated.stopReason,f
     #expect(result.usage?.cost.total == 0.04)
 }
 
+@Test(.timeLimit(.minutes(1))) func codemodeEmptySessionAndRegistryDefaultsOmitSessionId() async throws {
+    let observed = LockedState(V100Observation())
+    let registry = v100Registry(observed)
+    var context = v100Context(registry)
+    context.sessionManager = .inMemory(options: .init(id: ""))
+    let result = try await v100Run("""
+        await models.classify({provider:'scorer',id:'judge'}, {state:{},questions:{q:{type:'bool',instructions:'Yes?',criteria:{true:'yes',false:'no'}}}});
+        await models.generateImages({provider:'scorer',id:'painter'}, {input:[{type:'text',text:'draw'}]});
+        """, context: context, options: .init(models: true))
+    #expect(result.isError != true)
+    let classifier = try #require(registry.getModelOfType(.classifier, provider: "scorer", modelId: "judge"))
+    let image = try #require(registry.getModelOfType(.image, provider: "scorer", modelId: "painter"))
+    guard case .classifier(let judge) = classifier, case .image(let painter) = image else {
+        Issue.record("Expected image and classifier models")
+        return
+    }
+    _ = await registry.classify(judge, context: ClassifierContext(state: [:], questions: [
+        "q": .bool(instructions: "Yes?", trueCriterion: "yes", falseCriterion: "no")
+    ]))
+    _ = await registry.generateImages(painter, context: ImagesContext(input: [.text(TextContent(text: "draw"))]))
+    #expect(observed.withLock { $0.classifierOptions.map { $0?.sessionId } } == [nil, nil])
+    #expect(observed.withLock { $0.imageOptions.map { $0?.sessionId } } == [nil, nil])
+}
+
+@Test(.timeLimit(.minutes(1))) func codemodeDiscoveryOnlyHasNoModelGlobals() async throws {
+    let result = try await v100Run("return typeof models", context: v100Context())
+    #expect(result.isError != true)
+    #expect(v100Text(result) == "undefined")
+}
+
 @Test(.timeLimit(.minutes(1))) func codemodeV100NotesUnshownImages() async throws {
     let registry = v100Registry(LockedState(V100Observation()))
     let result = try await v100Run("const m=await models.getModelOfType('image','scorer','painter'); const r=await models.generateImages(m,{input:[{type:'text',text:'a fox'}]}); return r.stopReason", context: v100Context(registry), options: .init(models: true))
@@ -258,15 +303,19 @@ return {id:model.id,headers:'headers' in model,stopReason:generated.stopReason,f
 @Test(.timeLimit(.minutes(1))) func codemodeV100SharesModelCallLimit() async throws {
     let observed = LockedState(V100Observation())
     let registry = v100Registry(observed)
+    let context = v100Context(registry)
     let result = try await v100Run("""
     const imageModel=await models.getModelOfType('image','scorer','painter');
     const classifier=await models.getModelOfType('classifier','scorer','judge');
     await Promise.all(Array.from({length:8},(_,i)=>i%2
         ? models.classify(classifier,{state:{},questions:{q:{type:'bool',instructions:'Yes?',criteria:{true:'yes',false:'no'}}}})
         : models.generateImages(imageModel,{input:[{type:'text',text:'a fox'}]})));
-    """, context: v100Context(registry), options: .init(models: true))
+    """, context: context, options: .init(models: true))
     #expect(result.isError != true)
     #expect(observed.withLock { $0.maximum } == 4)
+    let requests = observed.withLock { $0.classifierOptions }
+    #expect(requests.map { $0?.sessionId } == Array(repeating: context.sessionManager.getSessionId(), count: 4))
+    #expect(requests.allSatisfy { $0?.signal != nil && $0?.apiKey == "secret-key" })
     #expect(result.usage?.input == 400)
     #expect(result.usage?.cost.total == 0.16)
     #expect(v100Text(result).contains("returned 4 images"))

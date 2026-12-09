@@ -1,5 +1,5 @@
 {
-  "tag": "v1.7.0",
+  "tag": "v1.8.0",
   "source": "packages/coding-agent/src/core/model-resolver.ts",
   "entries": [
     [
@@ -116,7 +116,7 @@
     ],
     [
       "opencode",
-      "kimi-k2.7-code"
+      "kimi-k3.1-pro"
     ],
     [
       "opencode-go",

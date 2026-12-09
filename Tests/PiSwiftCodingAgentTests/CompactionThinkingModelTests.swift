@@ -7,7 +7,7 @@ import PiSwiftCodingAgent
     let apiKey = await resolveApiKey("anthropic") ?? API_KEY
     guard let apiKey else { return }
 
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = getModel(provider: .anthropic, modelId: "claude-haiku-4-5")
     let ctx = createTestSession(options: TestSessionOptions(model: model, thinkingLevel: .high, apiKey: apiKey))
     defer { ctx.cleanup() }
 

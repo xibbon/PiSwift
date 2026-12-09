@@ -116,6 +116,18 @@ func assistantMsg(_ text: String, timestamp: Int64 = Int64(Date().timeIntervalSi
     return .assistant(msg)
 }
 
+// Keep the original budget-based thinking and context limits for the mock session.
+let sonnet45TestModel = Model(
+    id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5", api: .anthropicMessages,
+    provider: "anthropic", baseUrl: "https://api.anthropic.com", reasoning: true, input: [.text, .image],
+    cost: ModelCost(input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75),
+    contextWindow: 200_000, maxTokens: 64_000, compat: OpenAICompat(supportsStrictTools: true),
+    inputLimits: ModelInputLimits(maxRequestBytes: 33_554_432, images: ModelImageInputLimits(
+        resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4_718_592, jpegQuality: 80),
+        maxPerRequest: 100)),
+    promptCache: ModelPromptCache(short: 300, long: 3600)
+)
+
 struct TestSessionOptions {
     var inMemory: Bool = false
     var systemPrompt: String?
@@ -139,7 +151,7 @@ func createTestSession(options: TestSessionOptions = TestSessionOptions()) -> Te
     try? FileManager.default.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
 
     let apiKey = options.apiKey ?? API_KEY
-    let model = options.model ?? getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = options.model ?? getModel(provider: .anthropic, modelId: "claude-sonnet-4-6")
     let thinkingLevel: AgentThinkingLevel = options.thinkingLevel ?? .off
     let agent = Agent(AgentOptions(
         initialState: AgentState(

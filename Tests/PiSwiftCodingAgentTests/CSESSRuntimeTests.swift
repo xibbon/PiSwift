@@ -141,7 +141,7 @@ struct CSESSRuntimeTests {
                 stopReason: .stop)))
             return events
         }
-        let reasoning = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+        let reasoning = sonnet45TestModel
         let nonreasoning = getModel(provider: .openai, modelId: "gpt-4o-mini")
         for (model, level): (Model, PiSwiftAI.ThinkingLevel?) in [
             (reasoning, .xhigh), (reasoning, nil), (nonreasoning, .high)
@@ -316,7 +316,7 @@ struct CSESSRuntimeTests {
     func recordsLiveThinkingLevelOnNewBranch() async throws {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+        let model = sonnet45TestModel
         let agentSession = try await session(dir.path, model: model)
         defer { agentSession.dispose() }
         installReplyStream(agentSession)
@@ -380,7 +380,7 @@ struct CSESSRuntimeTests {
     func doesNotRecordClampedThinkingLevel() async throws {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+        let model = sonnet45TestModel
         let agentSession = try await session(dir.path, model: model)
         defer { agentSession.dispose() }
         installReplyStream(agentSession)
@@ -481,7 +481,7 @@ struct CSESSRuntimeTests {
     func commandReloadLeavesRunningToolIntact() async throws {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+        let model = sonnet45TestModel
         let gate = CSESSGate()
         let started = LockedState(false)
         let contextStayedActive = LockedState(false)
@@ -807,7 +807,7 @@ struct CSESSRuntimeTests {
     func disposeWaitsForAbortedToolResult() async throws {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+        let model = sonnet45TestModel
         let started = LockedState(false)
         struct ToolAborted: LocalizedError { var errorDescription: String? { "Operation aborted" } }
         let tool = AgentTool(label: "Wait", name: "wait", description: "Wait until aborted",
@@ -869,7 +869,7 @@ struct CSESSRuntimeTests {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let outside = getModel(provider: .openai, modelId: "gpt-4o-mini")
-        let only = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+        let only = getModel(provider: .anthropic, modelId: "claude-sonnet-4-6")
         let agentSession = try await session(dir.path, model: outside, scope: [ScopedModel(model: only)])
         defer { agentSession.dispose() }
         agentSession.modelRegistry.authStorage.setRuntimeApiKey(only.provider, "test")

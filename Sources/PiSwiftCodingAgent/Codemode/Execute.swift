@@ -555,7 +555,7 @@ private func toolSearchSummaryDescription(_ description: String) -> String {
 
 private func handleGlobal(_ call: CodemodeRuntimeCall, callable: [AgentTool],
                           samples: [String: String], options: CodemodeToolOptions,
-                          modelRuntime: (any CodemodeModelRuntime)?, state: CodemodeCallState,
+                          modelRuntime: (any CodemodeModelRuntime)?, sessionId: String?, state: CodemodeCallState,
                           limit: ClassifyLimit, clientIdentityProvider: ClientIdentityProvider? = nil) async -> CodemodeRuntimeReply {
     if ["searchTools", "describeTool", "describeNamespace"].contains(call.name) {
         options.recordDiscoveryCall?(call.name)
@@ -686,14 +686,15 @@ private func handleGlobal(_ call: CodemodeRuntimeCall, callable: [AgentTool],
                 let usage: Usage?
                 switch resolved {
                 case .classifier(let model):
-                    let result = await models.classify(model, context: classifier!, options: ClassifierOptions(signal: call.signal, identity: clientIdentityProvider?()))
+                    let result = await models.classify(model, context: classifier!, options: ClassifierOptions(
+                        signal: call.signal, identity: clientIdentityProvider?(), sessionId: sessionId))
                     reply = classifierResult(result)
                     stopReason = result.stopReason.rawValue
                     errorMessage = result.errorMessage
                     usage = result.usage
                 case .image(let model):
                     let result = await models.generateImages(model, context: images!, options: ImagesOptions(
-                        aspectRatio: imageOptions.0, size: imageOptions.1,
+                        aspectRatio: imageOptions.0, size: imageOptions.1, sessionId: sessionId,
                         signal: call.signal, identity: clientIdentityProvider?()))
                     await state.addGeneratedImages(result.output.filter { if case .image = $0 { return true }; return false }.count)
                     reply = imagesResult(result)
@@ -759,6 +760,7 @@ public func executeCodemode(toolCallId: String, params: [String: AnyCodable],
     }, uniquingKeysWith: { first, _ in first })
     let runtimeTools = callable.map { CodemodeRuntimeTool(name: $0.name, description: samples[$0.name] ?? "") }
     let modelRuntime = options.modelRuntime ?? context?.modelRegistry
+    let sessionId = context.map { $0.sessionManager.getSessionId() }.flatMap { $0.isEmpty ? nil : $0 }
     var globals = [CodemodeRuntimeGlobal(name: "searchTools", spread: true),
                    CodemodeRuntimeGlobal(name: "describeTool", spread: true),
                    CodemodeRuntimeGlobal(name: "describeNamespace", spread: true)]
@@ -791,7 +793,7 @@ public func executeCodemode(toolCallId: String, params: [String: AnyCodable],
                 return await handleTool(call, tool: byName[call.name], context: context, state: state, options: options)
             case .global:
                 return await handleGlobal(call, callable: callable, samples: samples, options: options,
-                                          modelRuntime: modelRuntime, state: state, limit: limit,
+                                          modelRuntime: modelRuntime, sessionId: sessionId, state: state, limit: limit,
                                           clientIdentityProvider: context?.clientIdentityProvider)
             }
         })

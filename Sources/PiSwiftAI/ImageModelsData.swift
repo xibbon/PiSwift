@@ -8,6 +8,17 @@ internal let ImageModelsData: [String: [String: ImageModel]] = [
 ]
 
 private let providerModels_image_openrouter: [String: ImageModel] = [
+    "black-forest-labs/flux-3-1-image": ImageModel(
+        id: "black-forest-labs/flux-3-1-image",
+        name: "Black Forest Labs: FLUX 3.1 Image",
+        api: .openrouterImages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.text, .image],
+        output: [.image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: 1.796407),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "black-forest-labs/flux-3-image": ImageModel(
         id: "black-forest-labs/flux-3-image",
         name: "Black Forest Labs: FLUX 3 Image",
@@ -132,7 +143,7 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
     "google/gemini-2.5-flash-image": ImageModel(
         id: "google/gemini-2.5-flash-image",
         name: "Google: Nano Banana (Gemini 2.5 Flash Image)",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.image, .text],
@@ -143,7 +154,7 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
     "google/gemini-3-pro-image": ImageModel(
         id: "google/gemini-3-pro-image",
         name: "Google: Nano Banana Pro (Gemini 3 Pro Image)",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.image, .text],
@@ -154,7 +165,7 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
     "google/gemini-3-pro-image-preview": ImageModel(
         id: "google/gemini-3-pro-image-preview",
         name: "Google: Nano Banana Pro (Gemini 3 Pro Image Preview)",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.image, .text],
@@ -165,7 +176,7 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
     "google/gemini-3.1-flash-image": ImageModel(
         id: "google/gemini-3.1-flash-image",
         name: "Google: Nano Banana 2 (Gemini 3.1 Flash Image)",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.image, .text],
@@ -176,7 +187,7 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
     "google/gemini-3.1-flash-image-preview": ImageModel(
         id: "google/gemini-3.1-flash-image-preview",
         name: "Google: Nano Banana 2 (Gemini 3.1 Flash Image Preview)",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.image, .text],
@@ -187,7 +198,7 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
     "google/gemini-3.1-flash-lite-image": ImageModel(
         id: "google/gemini-3.1-flash-lite-image",
         name: "Google: Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image)",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.image, .text],
@@ -195,10 +206,43 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
         cost: ModelCost(input: 0.25, output: 1.5, cacheRead: 0, cacheWrite: 0, imageOutput: 30),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "google/gemini-3.1-flash-lite-image:batch": ImageModel(
+        id: "google/gemini-3.1-flash-lite-image:batch",
+        name: "Google: Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image) (batch)",
+        api: .openrouterChatImages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.image, .text],
+        output: [.image, .text],
+        cost: ModelCost(input: 0.125, output: 0.75, cacheRead: 0.0125, cacheWrite: 0, imageOutput: 15),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "google/gemini-nano-banana-2.1": ImageModel(
         id: "google/gemini-nano-banana-2.1",
         name: "Google: Nano Banana 2.1",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.image, .text],
+        output: [.image, .text],
+        cost: ModelCost(input: 1.5, output: 7.5, cacheRead: 0, cacheWrite: 0, imageOutput: 30),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "google/gemini-nano-banana-2.1:batch": ImageModel(
+        id: "google/gemini-nano-banana-2.1:batch",
+        name: "Google: Nano Banana 2.1 (batch)",
+        api: .openrouterChatImages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.image, .text],
+        output: [.image, .text],
+        cost: ModelCost(input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0, imageOutput: 15),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "google/gemini-nano-banana-3": ImageModel(
+        id: "google/gemini-nano-banana-3",
+        name: "Google: Nano Banana 3",
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.image, .text],
@@ -330,56 +374,23 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
     "openai/gpt-5-image": ImageModel(
         id: "openai/gpt-5-image",
         name: "OpenAI: GPT-5 Image",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.image, .text],
         output: [.image, .text],
         cost: ModelCost(input: 10, output: 10, cacheRead: 1.25, cacheWrite: 0, imageOutput: 40),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "openai/gpt-5-image-mini": ImageModel(
-        id: "openai/gpt-5-image-mini",
-        name: "OpenAI: GPT-5 Image Mini",
-        api: .openrouterImages,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        input: [.image, .text],
-        output: [.image, .text],
-        cost: ModelCost(input: 2.5, output: 2, cacheRead: 0.25, cacheWrite: 0, imageOutput: 8),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "openai/gpt-5.4-image-2": ImageModel(
         id: "openai/gpt-5.4-image-2",
         name: "OpenAI: GPT-5.4 Image 2",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.image, .text],
         output: [.image, .text],
         cost: ModelCost(input: 8, output: 15, cacheRead: 2, cacheWrite: 0, imageOutput: 30),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "openai/gpt-image-1": ImageModel(
-        id: "openai/gpt-image-1",
-        name: "OpenAI: GPT Image 1",
-        api: .openrouterImages,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        input: [.text, .image],
-        output: [.image],
-        cost: ModelCost(input: 10, output: 10, cacheRead: 1.25, cacheWrite: 0, imageOutput: 40),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "openai/gpt-image-1-mini": ImageModel(
-        id: "openai/gpt-image-1-mini",
-        name: "OpenAI: GPT Image 1 Mini",
-        api: .openrouterImages,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        input: [.text, .image],
-        output: [.image],
-        cost: ModelCost(input: 2.5, output: 2.5, cacheRead: 0.25, cacheWrite: 0, imageOutput: 8),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "openai/gpt-image-2": ImageModel(
@@ -404,6 +415,17 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
         cost: ModelCost(input: 8, output: 8, cacheRead: 2, cacheWrite: 0, imageOutput: 30),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "openai/gpt-image-2.5-flare:batch": ImageModel(
+        id: "openai/gpt-image-2.5-flare:batch",
+        name: "OpenAI: GPT Image 2.5 Flare (batch)",
+        api: .openrouterChatImages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.text, .image],
+        output: [.image],
+        cost: ModelCost(input: 4, output: 4, cacheRead: 1, cacheWrite: 4, imageOutput: 15),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "openai/gpt-image-2.5-sunburst": ImageModel(
         id: "openai/gpt-image-2.5-sunburst",
         name: "OpenAI: GPT Image 2.5 Sunburst",
@@ -413,6 +435,17 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
         input: [.text, .image],
         output: [.image],
         cost: ModelCost(input: 8, output: 8, cacheRead: 2, cacheWrite: 0, imageOutput: 30),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "openai/gpt-image-2.5-sunburst:batch": ImageModel(
+        id: "openai/gpt-image-2.5-sunburst:batch",
+        name: "OpenAI: GPT Image 2.5 Sunburst (batch)",
+        api: .openrouterChatImages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.text, .image],
+        output: [.image],
+        cost: ModelCost(input: 4, output: 4, cacheRead: 1, cacheWrite: 4, imageOutput: 15),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "openai/gpt-image-2.6-flare": ImageModel(
@@ -426,6 +459,17 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
         cost: ModelCost(input: 8, output: 8, cacheRead: 2, cacheWrite: 10, imageOutput: 30),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "openai/gpt-image-2.6-flare:batch": ImageModel(
+        id: "openai/gpt-image-2.6-flare:batch",
+        name: "OpenAI: GPT Image 2.6 Flare (batch)",
+        api: .openrouterChatImages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.text, .image],
+        output: [.image],
+        cost: ModelCost(input: 4, output: 4, cacheRead: 1, cacheWrite: 5, imageOutput: 15),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "openai/gpt-image-2.6-sunburst": ImageModel(
         id: "openai/gpt-image-2.6-sunburst",
         name: "OpenAI: GPT Image 2.6 Sunburst",
@@ -437,10 +481,21 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
         cost: ModelCost(input: 8, output: 8, cacheRead: 2, cacheWrite: 10, imageOutput: 30),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "openai/gpt-image-2.6-sunburst:batch": ImageModel(
+        id: "openai/gpt-image-2.6-sunburst:batch",
+        name: "OpenAI: GPT Image 2.6 Sunburst (batch)",
+        api: .openrouterChatImages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.text, .image],
+        output: [.image],
+        cost: ModelCost(input: 4, output: 4, cacheRead: 1, cacheWrite: 5, imageOutput: 15),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "openrouter/auto": ImageModel(
         id: "openrouter/auto",
         name: "Auto Router",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.text, .image],
@@ -451,7 +506,7 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
     "openrouter/auto-beta": ImageModel(
         id: "openrouter/auto-beta",
         name: "Auto Router (Beta)",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.text, .image],
@@ -462,7 +517,7 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
     "openrouter/auto-code": ImageModel(
         id: "openrouter/auto-code",
         name: "Auto Code",
-        api: .openrouterImages,
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.text, .image],
@@ -513,6 +568,16 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
         output: [.image],
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: 9.580838),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "recraft/recraft-v2": ImageModel(
+        id: "recraft/recraft-v2",
+        name: "Recraft: Recraft V2",
+        api: .openrouterImages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.text],
+        output: [.image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: 5.269461)
     ),
     "recraft/recraft-v3": ImageModel(
         id: "recraft/recraft-v3",
@@ -779,6 +844,17 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
         id: "x-ai/grok-imagine-image-2.0",
         name: "xAI: Grok Imagine Image 2.0",
         api: .openrouterImages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.text, .image],
+        output: [.image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: 9.580838),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "x-ai/grok-imagine-image-2.0:batch": ImageModel(
+        id: "x-ai/grok-imagine-image-2.0:batch",
+        name: "xAI: Grok Imagine Image 2.0 (batch)",
+        api: .openrouterChatImages,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.text, .image],

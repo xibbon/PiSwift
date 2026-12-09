@@ -251,7 +251,7 @@ public struct RemoteCatalogProvider: Sendable {
             throw RemoteCatalogError.invalidCatalog(providerId)
         }
         let entry = ModelsStoreEntry(
-            models: refreshed.models,
+            models: mergeModels(baseline: [], dynamic: refreshed.models),
             lastModified: header("last-modified", in: response.headers)
                 .flatMap(parseHTTPDate)
                 .map { $0.timeIntervalSince1970 * 1_000 } ?? 0,
@@ -271,7 +271,7 @@ public struct RemoteCatalogProvider: Sendable {
         personalize: PersonalizeCatalog
     ) async throws {
         // A saved personalized list is complete, even when older than the built-in data.
-        let restored = (context.stored?.models ?? []).filter { $0.provider == providerId }
+        let restored = migrateOpenRouterChatImages((context.stored?.models ?? []).filter { $0.provider == providerId })
         guard await context.publish(ModelsPublication(update: {
             updateOverlay(restored)
         })) else { return }
@@ -288,13 +288,14 @@ public struct RemoteCatalogProvider: Sendable {
             guard (200..<300).contains(response.statusCode) else {
                 throw RemoteCatalogError.requestFailed(providerId: providerId, statusCode: response.statusCode)
             }
-            let catalog = try parseCatalog(response.body)
+            let catalog = try parseCatalog(response.body, personalized: true)
             if catalog.models.isEmpty, catalog.entries > 0 {
                 throw RemoteCatalogError.invalidCatalog(providerId)
             }
             let lastModified = header("last-modified", in: response.headers)
                 .flatMap(parseHTTPDate).map { $0.timeIntervalSince1970 * 1_000 } ?? 0
-            remote = remoteModels(ModelsStoreEntry(models: catalog.models, lastModified: lastModified))
+            let newer = remoteModels(ModelsStoreEntry(models: catalog.models, lastModified: lastModified))
+            remote = migrateOpenRouterChatImages(newer)
         }
         let personalized = try await personalize(
             mergeModels(baseline: builtinModels(), dynamic: remote), context
@@ -340,7 +341,7 @@ public struct RemoteCatalogProvider: Sendable {
         return entry.models
     }
 
-    private func parseCatalog(_ data: Data) throws -> (models: [AnyModel], skipped: Int, entries: Int) {
+    private func parseCatalog(_ data: Data, personalized: Bool = false) throws -> (models: [AnyModel], skipped: Int, entries: Int) {
         let value = try JSONSerialization.jsonObject(with: data)
         let entries: [Any]
         if let array = value as? [Any] {
@@ -353,10 +354,26 @@ public struct RemoteCatalogProvider: Sendable {
             throw RemoteCatalogError.invalidCatalog(providerId)
         }
 
-        let decoded = decodeCatalogModels(entries, provider: providerId)
+        // A shard can omit the provider. Ignore rows that name a different provider before migration.
+        let providerEntries = personalized ? entries.filter { entry in
+            guard let declared = (entry as? [String: Any])?["provider"] else { return true }
+            return declared as? String == providerId
+        } : entries
+        let decoded = decodeCatalogModels(providerEntries, provider: providerId)
         // Scalars (metadata beside an id-keyed map) are not catalog entries.
-        return (mergeModels(baseline: [AnyModel](), dynamic: decoded.models), decoded.skipped,
-                entries.filter { $0 is [String: Any] || $0 is [Any] }.count)
+        return (decoded.models, decoded.skipped, providerEntries.filter { $0 is [String: Any] || $0 is [Any] }.count)
+    }
+}
+
+/// In a personalized list from 1.7, every OpenRouter image model used chat completions.
+private func migrateOpenRouterChatImages(_ models: [AnyModel]) -> [AnyModel] {
+    guard models.contains(where: { hasApi($0, api: .openrouterImages) }),
+          !models.contains(where: { hasApi($0, api: .openrouterChatImages) }) else { return models }
+    return models.map { model in
+        guard case .image(let image) = model, image.api == .openrouterImages else { return model }
+        return .image(ImageModel(id: image.id, name: image.name, api: .openrouterChatImages,
+            provider: image.provider, baseUrl: image.baseUrl, input: image.input, output: image.output,
+            cost: image.cost, headers: image.headers, inputLimits: image.inputLimits))
     }
 }
 

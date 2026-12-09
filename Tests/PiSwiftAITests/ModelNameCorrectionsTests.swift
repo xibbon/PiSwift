@@ -13,7 +13,7 @@ private func modelJSONWithoutName(_ model: Model) throws -> String {
 }
 
 @Test func modelNameCorrectionsApplyAndKeepOtherFields() throws {
-    #expect(modelNameCorrections.count == 10)
+    #expect(modelNameCorrections.count == 8) // v1.8.0: Anthropic claude-sonnet-4-5 and its 20250929 snapshot left the catalog
     for correction in modelNameCorrections {
         let raw = try #require(ModelsData[correction.provider]?[correction.id])
         let model = try #require(getModel(provider: correction.provider, modelId: correction.id))

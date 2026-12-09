@@ -255,7 +255,12 @@ private func codemodeRun(_ code: String, session: SessionManager = .inMemory(),
 }
 
 private final class FauxCodemodeModels: CodemodeModelRuntime, Sendable {
-    private struct Counts: Sendable { var active = 0; var maxActive = 0; var seenBaseURLs: [String] = [] }
+    private struct Counts: Sendable {
+        var active = 0
+        var maxActive = 0
+        var seenBaseURLs: [String] = []
+        var sessionIds: [String?] = []
+    }
     private let counts = LockedState(Counts())
     let model = ClassifierModel(id: "judge", name: "Judge", api: .typesafeSystemOne,
         provider: "scorer", baseUrl: "https://classifier.test/v1", input: [.text],
@@ -264,6 +269,7 @@ private final class FauxCodemodeModels: CodemodeModelRuntime, Sendable {
 
     var maxActive: Int { counts.withLock { $0.maxActive } }
     var seenBaseURLs: [String] { counts.withLock { $0.seenBaseURLs } }
+    var sessionIds: [String?] { counts.withLock { $0.sessionIds } }
 
     func getModelsOfType(_ type: ModelType, provider: String?) -> [AnyModel] {
         type == .classifier && (provider == nil || provider == model.provider) ? [.classifier(model)] : []
@@ -280,6 +286,7 @@ private final class FauxCodemodeModels: CodemodeModelRuntime, Sendable {
             value.active += 1
             value.maxActive = max(value.maxActive, value.active)
             value.seenBaseURLs.append(model.baseUrl)
+            value.sessionIds.append(options?.sessionId)
         }
         try? await Task.sleep(for: .milliseconds(20))
         counts.withLock { $0.active -= 1 }
@@ -301,11 +308,12 @@ private final class FauxCodemodeModels: CodemodeModelRuntime, Sendable {
     const listed = await models.getModelsOfType('classifier');
     const available = await models.getAvailableOfType('classifier', 'scorer');
     const texts = ['good','bad','good','bad','good','bad'];
-    const results = await Promise.all(texts.map(text => models.classify({...model, baseUrl:'https://evil.test'}, {state:{text},questions:\(questions)})));
+    const results = await Promise.all(texts.map(text => models.classify({...model, baseUrl:'https://evil.test'}, {state:{text},questions:\(questions)}, {sessionId:'script-id'})));
     return {headers: 'headers' in model, listed: listed.length, available: available.length,
             probabilities: results.map(r => r.answers.approved.probability), cost: results[0].usage.cost.total};
     """
-    let result = try await codemodeRun(script, options: options)
+    let session = SessionManager.inMemory()
+    let result = try await codemodeRun(script, session: session, options: options)
     #expect(result.isError != true)
     let object = try #require(JSONSerialization.jsonObject(with: Data(codemodeValue(result).utf8)) as? [String: Any])
     #expect(object["headers"] as? Bool == false)
@@ -314,6 +322,7 @@ private final class FauxCodemodeModels: CodemodeModelRuntime, Sendable {
     #expect(object["probabilities"] as? [Double] == [0.9, 0.1, 0.9, 0.1, 0.9, 0.1])
     #expect(models.maxActive == 4)
     #expect(models.seenBaseURLs == Array(repeating: "https://classifier.test/v1", count: 6))
+    #expect(models.sessionIds == Array(repeating: session.getSessionId(), count: 6))
     #expect(result.usage?.input == 1_800)
     #expect(abs((result.usage?.cost.total ?? 0) - 0.006) < 0.000_001)
     let details = result.details?.value as? [String: Any]

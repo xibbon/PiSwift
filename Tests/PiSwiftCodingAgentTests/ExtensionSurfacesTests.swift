@@ -31,7 +31,7 @@ private func extensionSurfaceSession(
     hookRunner: HookRunner? = nil,
     streamFn: StreamFn? = nil
 ) -> AgentSession {
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let agent = Agent(AgentOptions(
         initialState: AgentState(systemPrompt: "Test", model: model, tools: []),
         streamFn: streamFn ?? { model, _, _ in
@@ -83,7 +83,7 @@ private func extensionSurfaceSession(
 
 @Test(.timeLimit(.minutes(1))) func beforeProviderHeadersMergesHandlerResultIntoOutgoingOptions() async throws {
     let capturedHeaders = LockedState<ProviderHeaders?>(nil)
-    let baseModel = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let baseModel = sonnet45TestModel
     let model = Model(
         id: baseModel.id,
         name: baseModel.name,

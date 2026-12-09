@@ -4,7 +4,7 @@ import Foundation
 // Do not edit manually.
 
 /// Generation timestamp shared by all built-in provider catalogs (seconds since 1970).
-internal let builtinModelDataGeneratedAt: Double? = 1795891128.374
+internal let builtinModelDataGeneratedAt: Double? = 1796786813.913
 
 internal let ModelsData: [String: [String: Model]] = [
     "amazon-bedrock": providerModels_amazon_bedrock,
@@ -836,6 +836,19 @@ private let providerModels_amazon_bedrock_chunk1: [String: Model] = [
         maxTokens: 8192,
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
     ),
+    "global.amazon.ergo-1.0": Model(
+        id: "global.amazon.ergo-1.0",
+        name: "Ergo 1.0 (Global)",
+        api: .bedrockConverseStream,
+        provider: "amazon-bedrock",
+        baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 1, output: 3, cacheRead: 0.03, cacheWrite: 1.25),
+        contextWindow: 1048576,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsStrictMode: true)
+    ),
     "global.amazon.nova-2-lite-v1:0": Model(
         id: "global.amazon.nova-2-lite-v1:0",
         name: "Nova 2 Lite (Global)",
@@ -1123,7 +1136,7 @@ private let providerModels_amazon_bedrock_chunk1: [String: Model] = [
         baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 8, output: 30, cacheRead: 0.8, cacheWrite: 10)]),
+        cost: ModelCost(input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 10, output: 45, cacheRead: 1, cacheWrite: 12.5)]),
         contextWindow: 1050000,
         maxTokens: 128000,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -1272,8 +1285,8 @@ private let providerModels_amazon_bedrock_chunk1: [String: Model] = [
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0),
-        contextWindow: 500000,
-        maxTokens: 500000,
+        contextWindow: 524288,
+        maxTokens: 524288,
         compat: OpenAICompat(supportsStrictMode: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
     ),
@@ -1290,6 +1303,20 @@ private let providerModels_amazon_bedrock_chunk1: [String: Model] = [
         maxTokens: 128000,
         compat: OpenAICompat(supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"]
+    ),
+    "global.zai.glm-5.4": Model(
+        id: "global.zai.glm-5.4",
+        name: "GLM-5.4 (Global)",
+        api: .bedrockConverseStream,
+        provider: "amazon-bedrock",
+        baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 1.75),
+        contextWindow: 1000000,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsStrictMode: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
     ),
     "google.gemma-4-26b-a4b": Model(
         id: "google.gemma-4-26b-a4b",
@@ -1460,6 +1487,9 @@ private let providerModels_amazon_bedrock_chunk1: [String: Model] = [
         compat: OpenAICompat(supportsStrictMode: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
     ),
+]
+
+private let providerModels_amazon_bedrock_chunk2: [String: Model] = [
     "jp.anthropic.claude-haiku-5-5": Model(
         id: "jp.anthropic.claude-haiku-5-5",
         name: "Claude Haiku 5.5 (JP)",
@@ -1490,9 +1520,6 @@ private let providerModels_amazon_bedrock_chunk1: [String: Model] = [
         thinkingLevelMap: [.max: "max", .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
     ),
-]
-
-private let providerModels_amazon_bedrock_chunk2: [String: Model] = [
     "jp.anthropic.claude-opus-4-8": Model(
         id: "jp.anthropic.claude-opus-4-8",
         name: "Claude Opus 4.8 (JP)",
@@ -1550,6 +1577,21 @@ private let providerModels_amazon_bedrock_chunk2: [String: Model] = [
         maxTokens: 128000,
         compat: OpenAICompat(supportsStrictMode: true),
         thinkingLevelMap: [.max: "max"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
+    ),
+    "jp.anthropic.claude-sonnet-5-5": Model(
+        id: "jp.anthropic.claude-sonnet-5-5",
+        name: "Claude Sonnet 5.5 (JP)",
+        api: .bedrockConverseStream,
+        provider: "amazon-bedrock",
+        baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 2.2, output: 11, cacheRead: 0.11, cacheWrite: 2.75),
+        contextWindow: 1000000,
+        maxTokens: 128000,
+        compat: OpenAICompat(supportsStrictMode: true),
+        thinkingLevelMap: [.max: "max", .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
     ),
     "meta.llama3-1-70b-instruct-v1:0": Model(
@@ -1908,7 +1950,7 @@ private let providerModels_amazon_bedrock_chunk2: [String: Model] = [
         baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 4.4, output: 22, cacheRead: 0.44, cacheWrite: 5.5, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 8.8, output: 33, cacheRead: 0.88, cacheWrite: 11)]),
+        cost: ModelCost(input: 5.5, output: 33, cacheRead: 0.55, cacheWrite: 6.875, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 11, output: 49.5, cacheRead: 1.1, cacheWrite: 13.75)]),
         contextWindow: 1050000,
         maxTokens: 128000,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -2229,6 +2271,19 @@ private let providerModels_amazon_bedrock_chunk2: [String: Model] = [
         cost: ModelCost(input: 0.084, output: 0.36, cacheRead: 0, cacheWrite: 0),
         contextWindow: 128000,
         maxTokens: 16384,
+        compat: OpenAICompat(supportsStrictMode: true)
+    ),
+    "us.amazon.ergo-1.0": Model(
+        id: "us.amazon.ergo-1.0",
+        name: "Ergo 1.0 (US)",
+        api: .bedrockConverseStream,
+        provider: "amazon-bedrock",
+        baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 1.1, output: 3.3, cacheRead: 0.033, cacheWrite: 1.375),
+        contextWindow: 1048576,
+        maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true)
     ),
     "us.amazon.nova-2-lite-v1:0": Model(
@@ -2621,6 +2676,36 @@ private let providerModels_amazon_bedrock_chunk2: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
     ),
+    "us.openai.gpt-5.4": Model(
+        id: "us.openai.gpt-5.4",
+        name: "GPT-5.4 (US)",
+        api: .bedrockConverseStream,
+        provider: "amazon-bedrock",
+        baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 2.75, output: 16.5, cacheRead: 0.275, cacheWrite: 0, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 5.5, output: 24.75, cacheRead: 0.55, cacheWrite: 0)]),
+        contextWindow: 1050000,
+        maxTokens: 128000,
+        compat: OpenAICompat(supportsStrictMode: true),
+        thinkingLevelMap: [.xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
+    ),
+    "us.openai.gpt-5.5": Model(
+        id: "us.openai.gpt-5.5",
+        name: "GPT-5.5 (US)",
+        api: .bedrockConverseStream,
+        provider: "amazon-bedrock",
+        baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 5.5, output: 33, cacheRead: 0.55, cacheWrite: 0, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 11, output: 49.5, cacheRead: 1.1, cacheWrite: 0)]),
+        contextWindow: 1050000,
+        maxTokens: 128000,
+        compat: OpenAICompat(supportsStrictMode: true),
+        thinkingLevelMap: [.xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
+    ),
     "us.openai.gpt-5.6-luna": Model(
         id: "us.openai.gpt-5.6-luna",
         name: "GPT-5.6 Luna (US)",
@@ -2644,7 +2729,7 @@ private let providerModels_amazon_bedrock_chunk2: [String: Model] = [
         baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 4.4, output: 22, cacheRead: 0.44, cacheWrite: 5.5, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 8.8, output: 33, cacheRead: 0.88, cacheWrite: 11)]),
+        cost: ModelCost(input: 5.5, output: 33, cacheRead: 0.55, cacheWrite: 6.875, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 11, output: 49.5, cacheRead: 1.1, cacheWrite: 13.75)]),
         contextWindow: 1050000,
         maxTokens: 128000,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -2795,6 +2880,9 @@ private let providerModels_amazon_bedrock_chunk2: [String: Model] = [
         contextWindow: 1040000,
         maxTokens: 8192
     ),
+]
+
+private let providerModels_amazon_bedrock_chunk3: [String: Model] = [
     "us.xai.grok-4.6": Model(
         id: "us.xai.grok-4.6",
         name: "Grok 4.6 (US)",
@@ -2817,8 +2905,8 @@ private let providerModels_amazon_bedrock_chunk2: [String: Model] = [
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 2.2, output: 6.6, cacheRead: 0.55, cacheWrite: 0),
-        contextWindow: 500000,
-        maxTokens: 500000,
+        contextWindow: 524288,
+        maxTokens: 524288,
         compat: OpenAICompat(supportsStrictMode: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
     ),
@@ -2835,6 +2923,20 @@ private let providerModels_amazon_bedrock_chunk2: [String: Model] = [
         maxTokens: 128000,
         compat: OpenAICompat(supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"]
+    ),
+    "us.zai.glm-5.4": Model(
+        id: "us.zai.glm-5.4",
+        name: "GLM-5.4 (US)",
+        api: .bedrockConverseStream,
+        provider: "amazon-bedrock",
+        baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1.54, output: 4.84, cacheRead: 0.286, cacheWrite: 1.925),
+        contextWindow: 1000000,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsStrictMode: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
     ),
     "writer.palmyra-x4-v1:0": Model(
         id: "writer.palmyra-x4-v1:0",
@@ -2874,9 +2976,6 @@ private let providerModels_amazon_bedrock_chunk2: [String: Model] = [
         compat: OpenAICompat(supportsStrictMode: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: 20, maxPerRequest: nil))
     ),
-]
-
-private let providerModels_amazon_bedrock_chunk3: [String: Model] = [
     "xai.grok-4.6": Model(
         id: "xai.grok-4.6",
         name: "Grok 4.6",
@@ -3210,36 +3309,6 @@ private let providerModels_anthropic: [String: Model] = [
         compat: OpenAICompat(supportsTemperature: false, supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true, supportsStrictTools: true, forceAdaptiveThinking: true, supportsMidConvoEffort: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: 33554432, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: 600)),
-        promptCache: ModelPromptCache(short: 300, long: 3600)
-    ),
-    "claude-sonnet-4-5": Model(
-        id: "claude-sonnet-4-5",
-        name: "Claude Sonnet 4.5 (latest)",
-        api: .anthropicMessages,
-        provider: "anthropic",
-        baseUrl: "https://api.anthropic.com",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75),
-        contextWindow: 200000,
-        maxTokens: 64000,
-        compat: OpenAICompat(supportsStrictTools: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: 33554432, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: 100)),
-        promptCache: ModelPromptCache(short: 300, long: 3600)
-    ),
-    "claude-sonnet-4-5-20250929": Model(
-        id: "claude-sonnet-4-5-20250929",
-        name: "Claude Sonnet 4.5",
-        api: .anthropicMessages,
-        provider: "anthropic",
-        baseUrl: "https://api.anthropic.com",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75),
-        contextWindow: 200000,
-        maxTokens: 64000,
-        compat: OpenAICompat(supportsStrictTools: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: 33554432, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: 100)),
         promptCache: ModelPromptCache(short: 300, long: 3600)
     ),
     "claude-sonnet-4-6": Model(
@@ -3706,7 +3775,7 @@ private let providerModels_azure: [String: Model] = [
         baseUrl: "",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 20, output: 100, cacheRead: 2, cacheWrite: 25, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 40, output: 150, cacheRead: 4, cacheWrite: 25)]),
+        cost: ModelCost(input: 20, output: 100, cacheRead: 2, cacheWrite: 25, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 40, output: 150, cacheRead: 4, cacheWrite: 50)]),
         contextWindow: 1050000,
         maxTokens: 128000,
         compat: OpenAICompat(supportsOpenAIGrammarTools: true),
@@ -3856,7 +3925,7 @@ private let providerModels_azure: [String: Model] = [
         baseUrl: "",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 8, output: 30, cacheRead: 0.8, cacheWrite: 10)]),
+        cost: ModelCost(input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 10, output: 45, cacheRead: 1, cacheWrite: 12.5)]),
         contextWindow: 1050000,
         maxTokens: 128000,
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -4007,6 +4076,20 @@ private let providerModels_baseten: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "off", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "openai/gpt-oss-120b": Model(
+        id: "openai/gpt-oss-120b",
+        name: "OpenAI GPT 120B",
+        api: .openAICompletions,
+        provider: "baseten",
+        baseUrl: "https://inference.baseten.co/v1",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 0.1, output: 0.5, cacheRead: 0.1, cacheWrite: 0),
+        contextWindow: 128072,
+        maxTokens: 128072,
+        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, supportsUsageInStreaming: true, maxTokensField: .maxTokens, thinkingFormat: .openai, supportsStrictMode: true, supportsLongCacheRetention: false, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: "none", .xhigh: "xhigh"]
+    ),
     "reflection/Beam-1.0": Model(
         id: "reflection/Beam-1.0",
         name: "Beam",
@@ -4076,6 +4159,21 @@ private let providerModels_baseten: [String: Model] = [
         cost: ModelCost(input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
+        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, supportsUsageInStreaming: true, maxTokensField: .maxTokens, thinkingFormat: .openai, supportsStrictMode: true, supportsLongCacheRetention: false, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "zai-org/GLM-5.4": Model(
+        id: "zai-org/GLM-5.4",
+        name: "GLM 5.4",
+        api: .openAICompletions,
+        provider: "baseten",
+        baseUrl: "https://inference.baseten.co/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1.4, output: 4.4, cacheRead: 0.18, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 262144,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, supportsUsageInStreaming: true, maxTokensField: .maxTokens, thinkingFormat: .openai, supportsStrictMode: true, supportsLongCacheRetention: false, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -5125,7 +5223,7 @@ private let providerModels_deepseek: [String: Model] = [
         cost: ModelCost(input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 384000,
-        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, thinkingFormat: .deepseek, supportsStrictMode: true, requiresReasoningContentOnAssistantMessages: true),
+        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, thinkingFormat: .deepseek, supportsMidConvoSystemMessages: true, supportsStrictMode: true, requiresReasoningContentOnAssistantMessages: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -5140,7 +5238,7 @@ private let providerModels_deepseek: [String: Model] = [
         cost: ModelCost(input: 1.32, output: 3.96, cacheRead: 0.044, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 384000,
-        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, thinkingFormat: .deepseek, supportsMidConvoSystemMessages: true, supportsStrictMode: true, requiresReasoningContentOnAssistantMessages: true),
+        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, thinkingFormat: .deepseek, supportsStrictMode: true, requiresReasoningContentOnAssistantMessages: true),
         thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil]
     ),
 ]
@@ -5260,7 +5358,7 @@ private let providerModels_fireworks: [String: Model] = [
         input: [.text, .image],
         cost: ModelCost(input: 0.3, output: 1, cacheRead: 0.03, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 131072,
+        maxTokens: 262144,
         compat: OpenAICompat(supportsLongCacheRetention: false, supportsEagerToolInputStreaming: false, sendSessionAffinityHeaders: true, supportsCacheControlOnTools: false, forceAdaptiveThinking: true, allowEmptySignature: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: "none", .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -5319,7 +5417,7 @@ private let providerModels_fireworks: [String: Model] = [
         input: [.text, .image],
         cost: ModelCost(input: 0.15, output: 0.6, cacheRead: 0.015, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 512000,
+        maxTokens: 524288,
         compat: OpenAICompat(supportsLongCacheRetention: false, supportsEagerToolInputStreaming: false, sendSessionAffinityHeaders: true, supportsCacheControlOnTools: false, forceAdaptiveThinking: true, allowEmptySignature: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -5463,7 +5561,7 @@ private let providerModels_fireworks: [String: Model] = [
         baseUrl: "https://api.fireworks.ai/inference",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0),
+        cost: ModelCost(input: 0.075, output: 0.3, cacheRead: 0.0015, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 384000,
         compat: OpenAICompat(supportsLongCacheRetention: false, supportsEagerToolInputStreaming: false, sendSessionAffinityHeaders: true, supportsCacheControlOnTools: false, forceAdaptiveThinking: true, allowEmptySignature: true),
@@ -5559,6 +5657,21 @@ private let providerModels_fireworks: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "accounts/fireworks/routers/glm-5p3-flash-us": Model(
+        id: "accounts/fireworks/routers/glm-5p3-flash-us",
+        name: "GLM 5.3 Flash (US)",
+        api: .openAICompletions,
+        provider: "fireworks",
+        baseUrl: "https://api.fireworks.ai/inference/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.225, output: 0.75, cacheRead: 0.045, cacheWrite: 0),
+        contextWindow: 1048573,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsStore: false, supportsStrictMode: true, supportsLongCacheRetention: false, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "accounts/fireworks/routers/glm-5p3-flex": Model(
         id: "accounts/fireworks/routers/glm-5p3-flex",
         name: "GLM 5.3 Flex",
@@ -5581,7 +5694,7 @@ private let providerModels_fireworks: [String: Model] = [
         baseUrl: "https://api.fireworks.ai/inference/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.7, output: 2.2, cacheRead: 0.13, cacheWrite: 0),
+        cost: ModelCost(input: 0.35, output: 1.1, cacheRead: 0.065, cacheWrite: 0),
         contextWindow: 1048573,
         maxTokens: 262144,
         compat: OpenAICompat(supportsStore: false, supportsStrictMode: true, supportsLongCacheRetention: false, sendSessionAffinityHeaders: true),
@@ -5668,6 +5781,21 @@ private let providerModels_fireworks: [String: Model] = [
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 4.5, output: 22.5, cacheRead: 0.45, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 1048576,
+        compat: OpenAICompat(supportsStore: false, thinkingFormat: .openai, supportsMidConvoSystemMessages: true, supportsMidConvoToolAdditions: true, supportsStrictMode: true, supportsLongCacheRetention: false, sendSessionAffinityHeaders: true, requiresReasoningContentOnAssistantMessages: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "accounts/fireworks/routers/kimi-k3-spot": Model(
+        id: "accounts/fireworks/routers/kimi-k3-spot",
+        name: "Kimi K3 Spot",
+        api: .openAICompletions,
+        provider: "fireworks",
+        baseUrl: "https://api.fireworks.ai/inference/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 2.1, output: 10.5, cacheRead: 0.21, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 1048576,
         compat: OpenAICompat(supportsStore: false, thinkingFormat: .openai, supportsMidConvoSystemMessages: true, supportsMidConvoToolAdditions: true, supportsStrictMode: true, supportsLongCacheRetention: false, sendSessionAffinityHeaders: true, requiresReasoningContentOnAssistantMessages: true),
@@ -5959,7 +6087,7 @@ private let providerModels_github_copilot: [String: Model] = [
         baseUrl: "https://api.individual.githubcopilot.com",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         headers: ["Copilot-Integration-Id": "vscode-chat", "Editor-Plugin-Version": "copilot-chat/0.35.0", "Editor-Version": "vscode/1.107.0", "User-Agent": "GitHubCopilotChat/0.35.0"],
@@ -5975,7 +6103,7 @@ private let providerModels_github_copilot: [String: Model] = [
         baseUrl: "https://api.individual.githubcopilot.com",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         headers: ["Copilot-Integration-Id": "vscode-chat", "Editor-Plugin-Version": "copilot-chat/0.35.0", "Editor-Version": "vscode/1.107.0", "User-Agent": "GitHubCopilotChat/0.35.0"],
@@ -6366,7 +6494,7 @@ private let providerModels_google: [String: Model] = [
         baseUrl: "https://generativelanguage.googleapis.com/v1beta",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0, tiers: [ModelCostTier(inputTokensAbove: 200000, input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0)]),
+        cost: ModelCost(input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         inputLimits: ModelInputLimits(maxRequestBytes: 20971520, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: 3600))
@@ -6505,7 +6633,7 @@ private let providerModels_google: [String: Model] = [
         baseUrl: "https://generativelanguage.googleapis.com/v1beta",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 32768,
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
@@ -6519,7 +6647,7 @@ private let providerModels_google: [String: Model] = [
         baseUrl: "https://generativelanguage.googleapis.com/v1beta",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 32768,
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
@@ -6640,45 +6768,6 @@ private let providerModels_google: [String: Model] = [
 ]
 
 private let providerModels_google_vertex: [String: Model] = [
-    "gemini-2.5-flash": Model(
-        id: "gemini-2.5-flash",
-        name: "Gemini 2.5 Flash",
-        api: .googleVertex,
-        provider: "google-vertex",
-        baseUrl: "https://{location}-aiplatform.googleapis.com",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0),
-        contextWindow: 1048576,
-        maxTokens: 65536,
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "gemini-2.5-flash-lite": Model(
-        id: "gemini-2.5-flash-lite",
-        name: "Gemini 2.5 Flash-Lite",
-        api: .googleVertex,
-        provider: "google-vertex",
-        baseUrl: "https://{location}-aiplatform.googleapis.com",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.1, output: 0.4, cacheRead: 0.01, cacheWrite: 0),
-        contextWindow: 1048576,
-        maxTokens: 65536,
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "gemini-2.5-pro": Model(
-        id: "gemini-2.5-pro",
-        name: "Gemini 2.5 Pro",
-        api: .googleVertex,
-        provider: "google-vertex",
-        baseUrl: "https://{location}-aiplatform.googleapis.com",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0),
-        contextWindow: 1048576,
-        maxTokens: 65536,
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
     "gemini-3-flash-preview": Model(
         id: "gemini-3-flash-preview",
         name: "Gemini 3 Flash Preview",
@@ -6813,7 +6902,7 @@ private let providerModels_google_vertex: [String: Model] = [
         baseUrl: "https://{location}-aiplatform.googleapis.com",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
@@ -6827,7 +6916,7 @@ private let providerModels_google_vertex: [String: Model] = [
         baseUrl: "https://{location}-aiplatform.googleapis.com",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
@@ -6886,10 +6975,10 @@ private let providerModels_groq: [String: Model] = [
         baseUrl: "https://api.groq.com/openai/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.15, output: 0.6, cacheRead: 0.075, cacheWrite: 0),
+        cost: ModelCost(input: 0.33, output: 0.71, cacheRead: 0.17, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 65536,
-        compat: OpenAICompat(supportsStrictMode: true),
+        compat: OpenAICompat(supportsStrictMode: false),
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil]
     ),
     "openai/gpt-oss-20b": Model(
@@ -6900,10 +6989,10 @@ private let providerModels_groq: [String: Model] = [
         baseUrl: "https://api.groq.com/openai/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.075, output: 0.3, cacheRead: 0.0375, cacheWrite: 0),
+        cost: ModelCost(input: 0.17, output: 0.36, cacheRead: 0.09, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 65536,
-        compat: OpenAICompat(supportsStrictMode: true),
+        compat: OpenAICompat(supportsStrictMode: false),
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil]
     ),
     "openai/gpt-oss-safeguard-20b": Model(
@@ -6914,10 +7003,10 @@ private let providerModels_groq: [String: Model] = [
         baseUrl: "https://api.groq.com/openai/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.075, output: 0.3, cacheRead: 0.0375, cacheWrite: 0),
+        cost: ModelCost(input: 0.17, output: 0.36, cacheRead: 0.09, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 65536,
-        compat: OpenAICompat(supportsStrictMode: true),
+        compat: OpenAICompat(supportsStrictMode: false),
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil]
     ),
     "qwen/qwen3.8-27b": Model(
@@ -6931,13 +7020,27 @@ private let providerModels_groq: [String: Model] = [
         cost: ModelCost(input: 0.8, output: 4, cacheRead: 0, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 16384,
-        compat: OpenAICompat(supportsStrictMode: true),
+        compat: OpenAICompat(supportsStrictMode: false),
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
 ]
 
 private let providerModels_huggingface: [String: Model] = [
+    "Amazon-FMR/Ergo": Model(
+        id: "Amazon-FMR/Ergo",
+        name: "Ergo 1.0",
+        api: .openAICompletions,
+        provider: "huggingface",
+        baseUrl: "https://router.huggingface.co/v1",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 0.8, output: 2.5, cacheRead: 0.03, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsStrictMode: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"]
+    ),
     "CohereLabs/command-a-plus-05-2026-bf16": Model(
         id: "CohereLabs/command-a-plus-05-2026-bf16",
         name: "Command A Plus",
@@ -6946,11 +7049,37 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.3, output: 1.5, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.3, output: 1.5, cacheRead: 0.15, cacheWrite: 0),
         contextWindow: 192000,
         maxTokens: 64000,
         compat: OpenAICompat(supportsStrictMode: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "LiquidAI/LFM2.5-24B-A2B": Model(
+        id: "LiquidAI/LFM2.5-24B-A2B",
+        name: "LFM2.5-24B-A2B",
+        api: .openAICompletions,
+        provider: "huggingface",
+        baseUrl: "https://router.huggingface.co/v1",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 0.05, output: 0.7, cacheRead: 0.025, cacheWrite: 0),
+        contextWindow: 128000,
+        maxTokens: 128000,
+        compat: OpenAICompat(supportsStrictMode: true)
+    ),
+    "LiquidAI/LFM3-1.7B": Model(
+        id: "LiquidAI/LFM3-1.7B",
+        name: "LFM3-1.7B",
+        api: .openAICompletions,
+        provider: "huggingface",
+        baseUrl: "https://router.huggingface.co/v1",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 0.08, output: 0.2, cacheRead: 0.02, cacheWrite: 0),
+        contextWindow: 262144,
+        maxTokens: 8192,
+        compat: OpenAICompat(supportsStrictMode: true)
     ),
     "MiniMaxAI/MiniMax-M2.5": Model(
         id: "MiniMaxAI/MiniMax-M2.5",
@@ -6960,7 +7089,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.3, output: 1.2, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.3, output: 1.2, cacheRead: 0.06, cacheWrite: 0),
         contextWindow: 65536,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -6986,9 +7115,9 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.23, output: 0.96, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.23, output: 0.96, cacheRead: 0.05, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 512000,
+        maxTokens: 524288,
         compat: OpenAICompat(supportsStrictMode: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -7000,9 +7129,9 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.075, output: 0.3, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.13125, output: 0.525, cacheRead: 0.013125, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 512000,
+        maxTokens: 524288,
         compat: OpenAICompat(supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -7041,11 +7170,24 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: false,
         input: [.text, .image],
-        cost: ModelCost(input: 0.8, output: 1, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.8, output: 1, cacheRead: 0.4, cacheWrite: 0),
         contextWindow: 128000,
         maxTokens: 8192,
         compat: OpenAICompat(supportsStrictMode: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "Qwen/Qwen3-14B": Model(
+        id: "Qwen/Qwen3-14B",
+        name: "Qwen3 14B",
+        api: .openAICompletions,
+        provider: "huggingface",
+        baseUrl: "https://router.huggingface.co/v1",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 0.12, output: 0.24, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 40960,
+        maxTokens: 32768,
+        compat: OpenAICompat(supportsStrictMode: true)
     ),
     "Qwen/Qwen3-235B-A22B-Instruct-2507": Model(
         id: "Qwen/Qwen3-235B-A22B-Instruct-2507",
@@ -7081,7 +7223,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: false,
         input: [.text],
-        cost: ModelCost(input: 0.1, output: 0.3, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.1, output: 0.3, cacheRead: 0.1, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 16384,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -7120,7 +7262,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: false,
         input: [.text],
-        cost: ModelCost(input: 0.3, output: 1, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.3, output: 1, cacheRead: 0.1, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -7133,7 +7275,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: false,
         input: [.text],
-        cost: ModelCost(input: 0.12, output: 0.8, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.12, output: 0.8, cacheRead: 0.07, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -7159,7 +7301,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: false,
         input: [.text, .image],
-        cost: ModelCost(input: 0.2, output: 0.88, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.2, output: 0.88, cacheRead: 0.11, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 32768,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7187,7 +7329,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: false,
         input: [.text, .image],
-        cost: ModelCost(input: 0.25, output: 0.75, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.25, output: 0.75, cacheRead: 0.12, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 32768,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7215,7 +7357,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.14, output: 1, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.14, output: 1, cacheRead: 0.05, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7229,7 +7371,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.45, output: 3, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.45, output: 3, cacheRead: 0.22, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 32768,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7244,7 +7386,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.085, output: 0.125, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.085, output: 0.125, cacheRead: 0.0765, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7272,7 +7414,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.1, output: 0.89, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.1, output: 0.89, cacheRead: 0.035, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7286,7 +7428,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 2, output: 6, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 2, output: 6, cacheRead: 0.25, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7300,11 +7442,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.04, output: 1.35, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.04, output: 1.35, cacheRead: 0.018, cacheWrite: 0),
         contextWindow: 1000000,
-        maxTokens: 32768,
+        maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: nil, .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
+        thinkingLevelMap: [.high: nil, .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "Qwen/Qwen3.8-Flash-Next": Model(
@@ -7315,11 +7457,41 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.15, output: 0.5, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
         thinkingLevelMap: [.high: nil, .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "Qwen/Qwen4-35B-A3B": Model(
+        id: "Qwen/Qwen4-35B-A3B",
+        name: "Qwen4 35B-A3B",
+        api: .openAICompletions,
+        provider: "huggingface",
+        baseUrl: "https://router.huggingface.co/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.04, output: 0.3, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 262144,
+        compat: OpenAICompat(supportsStrictMode: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "RadixArk/DaisyRose-27B": Model(
+        id: "RadixArk/DaisyRose-27B",
+        name: "DaisyRose-27B",
+        api: .openAICompletions,
+        provider: "huggingface",
+        baseUrl: "https://router.huggingface.co/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.15, output: 1.875, cacheRead: 0.0375, cacheWrite: 0),
+        contextWindow: 262144,
+        maxTokens: 262144,
+        compat: OpenAICompat(supportsStrictMode: true),
+        thinkingLevelMap: [.high: nil, .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "RekaAI/reka-edge-2603": Model(
@@ -7344,7 +7516,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.5, output: 1, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.5, output: 1, cacheRead: 0.05, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7357,12 +7529,13 @@ private let providerModels_huggingface: [String: Model] = [
         provider: "huggingface",
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0.14, output: 0.28, cacheRead: 0, cacheWrite: 0),
+        input: [.text, .image],
+        cost: ModelCost(input: 0.14, output: 0.27, cacheRead: 0.0027, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "XiaomiMiMo/MiMo-V2.6-Pro-RL": Model(
         id: "XiaomiMiMo/MiMo-V2.6-Pro-RL",
@@ -7371,12 +7544,13 @@ private let providerModels_huggingface: [String: Model] = [
         provider: "huggingface",
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0.387, output: 0.783, cacheRead: 0, cacheWrite: 0),
+        input: [.text, .image],
+        cost: ModelCost(input: 0.387, output: 0.783, cacheRead: 0.00324, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "deepseek-ai/DeepSeek-R1-0528": Model(
         id: "deepseek-ai/DeepSeek-R1-0528",
@@ -7386,7 +7560,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.5, output: 2.15, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.5, output: 2.15, cacheRead: 0.35, cacheWrite: 0),
         contextWindow: 163840,
         maxTokens: 32768,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -7404,6 +7578,19 @@ private let providerModels_huggingface: [String: Model] = [
         maxTokens: 8192,
         compat: OpenAICompat(supportsStrictMode: true)
     ),
+    "deepseek-ai/DeepSeek-V3-0324": Model(
+        id: "deepseek-ai/DeepSeek-V3-0324",
+        name: "DeepSeek V3 0324",
+        api: .openAICompletions,
+        provider: "huggingface",
+        baseUrl: "https://router.huggingface.co/v1",
+        reasoning: false,
+        input: [.text],
+        cost: ModelCost(input: 1, output: 2.625, cacheRead: 0.02, cacheWrite: 0),
+        contextWindow: 131072,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsStrictMode: true)
+    ),
     "deepseek-ai/DeepSeek-V3.1": Model(
         id: "deepseek-ai/DeepSeek-V3.1",
         name: "DeepSeek-V3.1",
@@ -7412,7 +7599,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.25, output: 0.95, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.25, output: 0.95, cacheRead: 0.13, cacheWrite: 0),
         contextWindow: 163840,
         maxTokens: 8192,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -7425,7 +7612,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.26, output: 0.38, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.26, output: 0.38, cacheRead: 0.13, cacheWrite: 0),
         contextWindow: 163840,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -7438,10 +7625,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.07, output: 0.14, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.09, output: 0.18, cacheRead: 0.018, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 384000,
-        compat: OpenAICompat(supportsStrictMode: true)
+        compat: OpenAICompat(supportsStrictMode: true),
+        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: "xhigh"]
     ),
     "deepseek-ai/DeepSeek-V4-Flash-0731": Model(
         id: "deepseek-ai/DeepSeek-V4-Flash-0731",
@@ -7451,11 +7639,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.07, output: 0.14, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.06, output: 0.18, cacheRead: 0.015, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil]
     ),
     "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp": Model(
         id: "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
@@ -7465,11 +7653,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.2156, output: 0.6468, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.2156, output: 0.6468, cacheRead: 0.00686, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "deepseek-ai/DeepSeek-V4-Pro": Model(
@@ -7480,11 +7668,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.89, output: 1.5069, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.89, output: 1.5169, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 393216,
         compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: "xhigh"]
     ),
     "deepseek-ai/DeepSeek-V4-Pro-0813": Model(
         id: "deepseek-ai/DeepSeek-V4-Pro-0813",
@@ -7494,11 +7682,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 1.3, output: 2.6, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 1.3, output: 2.6, cacheRead: 0.1, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil]
     ),
     "deepseek-ai/DeepSeek-V4.1-Flash": Model(
         id: "deepseek-ai/DeepSeek-V4.1-Flash",
@@ -7508,11 +7696,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.14, output: 0.42, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.05, output: 0.48, cacheRead: 0.018, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: "xhigh"],
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "deepseek-ai/DeepSeek-V4.1-Flash-1017": Model(
@@ -7523,11 +7711,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.04, output: 0.1, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.02, output: 0.2, cacheRead: 0.001, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "google/gemma-3-12b-it": Model(
@@ -7566,7 +7754,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: false,
         input: [.text, .image],
-        cost: ModelCost(input: 0.04, output: 0.05, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.04, output: 0.05, cacheRead: 0.02, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7580,7 +7768,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.0675, output: 0.225, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.0765, output: 0.2295, cacheRead: 0.03825, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 32768,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7594,7 +7782,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.142, output: 0.238, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.34, output: 0.1, cacheRead: 0.1, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 32768,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7608,7 +7796,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.06, output: 0.15, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.06, output: 0.15, cacheRead: 0.015, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 117964,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7622,7 +7810,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.06, output: 0.18, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.06, output: 0.18, cacheRead: 0.012, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 32768,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -7635,7 +7823,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.06, output: 0.18, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.06, output: 0.18, cacheRead: 0.012, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 32768,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7649,7 +7837,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.06, output: 0.18, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.12, output: 0.36, cacheRead: 0.024, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 32768,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7704,7 +7892,7 @@ private let providerModels_huggingface: [String: Model] = [
         input: [.text],
         cost: ModelCost(input: 0.1, output: 0.32, cacheRead: 0, cacheWrite: 0),
         contextWindow: 131072,
-        maxTokens: 4096,
+        maxTokens: 128000,
         compat: OpenAICompat(supportsStrictMode: true)
     ),
     "meta-llama/Llama-4-Maverick-17B-128E-Instruct": Model(
@@ -7715,7 +7903,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: false,
         input: [.text, .image],
-        cost: ModelCost(input: 0.35, output: 1, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.35, output: 1, cacheRead: 0.17, cacheWrite: 0),
         contextWindow: 524288,
         maxTokens: 16384,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7743,7 +7931,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.3, output: 1.2, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.25, output: 1.1, cacheRead: 0.03, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7758,7 +7946,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 1.25, output: 4.25, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 1.25, output: 4.25, cacheRead: 0.15, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7773,7 +7961,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.7, output: 2.1, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.7, output: 2.1, cacheRead: 0.07, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 262144,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7802,7 +7990,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.57, output: 2.4, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.57, output: 2.4, cacheRead: 0.114, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 262144,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7816,7 +8004,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.6, output: 3, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.6, output: 3, cacheRead: 0.12, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 262144,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7830,7 +8018,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.276, output: 9.6, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 1048576,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7845,7 +8033,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 1.24, output: 6.2, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.253, output: 8.1, cacheRead: 0.18, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 1048576,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7860,7 +8048,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.06, output: 0.24, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.06, output: 0.24, cacheRead: 0.012, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 262144,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -7887,7 +8075,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.5, output: 2.15, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.5, output: 2.2, cacheRead: 0.1, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 128000,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7901,7 +8089,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.06, output: 0.16, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.05, output: 0.16, cacheRead: 0.01, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 262144,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -7914,7 +8102,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.1, output: 0.4, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.1, output: 0.4, cacheRead: 0.08, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 8192,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7928,7 +8116,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.03, output: 0.15, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.03, output: 0.15, cacheRead: 0.015, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7942,7 +8130,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.018, output: 0.09, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.03, output: 0.13, cacheRead: 0.03, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7970,7 +8158,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.25, output: 1, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.25, output: 1, cacheRead: 0.05, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7984,7 +8172,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.834, output: 2.501, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.7089, output: 2.12585, cacheRead: 0.0357, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -7999,26 +8187,12 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.07, output: 0.281, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.05, output: 0.2, cacheRead: 0.003, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "tencent/Hy4-preview": Model(
-        id: "tencent/Hy4-preview",
-        name: "Hy4 preview",
-        api: .openAICompletions,
-        provider: "huggingface",
-        baseUrl: "https://router.huggingface.co/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 1.0425, output: 3.12625, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 1048576,
-        maxTokens: 65536,
-        compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: nil]
     ),
     "thinkingmachines/Inkling": Model(
         id: "thinkingmachines/Inkling",
@@ -8028,11 +8202,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 1, output: 4.05, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 1, output: 4.05, cacheRead: 0.17, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 1048576,
         compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "thinkingmachines/Inkling-2-Mini": Model(
@@ -8043,7 +8217,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.06, output: 0.24, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.06, output: 0.24, cacheRead: 0.012, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -8058,11 +8232,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.15, output: 0.5, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 131072,
+        maxTokens: 262144,
         compat: OpenAICompat(supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: "none", .xhigh: nil],
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "thinkingmachines/Inkling-Small": Model(
@@ -8073,10 +8247,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.45, output: 1.2, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.45, output: 1.2, cacheRead: 0.1, cacheWrite: 0),
         contextWindow: 524288,
         maxTokens: 524288,
         compat: OpenAICompat(supportsStrictMode: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "zai-org/GLM-4.6": Model(
@@ -8087,7 +8262,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.43, output: 1.75, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.5, output: 2, cacheRead: 0.1, cacheWrite: 0),
         contextWindow: 202752,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -8100,7 +8275,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.4, output: 1.75, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.4, output: 1.75, cacheRead: 0.08, cacheWrite: 0),
         contextWindow: 202752,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true)
@@ -8139,10 +8314,11 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.5625, output: 1.8, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.5625, output: 1.8, cacheRead: 0.105, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
-        compat: OpenAICompat(supportsStrictMode: true)
+        compat: OpenAICompat(supportsStrictMode: true),
+        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: "xhigh"]
     ),
     "zai-org/GLM-5.3": Model(
         id: "zai-org/GLM-5.3",
@@ -8152,7 +8328,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.0699, output: 1.4, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.0698, output: 1.32, cacheRead: 0, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -8166,7 +8342,7 @@ private let providerModels_huggingface: [String: Model] = [
         baseUrl: "https://router.huggingface.co/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.0356, output: 0.0815, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.045, output: 0.18, cacheRead: 0.012, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStrictMode: true),
@@ -8278,6 +8454,20 @@ private let providerModels_meta: [String: Model] = [
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 0.1, output: 0.5, cacheRead: 0.004, cacheWrite: 0, tiers: [ModelCostTier(inputTokensAbove: 200000, input: 0.3, output: 1.5, cacheRead: 0.012, cacheWrite: 0)]),
+        contextWindow: 1048576,
+        maxTokens: 524288,
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: nil, .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "muse-ember-1.1": Model(
+        id: "muse-ember-1.1",
+        name: "Muse Ember 1.1",
+        api: .openAIResponses,
+        provider: "meta",
+        baseUrl: "https://api.meta.ai/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.07, output: 0.35, cacheRead: 0.002, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 524288,
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: nil, .xhigh: "xhigh"],
@@ -8422,6 +8612,21 @@ private let providerModels_minimax: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "MiniMax-M4": Model(
+        id: "MiniMax-M4",
+        name: "MiniMax-M4",
+        api: .anthropicMessages,
+        provider: "minimax",
+        baseUrl: "https://api.minimax.io/anthropic",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.8, output: 3.1, cacheRead: 0.05, cacheWrite: 0),
+        contextWindow: 1000000,
+        maxTokens: 262144,
+        compat: OpenAICompat(forceAdaptiveThinking: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
 ]
 
 private let providerModels_minimax_cn: [String: Model] = [
@@ -8477,6 +8682,21 @@ private let providerModels_minimax_cn: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "MiniMax-M4": Model(
+        id: "MiniMax-M4",
+        name: "MiniMax-M4",
+        api: .anthropicMessages,
+        provider: "minimax-cn",
+        baseUrl: "https://api.minimaxi.com/anthropic",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.7491, output: 2.9963, cacheRead: 0.0449, cacheWrite: 0),
+        contextWindow: 1000000,
+        maxTokens: 262144,
+        compat: OpenAICompat(forceAdaptiveThinking: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
 ]
 
 private let providerModels_mistral: [String: Model] = [
@@ -8517,19 +8737,6 @@ private let providerModels_mistral: [String: Model] = [
         maxTokens: 128000,
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "glm-5-2": Model(
-        id: "glm-5-2",
-        name: "GLM-5.2",
-        api: .mistralConversations,
-        provider: "mistral",
-        baseUrl: "https://api.mistral.ai",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0),
-        contextWindow: 1048576,
-        maxTokens: 131072,
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil]
     ),
     "magistral-medium-latest": Model(
         id: "magistral-medium-latest",
@@ -8728,7 +8935,7 @@ private let providerModels_mistral: [String: Model] = [
         baseUrl: "https://api.mistral.ai",
         reasoning: false,
         input: [.text],
-        cost: ModelCost(input: 0.1, output: 0.4, cacheRead: 0.01, cacheWrite: 0),
+        cost: ModelCost(input: 0.1, output: 0.3, cacheRead: 0.01, cacheWrite: 0),
         contextWindow: 32768,
         maxTokens: 32000
     ),
@@ -8740,22 +8947,9 @@ private let providerModels_mistral: [String: Model] = [
         baseUrl: "https://api.mistral.ai",
         reasoning: false,
         input: [.text],
-        cost: ModelCost(input: 0.1, output: 0.4, cacheRead: 0.01, cacheWrite: 0),
+        cost: ModelCost(input: 0.1, output: 0.3, cacheRead: 0.01, cacheWrite: 0),
         contextWindow: 32768,
         maxTokens: 32000
-    ),
-    "zai-glm-5-2": Model(
-        id: "zai-glm-5-2",
-        name: "GLM-5.2",
-        api: .mistralConversations,
-        provider: "mistral",
-        baseUrl: "https://api.mistral.ai",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0),
-        contextWindow: 1048576,
-        maxTokens: 131072,
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil]
     ),
     "zai-glm-5-3": Model(
         id: "zai-glm-5-3",
@@ -8781,6 +8975,20 @@ private let providerModels_mistral: [String: Model] = [
         cost: ModelCost(input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "zai-glm-5-4": Model(
+        id: "zai-glm-5-4",
+        name: "GLM-5.4",
+        api: .mistralConversations,
+        provider: "mistral",
+        baseUrl: "https://api.mistral.ai",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 128000,
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -8971,36 +9179,6 @@ private let providerModels_moonshotai_cn: [String: Model] = [
 ]
 
 private let providerModels_nvidia: [String: Model] = [
-    "google/gemma-3-12b-it": Model(
-        id: "google/gemma-3-12b-it",
-        name: "Gemma 3 12B IT",
-        api: .openAICompletions,
-        provider: "nvidia",
-        baseUrl: "https://integrate.api.nvidia.com/v1",
-        reasoning: false,
-        input: [.text, .image],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 131072,
-        maxTokens: 16384,
-        headers: ["NVCF-POLL-SECONDS": "3600"],
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, supportsStrictMode: false, supportsLongCacheRetention: false),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "google/gemma-3-4b-it": Model(
-        id: "google/gemma-3-4b-it",
-        name: "Gemma 3 4B IT",
-        api: .openAICompletions,
-        provider: "nvidia",
-        baseUrl: "https://integrate.api.nvidia.com/v1",
-        reasoning: false,
-        input: [.text, .image],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 131072,
-        maxTokens: 16384,
-        headers: ["NVCF-POLL-SECONDS": "3600"],
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, supportsStrictMode: false, supportsLongCacheRetention: false),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
     "minimaxai/minimax-m3.1-flash": Model(
         id: "minimaxai/minimax-m3.1-flash",
         name: "MiniMax-M3.1-Flash",
@@ -9016,17 +9194,32 @@ private let providerModels_nvidia: [String: Model] = [
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, supportsStrictMode: false, supportsLongCacheRetention: false),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "nvidia/cosmos-reason2-8b": Model(
-        id: "nvidia/cosmos-reason2-8b",
-        name: "Cosmos Reason2 8B",
+    "mistralai/mistral-large-4-1t-a52b": Model(
+        id: "mistralai/mistral-large-4-1t-a52b",
+        name: "Mistral Large 4",
         api: .openAICompletions,
         provider: "nvidia",
         baseUrl: "https://integrate.api.nvidia.com/v1",
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 131072,
-        maxTokens: 16384,
+        contextWindow: 262144,
+        maxTokens: 262144,
+        headers: ["NVCF-POLL-SECONDS": "3600"],
+        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, supportsStrictMode: false, supportsLongCacheRetention: false),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "moonshotai/kimi-k3.1-pro": Model(
+        id: "moonshotai/kimi-k3.1-pro",
+        name: "Kimi K3.1 Pro",
+        api: .openAICompletions,
+        provider: "nvidia",
+        baseUrl: "https://integrate.api.nvidia.com/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 65536,
         headers: ["NVCF-POLL-SECONDS": "3600"],
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, supportsStrictMode: false, supportsLongCacheRetention: false),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -9056,6 +9249,20 @@ private let providerModels_nvidia: [String: Model] = [
         input: [.text],
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 1000000,
+        maxTokens: 65536,
+        headers: ["NVCF-POLL-SECONDS": "3600"],
+        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, supportsStrictMode: false, supportsLongCacheRetention: false)
+    ),
+    "nvidia/nemotron-3.5-bolt-e4b": Model(
+        id: "nvidia/nemotron-3.5-bolt-e4b",
+        name: "Nemotron 3.5 Bolt E4B",
+        api: .openAICompletions,
+        provider: "nvidia",
+        baseUrl: "https://integrate.api.nvidia.com/v1",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 65536,
         maxTokens: 65536,
         headers: ["NVCF-POLL-SECONDS": "3600"],
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, supportsStrictMode: false, supportsLongCacheRetention: false)
@@ -9114,6 +9321,21 @@ private let providerModels_nvidia: [String: Model] = [
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 1048576,
+        headers: ["NVCF-POLL-SECONDS": "3600"],
+        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, supportsStrictMode: false, supportsLongCacheRetention: false),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "thinkingmachines/inkling-2-small": Model(
+        id: "thinkingmachines/inkling-2-small",
+        name: "Inkling 2 Small",
+        api: .openAICompletions,
+        provider: "nvidia",
+        baseUrl: "https://integrate.api.nvidia.com/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 131072,
         headers: ["NVCF-POLL-SECONDS": "3600"],
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, supportsStrictMode: false, supportsLongCacheRetention: false),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -9542,7 +9764,7 @@ private let providerModels_openai: [String: Model] = [
         baseUrl: "https://api.openai.com/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 20, output: 100, cacheRead: 2, cacheWrite: 25, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 40, output: 150, cacheRead: 4, cacheWrite: 25)]),
+        cost: ModelCost(input: 20, output: 100, cacheRead: 2, cacheWrite: 25, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 40, output: 150, cacheRead: 4, cacheWrite: 50)]),
         contextWindow: 1050000,
         maxTokens: 128000,
         compat: OpenAICompat(supportsOpenAIGrammarTools: true, supportsStrictMode: true, supportsExplicitPromptCacheMode: true),
@@ -9692,7 +9914,7 @@ private let providerModels_openai: [String: Model] = [
         baseUrl: "https://api.openai.com/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 8, output: 30, cacheRead: 0.8, cacheWrite: 10)]),
+        cost: ModelCost(input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 10, output: 45, cacheRead: 1, cacheWrite: 12.5)]),
         contextWindow: 1050000,
         maxTokens: 128000,
         compat: OpenAICompat(supportsStrictMode: true, supportsExplicitPromptCacheMode: true),
@@ -9900,15 +10122,15 @@ private let providerModels_openai_codex: [String: Model] = [
 ]
 
 private let providerModels_opencode: [String: Model] = [
-    "beam-free": Model(
-        id: "beam-free",
-        name: "Beam Free",
+    "amazon-ergo-1.0": Model(
+        id: "amazon-ergo-1.0",
+        name: "Amazon Ergo 1.0",
         api: .openAICompletions,
         provider: "opencode",
         baseUrl: "https://opencode.ai/inference/openai/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 1.1, output: 3.3, cacheRead: 0.033, cacheWrite: 1.375),
         contextWindow: 1048576,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
@@ -10088,19 +10310,6 @@ private let providerModels_opencode: [String: Model] = [
         thinkingLevelMap: [.max: "max", .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "claude-sonnet-4-5": Model(
-        id: "claude-sonnet-4-5",
-        name: "Claude Sonnet 4.5",
-        api: .anthropicMessages,
-        provider: "opencode",
-        baseUrl: "https://opencode.ai/inference/anthropic",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, tiers: [ModelCostTier(inputTokensAbove: 200000, input: 6, output: 22.5, cacheRead: 0.6, cacheWrite: 7.5)]),
-        contextWindow: 200000,
-        maxTokens: 64000,
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
     "claude-sonnet-4-6": Model(
         id: "claude-sonnet-4-6",
         name: "Claude Sonnet 4.6",
@@ -10186,6 +10395,21 @@ private let providerModels_opencode: [String: Model] = [
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 200000,
         maxTokens: 32000,
+        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true, requiresReasoningContentOnAssistantMessages: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "deepseek-v4.1-flash-ultra-fast": Model(
+        id: "deepseek-v4.1-flash-ultra-fast",
+        name: "DeepSeek V4.1 Flash Ultra Fast",
+        api: .openAICompletions,
+        provider: "opencode",
+        baseUrl: "https://opencode.ai/inference/openai/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1.2, output: 4.8, cacheRead: 0.024, cacheWrite: 0),
+        contextWindow: 1000000,
+        maxTokens: 384000,
         compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true, requiresReasoningContentOnAssistantMessages: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -10282,7 +10506,7 @@ private let providerModels_opencode: [String: Model] = [
         baseUrl: "https://opencode.ai/inference/google/v1beta",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
@@ -10296,7 +10520,7 @@ private let providerModels_opencode: [String: Model] = [
         baseUrl: "https://opencode.ai/inference/google/v1beta",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
@@ -10822,20 +11046,6 @@ private let providerModels_opencode: [String: Model] = [
         maxTokens: 131072,
         compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true)
     ),
-    "kimi-k2.7-code": Model(
-        id: "kimi-k2.7-code",
-        name: "Kimi K2.7 Code",
-        api: .openAICompletions,
-        provider: "opencode",
-        baseUrl: "https://opencode.ai/inference/openai/v1",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.95, output: 4, cacheRead: 0.19, cacheWrite: 0),
-        contextWindow: 262144,
-        maxTokens: 262144,
-        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
     "kimi-k3": Model(
         id: "kimi-k3",
         name: "Kimi K3",
@@ -10944,6 +11154,21 @@ private let providerModels_opencode: [String: Model] = [
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 0.1, output: 0.5, cacheRead: 0.004, cacheWrite: 0, tiers: [ModelCostTier(inputTokensAbove: 200000, input: 0.3, output: 1.5, cacheRead: 0.012, cacheWrite: 0)]),
+        contextWindow: 1048576,
+        maxTokens: 270000,
+        compat: OpenAICompat(sessionAffinityFormat: .openaiNosession),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: nil, .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "muse-ember-1.1-free": Model(
+        id: "muse-ember-1.1-free",
+        name: "Muse Ember 1.1 Free",
+        api: .openAIResponses,
+        provider: "opencode",
+        baseUrl: "https://opencode.ai/inference/openai/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 270000,
         compat: OpenAICompat(sessionAffinityFormat: .openaiNosession),
@@ -11078,6 +11303,21 @@ private let providerModels_opencode: [String: Model] = [
         thinkingLevelMap: [.high: nil, .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "qwen3.8-omni-flash": Model(
+        id: "qwen3.8-omni-flash",
+        name: "Qwen3.8 Omni Flash",
+        api: .openAICompletions,
+        provider: "opencode",
+        baseUrl: "https://opencode.ai/inference/openai/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.113, output: 0.382, cacheRead: 0.014, cacheWrite: 0.113),
+        contextWindow: 1000000,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
+        thinkingLevelMap: [.high: nil, .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "seaglass-alpha-free": Model(
         id: "seaglass-alpha-free",
         name: "Seaglass Alpha Free",
@@ -11091,6 +11331,21 @@ private let providerModels_opencode: [String: Model] = [
         maxTokens: 131072,
         compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: nil, .xhigh: "xhigh"]
+    ),
+    "subq-savant-1.4-free": Model(
+        id: "subq-savant-1.4-free",
+        name: "SubQ Savant 1.4 Free",
+        api: .openAIResponses,
+        provider: "opencode",
+        baseUrl: "https://opencode.ai/inference/openai/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 4194304,
+        maxTokens: 4194304,
+        compat: OpenAICompat(sessionAffinityFormat: .openaiNosession),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "tidepool-alpha-free": Model(
         id: "tidepool-alpha-free",
@@ -11106,12 +11361,27 @@ private let providerModels_opencode: [String: Model] = [
         compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: nil, .xhigh: "xhigh"]
     ),
+    "tinsel-alpha-free": Model(
+        id: "tinsel-alpha-free",
+        name: "Tinsel Alpha Free",
+        api: .openAIResponses,
+        provider: "opencode",
+        baseUrl: "https://opencode.ai/inference/openai/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 524288,
+        compat: OpenAICompat(sessionAffinityFormat: .openaiNosession),
+        thinkingLevelMap: [.high: nil, .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
 ]
 
 private let providerModels_opencode_go: [String: Model] = [
-    "beam-free": Model(
-        id: "beam-free",
-        name: "Beam Free",
+    "beam-contributor": Model(
+        id: "beam-contributor",
+        name: "Beam Contributor",
         api: .openAICompletions,
         provider: "opencode-go",
         baseUrl: "https://opencode.ai/inference/go/openai/v1",
@@ -11175,7 +11445,7 @@ private let providerModels_opencode_go: [String: Model] = [
         baseUrl: "https://opencode.ai/inference/go/google/v1beta",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
@@ -11204,6 +11474,21 @@ private let providerModels_opencode_go: [String: Model] = [
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0),
+        contextWindow: 1000000,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "glm-5.4": Model(
+        id: "glm-5.4",
+        name: "GLM-5.4",
+        api: .openAICompletions,
+        provider: "opencode-go",
+        baseUrl: "https://opencode.ai/inference/go/openai/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
@@ -11255,34 +11540,6 @@ private let providerModels_opencode_go: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "hungerg-free": Model(
-        id: "hungerg-free",
-        name: "HungerG Free",
-        api: .openAICompletions,
-        provider: "opencode-go",
-        baseUrl: "https://opencode.ai/inference/go/openai/v1",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 1000000,
-        maxTokens: 65536,
-        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "hy3": Model(
-        id: "hy3",
-        name: "Hy3",
-        api: .openAICompletions,
-        provider: "opencode-go",
-        baseUrl: "https://opencode.ai/inference/go/openai/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0.14, output: 0.58, cacheRead: 0.035, cacheWrite: 0),
-        contextWindow: 256000,
-        maxTokens: 128000,
-        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: nil]
-    ),
     "hy4": Model(
         id: "hy4",
         name: "Hy4",
@@ -11298,34 +11555,20 @@ private let providerModels_opencode_go: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "hy4-flash-free": Model(
-        id: "hy4-flash-free",
-        name: "Hy4 flash Free",
+    "hy4-flash": Model(
+        id: "hy4-flash",
+        name: "Hy4 flash",
         api: .openAICompletions,
         provider: "opencode-go",
         baseUrl: "https://opencode.ai/inference/go/openai/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.07, output: 0.281, cacheRead: 0.003, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "hy4-preview": Model(
-        id: "hy4-preview",
-        name: "Hy4 preview",
-        api: .openAICompletions,
-        provider: "opencode-go",
-        baseUrl: "https://opencode.ai/inference/go/openai/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0.834, output: 2.501, cacheRead: 0.042, cacheWrite: 0),
-        contextWindow: 1048576,
-        maxTokens: 65536,
-        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: nil]
     ),
     "iceman-contributor-free": Model(
         id: "iceman-contributor-free",
@@ -11339,20 +11582,6 @@ private let providerModels_opencode_go: [String: Model] = [
         contextWindow: 262144,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true)
-    ),
-    "kimi-k2.7-code": Model(
-        id: "kimi-k2.7-code",
-        name: "Kimi K2.7 Code",
-        api: .openAICompletions,
-        provider: "opencode-go",
-        baseUrl: "https://opencode.ai/inference/go/openai/v1",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.95, output: 4, cacheRead: 0.19, cacheWrite: 0),
-        contextWindow: 262144,
-        maxTokens: 262144,
-        compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "kimi-k3": Model(
         id: "kimi-k3",
@@ -11449,9 +11678,22 @@ private let providerModels_opencode_go: [String: Model] = [
         input: [.text, .image],
         cost: ModelCost(input: 0.15, output: 0.6, cacheRead: 0.015, cacheWrite: 0),
         contextWindow: 1000000,
-        maxTokens: 512000,
+        maxTokens: 524288,
         compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "minimax-m4": Model(
+        id: "minimax-m4",
+        name: "MiniMax M4",
+        api: .anthropicMessages,
+        provider: "opencode-go",
+        baseUrl: "https://opencode.ai/inference/go/anthropic",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.8, output: 3.1, cacheRead: 0.05, cacheWrite: 0),
+        contextWindow: 1000000,
+        maxTokens: 262144,
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "muse-spark-1.2-contributor": Model(
@@ -11537,9 +11779,9 @@ private let providerModels_opencode_go: [String: Model] = [
         maxTokens: 262144,
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "step-5-preview": Model(
-        id: "step-5-preview",
-        name: "Step 5 Preview",
+    "step-5": Model(
+        id: "step-5",
+        name: "Step 5",
         api: .openAICompletions,
         provider: "opencode-go",
         baseUrl: "https://opencode.ai/inference/go/openai/v1",
@@ -11549,7 +11791,21 @@ private let providerModels_opencode_go: [String: Model] = [
         contextWindow: 1000000,
         maxTokens: 65536,
         compat: OpenAICompat(supportsStore: false, maxTokensField: .maxTokens, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "subq-savant-1.4-free": Model(
+        id: "subq-savant-1.4-free",
+        name: "SubQ Savant 1.4 Free",
+        api: .openAIResponses,
+        provider: "opencode-go",
+        baseUrl: "https://opencode.ai/inference/go/openai/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 4194304,
+        maxTokens: 4194304,
+        compat: OpenAICompat(sessionAffinityFormat: .openaiNosession),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
 ]
@@ -11627,6 +11883,34 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
     ),
+    "amazon/ergo-1.0": Model(
+        id: "amazon/ergo-1.0",
+        name: "Amazon Ergo",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 1, output: 3, cacheRead: 0.03, cacheWrite: 0),
+        contextWindow: 1048568,
+        maxTokens: 131072,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.off: nil]
+    ),
+    "amazon/ergo-1.0:tee": Model(
+        id: "amazon/ergo-1.0:tee",
+        name: "Amazon Ergo (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 0.765, output: 2.385, cacheRead: 0.025627, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 131072,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.off: nil]
+    ),
     "amazon/nova-2-lite-v1": Model(
         id: "amazon/nova-2-lite-v1",
         name: "Amazon: Nova 2 Lite",
@@ -11635,7 +11919,7 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.3, output: 2.5, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.33, output: 2.75, cacheRead: 0, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 65535,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -11667,20 +11951,6 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         contextWindow: 128000,
         maxTokens: 5120,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
-    "amazon/nova-premier-v1": Model(
-        id: "amazon/nova-premier-v1",
-        name: "Amazon: Nova Premier 1.0",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text, .image],
-        cost: ModelCost(input: 2.5, output: 12.5, cacheRead: 0.625, cacheWrite: 0),
-        contextWindow: 1000000,
-        maxTokens: 32000,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "amazon/nova-pro-v1": Model(
         id: "amazon/nova-pro-v1",
@@ -11841,6 +12111,51 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         maxTokens: 128000,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, cacheControlFormat: .anthropic, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "anthropic/claude-mythos-5": Model(
+        id: "anthropic/claude-mythos-5",
+        name: "Anthropic: Claude Mythos 5",
+        api: .anthropicMessages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5),
+        contextWindow: 1000000,
+        maxTokens: 128000,
+        compat: OpenAICompat(forceAdaptiveThinking: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "anthropic/claude-mythos-5.1": Model(
+        id: "anthropic/claude-mythos-5.1",
+        name: "Anthropic: Claude Mythos 5.1",
+        api: .anthropicMessages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5),
+        contextWindow: 1000000,
+        maxTokens: 128000,
+        compat: OpenAICompat(forceAdaptiveThinking: true, supportsMidConvoEffort: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "anthropic/claude-mythos-5.2": Model(
+        id: "anthropic/claude-mythos-5.2",
+        name: "Anthropic: Claude Mythos 5.2",
+        api: .anthropicMessages,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10),
+        contextWindow: 1000000,
+        maxTokens: 128000,
+        compat: OpenAICompat(forceAdaptiveThinking: true, supportsMidConvoEffort: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "anthropic/claude-opus-4.1": Model(
@@ -12055,23 +12370,9 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, tiers: [ModelCostTier(inputTokensAbove: 200000, input: 6, output: 22.5, cacheRead: 0.6, cacheWrite: 7.5)]),
+        cost: ModelCost(input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75),
         contextWindow: 1000000,
         maxTokens: 64000,
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "anthropic/claude-sonnet-4.5:batch": Model(
-        id: "anthropic/claude-sonnet-4.5:batch",
-        name: "Anthropic: Claude Sonnet 4.5 (batch)",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 1.875, tiers: [ModelCostTier(inputTokensAbove: 200000, input: 3, output: 11.25, cacheRead: 0.3, cacheWrite: 3.75)]),
-        contextWindow: 1000000,
-        maxTokens: 64000,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, cacheControlFormat: .anthropic, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "anthropic/claude-sonnet-4.6": Model(
@@ -12178,15 +12479,15 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "baidu/ernie-5.5-flash-preview:free": Model(
-        id: "baidu/ernie-5.5-flash-preview:free",
-        name: "Baidu: ERNIE-5.5-Flash-Preview (free)",
+    "baidu/ernie-5.5-flash-preview": Model(
+        id: "baidu/ernie-5.5-flash-preview",
+        name: "Baidu: ERNIE-5.5-Flash-Preview",
         api: .openAICompletions,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.28, output: 1.13, cacheRead: 0.028, cacheWrite: 0),
         contextWindow: 1024000,
         maxTokens: 921600,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -12324,9 +12625,9 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: false,
         input: [.text],
-        cost: ModelCost(input: 0.2574, output: 1.0287, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 128000,
-        maxTokens: 16000,
+        cost: ModelCost(input: 0.32, output: 0.89, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 163840,
+        maxTokens: 16384,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
     "deepseek/deepseek-chat-v3-0324": Model(
@@ -12363,9 +12664,9 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.5, output: 2.18, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.5, output: 2.15, cacheRead: 0.35, cacheWrite: 0),
         contextWindow: 163840,
-        maxTokens: 147456,
+        maxTokens: 32768,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.off: nil]
     ),
@@ -12390,9 +12691,9 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.26, output: 0.38, cacheRead: 0.13, cacheWrite: 0),
-        contextWindow: 163840,
-        maxTokens: 147456,
+        cost: ModelCost(input: 0.28, output: 0.42, cacheRead: 0.028, cacheWrite: 0),
+        contextWindow: 131072,
+        maxTokens: 65536,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
     "deepseek/deepseek-v3.2-exp": Model(
@@ -12430,7 +12731,7 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.0456, output: 0.27, cacheRead: 0.035, cacheWrite: 0),
+        cost: ModelCost(input: 0.0458, output: 0.27, cacheRead: 0.035, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true, requiresReasoningContentOnAssistantMessages: true),
@@ -12487,7 +12788,7 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.0999, output: 5, cacheRead: 0.0999, cacheWrite: 0),
+        cost: ModelCost(input: 0.3, output: 4.4, cacheRead: 0.3, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 393216,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true, requiresReasoningContentOnAssistantMessages: true),
@@ -12501,9 +12802,9 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.051, output: 0.567, cacheRead: 0.018, cacheWrite: 0),
+        cost: ModelCost(input: 0.12, output: 0.48, cacheRead: 0.0024, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 943718,
+        maxTokens: 393216,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true, requiresReasoningContentOnAssistantMessages: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -12516,9 +12817,9 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0),
+        cost: ModelCost(input: 0.02, output: 0.2, cacheRead: 0.001, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 393216,
+        maxTokens: 384000,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true, requiresReasoningContentOnAssistantMessages: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -12532,6 +12833,21 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 0.035, output: 0.149, cacheRead: 0.0029, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 943718,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true, requiresReasoningContentOnAssistantMessages: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "deepseek/deepseek-v4.1-flash-1017:tee": Model(
+        id: "deepseek/deepseek-v4.1-flash-1017:tee",
+        name: "DeepSeek: DeepSeek V4.1 Flash 1017 (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true, requiresReasoningContentOnAssistantMessages: true),
@@ -12582,20 +12898,6 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "google/gemini-2.5-flash": Model(
-        id: "google/gemini-2.5-flash",
-        name: "Google: Gemini 2.5 Flash",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0.083333),
-        contextWindow: 1048576,
-        maxTokens: 65535,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
     "google/gemini-2.5-flash-lite": Model(
         id: "google/gemini-2.5-flash-lite",
         name: "Google: Gemini 2.5 Flash Lite",
@@ -12608,21 +12910,6 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         contextWindow: 1048576,
         maxTokens: 65535,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "google/gemini-2.5-pro": Model(
-        id: "google/gemini-2.5-pro",
-        name: "Google: Gemini 2.5 Pro",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0.375, tiers: [ModelCostTier(inputTokensAbove: 200000, input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0.375)]),
-        contextWindow: 1048576,
-        maxTokens: 65536,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        thinkingLevelMap: [.off: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "google/gemini-2.5-pro-preview": Model(
@@ -12933,7 +13220,7 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0.1875),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0.375),
         contextWindow: 1048576,
         maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -12948,7 +13235,7 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 1, output: 5, cacheRead: 0.05, cacheWrite: 0.1875),
+        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0.375),
         contextWindow: 1048576,
         maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -12963,13 +13250,16 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0.1875),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0.375),
         contextWindow: 1048576,
         maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+]
+
+private let providerModels_openrouter_chunk2: [String: Model] = [
     "google/gemini-4-carbon:batch": Model(
         id: "google/gemini-4-carbon:batch",
         name: "Google: Gemini 4 Carbon (batch)",
@@ -12978,7 +13268,7 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 1, output: 5, cacheRead: 0.05, cacheWrite: 0.1875),
+        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0.375),
         contextWindow: 1048576,
         maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -13000,9 +13290,6 @@ private let providerModels_openrouter_chunk1: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-]
-
-private let providerModels_openrouter_chunk2: [String: Model] = [
     "google/gemini-4-hydrogen:batch": Model(
         id: "google/gemini-4-hydrogen:batch",
         name: "Google: Gemini 4 Hydrogen (batch)",
@@ -13063,6 +13350,36 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: "minimal", .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "google/gemini-nano-banana-2.1:batch": Model(
+        id: "google/gemini-nano-banana-2.1:batch",
+        name: "Google: Nano Banana 2.1 (batch)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0),
+        contextWindow: 65536,
+        maxTokens: 58982,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: "minimal", .off: "none", .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "google/gemini-nano-banana-3": Model(
+        id: "google/gemini-nano-banana-3",
+        name: "Google: Nano Banana 3",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1.5, output: 7.5, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 131072,
+        maxTokens: 65536,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: "minimal", .off: "none", .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "google/gemma-3-12b-it": Model(
         id: "google/gemma-3-12b-it",
         name: "Google: Gemma 3 12B",
@@ -13099,7 +13416,7 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.0675, output: 0.225, cacheRead: 0.0375, cacheWrite: 0),
+        cost: ModelCost(input: 0.0765, output: 0.2295, cacheRead: 0.03825, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 235929,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -13116,6 +13433,20 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 32768,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "google/gemma-4-26b-a4b-it:tee": Model(
+        id: "google/gemma-4-26b-a4b-it:tee",
+        name: "Google: Gemma 4 26B A4B  (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.0433, output: 0.159, cacheRead: 0.011691, cacheWrite: 0),
+        contextWindow: 262144,
+        maxTokens: 65536,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -13144,6 +13475,20 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 32768,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "google/gemma-4-31b-it:tee": Model(
+        id: "google/gemma-4-31b-it:tee",
+        name: "Google: Gemma 4 31B (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.096, output: 0.296, cacheRead: 0.05664, cacheWrite: 0),
+        contextWindow: 131072,
+        maxTokens: 65536,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -13188,19 +13533,6 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "inclusionai/ling-3.0-tiny": Model(
-        id: "inclusionai/ling-3.0-tiny",
-        name: "inclusionAI: Ling 3.0 Tiny",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0.015, output: 0.045, cacheRead: 0.003, cacheWrite: 0),
-        contextWindow: 262144,
-        maxTokens: 250000,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
     "inclusionai/ling-3.1-flash": Model(
         id: "inclusionai/ling-3.1-flash",
         name: "inclusionAI: Ling 3.1 Flash",
@@ -13209,10 +13541,24 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.075, output: 0.225, cacheRead: 0.015, cacheWrite: 0),
+        cost: ModelCost(input: 0.3, output: 0.9, cacheRead: 0.06, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 262144,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
+    ),
+    "inclusionai/ling-3.2-air": Model(
+        id: "inclusionai/ling-3.2-air",
+        name: "inclusionAI: Ling 3.2 Air",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.5, output: 1, cacheRead: 0.05, cacheWrite: 0),
+        contextWindow: 262144,
+        maxTokens: 32768,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "inclusionai/ling-3.2-flash": Model(
         id: "inclusionai/ling-3.2-flash",
@@ -13223,8 +13569,8 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 0.3, output: 0.9, cacheRead: 0.06, cacheWrite: 0),
-        contextWindow: 1048576,
-        maxTokens: 262144,
+        contextWindow: 262144,
+        maxTokens: 235929,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -13236,7 +13582,7 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.06, output: 0.18, cacheRead: 0.012, cacheWrite: 0),
+        cost: ModelCost(input: 0.12, output: 0.36, cacheRead: 0.024, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 32768,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -13375,6 +13721,21 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         cost: ModelCost(input: 0.1, output: 0.5, cacheRead: 0.004, cacheWrite: 0.125),
         contextWindow: 1048576,
         maxTokens: 943718,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: nil, .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "meta/muse-ember-1.1:free": Model(
+        id: "meta/muse-ember-1.1:free",
+        name: "Meta: Muse Ember 1.1 (free)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 524288,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -13564,7 +13925,7 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.075, output: 0.3, cacheRead: 0.0075, cacheWrite: 0),
+        cost: ModelCost(input: 0.15, output: 0.6, cacheRead: 0.015, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 524288,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -13583,6 +13944,21 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         contextWindow: 524288,
         maxTokens: 512000,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "minimax/minimax-m4": Model(
+        id: "minimax/minimax-m4",
+        name: "MiniMax: MiniMax M4",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.8, output: 3.1, cacheRead: 0.05, cacheWrite: 0),
+        contextWindow: 1000000,
+        maxTokens: 524288,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "mistralai/codestral-2508": Model(
@@ -13609,19 +13985,6 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         cost: ModelCost(input: 0.15, output: 0.45, cacheRead: 0.015, cacheWrite: 0),
         contextWindow: 256000,
         maxTokens: 204800,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
-    "mistralai/devstral-2512": Model(
-        id: "mistralai/devstral-2512",
-        name: "Mistral: Devstral 2 2512",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text],
-        cost: ModelCost(input: 0.4, output: 2, cacheRead: 0.04, cacheWrite: 0),
-        contextWindow: 262144,
-        maxTokens: 209715,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
     "mistralai/ministral-14b-2512": Model(
@@ -13679,32 +14042,6 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         maxTokens: 209715,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "mistralai/mistral-large": Model(
-        id: "mistralai/mistral-large",
-        name: "Mistral Large",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text],
-        cost: ModelCost(input: 2, output: 6, cacheRead: 0.2, cacheWrite: 0),
-        contextWindow: 128000,
-        maxTokens: 102400,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
-    "mistralai/mistral-large-2407": Model(
-        id: "mistralai/mistral-large-2407",
-        name: "Mistral Large 2407",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text],
-        cost: ModelCost(input: 2, output: 6, cacheRead: 0.2, cacheWrite: 0),
-        contextWindow: 131072,
-        maxTokens: 104857,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
     "mistralai/mistral-large-2512": Model(
         id: "mistralai/mistral-large-2512",
@@ -13792,19 +14129,6 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         maxTokens: 16384,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
-    "mistralai/mistral-saba": Model(
-        id: "mistralai/mistral-saba",
-        name: "Mistral: Saba",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text],
-        cost: ModelCost(input: 0.2, output: 0.6, cacheRead: 0.02, cacheWrite: 0),
-        contextWindow: 32768,
-        maxTokens: 26214,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
     "mistralai/mistral-small-2603": Model(
         id: "mistralai/mistral-small-2603",
         name: "Mistral: Mistral Small 4",
@@ -13863,19 +14187,6 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "mistralai/mixtral-8x22b-instruct": Model(
-        id: "mistralai/mixtral-8x22b-instruct",
-        name: "Mistral: Mixtral 8x22B Instruct",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text],
-        cost: ModelCost(input: 2, output: 6, cacheRead: 0.2, cacheWrite: 0),
-        contextWindow: 65536,
-        maxTokens: 52428,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
     "mistralai/voxtral-small-24b-2507": Model(
         id: "mistralai/voxtral-small-24b-2507",
         name: "Mistral: Voxtral Small 24B 2507",
@@ -13887,32 +14198,6 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         cost: ModelCost(input: 0.1, output: 0.3, cacheRead: 0.01, cacheWrite: 0),
         contextWindow: 32768,
         maxTokens: 26214,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
-    "moonshotai/kimi-k2": Model(
-        id: "moonshotai/kimi-k2",
-        name: "MoonshotAI: Kimi K2 0711",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text],
-        cost: ModelCost(input: 0.57, output: 2.3, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 131072,
-        maxTokens: 98304,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
-    "moonshotai/kimi-k2-0905": Model(
-        id: "moonshotai/kimi-k2-0905",
-        name: "MoonshotAI: Kimi K2 0905",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text],
-        cost: ModelCost(input: 0.6, output: 2.5, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 262144,
-        maxTokens: 98304,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
     "moonshotai/kimi-k2.5": Model(
@@ -13937,7 +14222,7 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.65, output: 3.41, cacheRead: 0.15, cacheWrite: 0),
+        cost: ModelCost(input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 235929,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true, requiresReasoningContentOnAssistantMessages: true),
@@ -13951,7 +14236,7 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.6, output: 3, cacheRead: 0.12, cacheWrite: 0),
+        cost: ModelCost(input: 0.63, output: 3.5, cacheRead: 0.15, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 235929,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -13966,7 +14251,7 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.192, output: 16, cacheRead: 0.182, cacheWrite: 0),
+        cost: ModelCost(input: 0.192, output: 15.9, cacheRead: 0.182, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -13981,8 +14266,8 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.2403, output: 8.4023, cacheRead: 0.2, cacheWrite: 0),
-        contextWindow: 1048576,
+        cost: ModelCost(input: 0.253, output: 8.1, cacheRead: 0.18, cacheWrite: 0),
+        contextWindow: 770000,
         maxTokens: 131072,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
@@ -14030,36 +14315,6 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         contextWindow: 262144,
         maxTokens: 235929,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
-    "nex-agi/nex-n2.5-pro": Model(
-        id: "nex-agi/nex-n2.5-pro",
-        name: "Nex AGI: Nex-N2.5-Pro",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.075, output: 0.25, cacheRead: 0.015, cacheWrite: 0),
-        contextWindow: 262144,
-        maxTokens: 235929,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: nil],
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "nex-agi/nex-n2.6": Model(
-        id: "nex-agi/nex-n2.6",
-        name: "Nex AGI: Nex-N2.6",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.12, output: 0.4, cacheRead: 0.024, cacheWrite: 0),
-        contextWindow: 262144,
-        maxTokens: 235929,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "nvidia/nemotron-3-nano-30b-a3b": Model(
         id: "nvidia/nemotron-3-nano-30b-a3b",
@@ -14110,9 +14365,9 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.5, output: 2.2, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 0.6, output: 2.4, cacheRead: 0.12, cacheWrite: 0),
         contextWindow: 262144,
-        maxTokens: 16384,
+        maxTokens: 235929,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: nil]
     ),
@@ -14138,9 +14393,9 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.05, output: 0.2, cacheRead: 0.01, cacheWrite: 0),
+        cost: ModelCost(input: 0.06, output: 0.16, cacheRead: 0.03, cacheWrite: 0),
         contextWindow: 262144,
-        maxTokens: 235929,
+        maxTokens: 32768,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
     "nvidia/nemotron-3.5-lightning:free": Model(
@@ -14164,9 +14419,9 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.15, output: 0.45, cacheRead: 0.02, cacheWrite: 0),
+        cost: ModelCost(input: 0.15, output: 0.47, cacheRead: 0.02, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 131072,
+        maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -14181,59 +14436,6 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 131072,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "openai/gpt-3.5-turbo-0613": Model(
-        id: "openai/gpt-3.5-turbo-0613",
-        name: "OpenAI: GPT-3.5 Turbo (older v0613)",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text],
-        cost: ModelCost(input: 1, output: 2, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 4095,
-        maxTokens: 3685,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
-    "openai/gpt-3.5-turbo-16k": Model(
-        id: "openai/gpt-3.5-turbo-16k",
-        name: "OpenAI: GPT-3.5 Turbo 16k",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text],
-        cost: ModelCost(input: 3, output: 4, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 16385,
-        maxTokens: 4096,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
-    "openai/gpt-4": Model(
-        id: "openai/gpt-4",
-        name: "OpenAI: GPT-4",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text],
-        cost: ModelCost(input: 30, output: 60, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 8191,
-        maxTokens: 4096,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
-    "openai/gpt-4-turbo:batch": Model(
-        id: "openai/gpt-4-turbo:batch",
-        name: "OpenAI: GPT-4 Turbo (batch)",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text, .image],
-        cost: ModelCost(input: 5, output: 15, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 128000,
-        maxTokens: 4096,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -14290,20 +14492,6 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         cost: ModelCost(input: 0.1, output: 0.4, cacheRead: 0.03, cacheWrite: 0),
         contextWindow: 1047576,
         maxTokens: 942818,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "openai/gpt-4.1-nano:batch": Model(
-        id: "openai/gpt-4.1-nano:batch",
-        name: "OpenAI: GPT-4.1 Nano (batch)",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: false,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.05, output: 0.2, cacheRead: 0.0125, cacheWrite: 0),
-        contextWindow: 1047576,
-        maxTokens: 32768,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -14405,9 +14593,6 @@ private let providerModels_openrouter_chunk2: [String: Model] = [
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-]
-
-private let providerModels_openrouter_chunk3: [String: Model] = [
     "openai/gpt-4o-mini:batch": Model(
         id: "openai/gpt-4o-mini:batch",
         name: "OpenAI: GPT-4o-mini (batch)",
@@ -14496,6 +14681,9 @@ private let providerModels_openrouter_chunk3: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: "minimal", .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+]
+
+private let providerModels_openrouter_chunk3: [String: Model] = [
     "openai/gpt-5-nano:batch": Model(
         id: "openai/gpt-5-nano:batch",
         name: "OpenAI: GPT-5 Nano (batch)",
@@ -14901,6 +15089,21 @@ private let providerModels_openrouter_chunk3: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "openai/gpt-5.6-cyber": Model(
+        id: "openai/gpt-5.6-cyber",
+        name: "OpenAI: GPT-5.6 Cyber",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 12.5, output: 75, cacheRead: 1.25, cacheWrite: 15.625, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 25, output: 112.5, cacheRead: 2.5, cacheWrite: 31.25)]),
+        contextWindow: 400000,
+        maxTokens: 128000,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "openai/gpt-5.6-luna": Model(
         id: "openai/gpt-5.6-luna",
         name: "OpenAI: GPT-5.6 Luna",
@@ -14969,7 +15172,7 @@ private let providerModels_openrouter_chunk3: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 8, output: 30, cacheRead: 0.8, cacheWrite: 10)]),
+        cost: ModelCost(input: 5.5, output: 33, cacheRead: 0.55, cacheWrite: 6.875, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 11, output: 49.5, cacheRead: 1.1, cacheWrite: 13.75)]),
         contextWindow: 1050000,
         maxTokens: 128000,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsMidConvoSystemMessages: true, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -14984,7 +15187,7 @@ private let providerModels_openrouter_chunk3: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 8, output: 30, cacheRead: 0.8, cacheWrite: 10)]),
+        cost: ModelCost(input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 10, output: 45, cacheRead: 1, cacheWrite: 12.5)]),
         contextWindow: 1050000,
         maxTokens: 128000,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -14999,7 +15202,7 @@ private let providerModels_openrouter_chunk3: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 4, output: 15, cacheRead: 0.4, cacheWrite: 5)]),
+        cost: ModelCost(input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 3.125, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 5, output: 22.5, cacheRead: 0.5, cacheWrite: 6.25)]),
         contextWindow: 1050000,
         maxTokens: 128000,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -15014,7 +15217,7 @@ private let providerModels_openrouter_chunk3: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 4, output: 15, cacheRead: 0.4, cacheWrite: 5)]),
+        cost: ModelCost(input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 3.125, tiers: [ModelCostTier(inputTokensAbove: 272000, input: 5, output: 22.5, cacheRead: 0.5, cacheWrite: 6.25)]),
         contextWindow: 1050000,
         maxTokens: 128000,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -15564,7 +15767,7 @@ private let providerModels_openrouter_chunk3: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.05, output: 0.25, cacheRead: 0.05, cacheWrite: 0),
+        cost: ModelCost(input: 0.09, output: 0.36, cacheRead: 0, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 117964,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -15620,7 +15823,7 @@ private let providerModels_openrouter_chunk3: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.075, output: 0.3, cacheRead: 0.0375, cacheWrite: 0),
+        cost: ModelCost(input: 0.17, output: 0.36, cacheRead: 0.09, cacheWrite: 0),
         contextWindow: 131072,
         maxTokens: 65536,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -15640,20 +15843,6 @@ private let providerModels_openrouter_chunk3: [String: Model] = [
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.off: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "openai/o3-mini:batch": Model(
-        id: "openai/o3-mini:batch",
-        name: "OpenAI: o3 Mini (batch)",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0.55, output: 2.2, cacheRead: 0.275, cacheWrite: 0),
-        contextWindow: 200000,
-        maxTokens: 100000,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        thinkingLevelMap: [.off: nil]
     ),
     "openai/o3-pro": Model(
         id: "openai/o3-pro",
@@ -15679,21 +15868,6 @@ private let providerModels_openrouter_chunk3: [String: Model] = [
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 1, output: 4, cacheRead: 0.25, cacheWrite: 0),
-        contextWindow: 200000,
-        maxTokens: 100000,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        thinkingLevelMap: [.off: nil],
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "openai/o4-mini:batch": Model(
-        id: "openai/o4-mini:batch",
-        name: "OpenAI: o4 Mini (batch)",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.55, output: 2.2, cacheRead: 0.1375, cacheWrite: 0),
         contextWindow: 200000,
         maxTokens: 100000,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -15882,9 +16056,6 @@ private let providerModels_openrouter_chunk3: [String: Model] = [
         maxTokens: 32768,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
-]
-
-private let providerModels_openrouter_chunk4: [String: Model] = [
     "qwen/qwen3-14b": Model(
         id: "qwen/qwen3-14b",
         name: "Qwen: Qwen3 14B",
@@ -15971,11 +16142,14 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: false,
         input: [.text],
-        cost: ModelCost(input: 0.07, output: 0.28, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.15, output: 0.6, cacheRead: 0, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 235929,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
+]
+
+private let providerModels_openrouter_chunk4: [String: Model] = [
     "qwen/qwen3-coder-flash": Model(
         id: "qwen/qwen3-coder-flash",
         name: "Qwen: Qwen3 Coder Flash",
@@ -16085,6 +16259,20 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "qwen/qwen3.5-27b:tee": Model(
+        id: "qwen/qwen3.5-27b:tee",
+        name: "Qwen: Qwen3.5-27B (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.18, output: 1.5, cacheRead: 0.018, cacheWrite: 0),
+        contextWindow: 262144,
+        maxTokens: 235929,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "qwen/qwen3.5-35b-a3b": Model(
         id: "qwen/qwen3.5-35b-a3b",
         name: "Qwen: Qwen3.5-35B-A3B",
@@ -16177,9 +16365,23 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.32, output: 3.2, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.249, output: 2.43, cacheRead: 0.09462, cacheWrite: 0),
         contextWindow: 262144,
-        maxTokens: 81920,
+        maxTokens: 65536,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "qwen/qwen3.6-27b:tee": Model(
+        id: "qwen/qwen3.6-27b:tee",
+        name: "Qwen: Qwen3.6 27B (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.249, output: 2.43, cacheRead: 0.09462, cacheWrite: 0),
+        contextWindow: 262144,
+        maxTokens: 65536,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -16191,7 +16393,7 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.1, output: 0.89, cacheRead: 0.035, cacheWrite: 0),
+        cost: ModelCost(input: 0.1, output: 0.9, cacheRead: 0.05, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 235929,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -16260,7 +16462,7 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.32, output: 1.28, cacheRead: 0.064, cacheWrite: 0.4, tiers: [ModelCostTier(inputTokensAbove: 256000, input: 0.96, output: 3.84, cacheRead: 0.192, cacheWrite: 1.2)]),
+        cost: ModelCost(input: 0.2208, output: 0.8808, cacheRead: 0.0448, cacheWrite: 0.2752, tiers: [ModelCostTier(inputTokensAbove: 256000, input: 0.6608, output: 2.6408, cacheRead: 0.1328, cacheWrite: 0.8256)]),
         contextWindow: 1000000,
         maxTokens: 131072,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -16324,6 +16526,21 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         thinkingLevelMap: [.high: nil, .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "qwen/qwen3.8-27b:tee": Model(
+        id: "qwen/qwen3.8-27b:tee",
+        name: "Qwen: Qwen3.8 27B (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.034, output: 1.25, cacheRead: 0.01632, cacheWrite: 0),
+        contextWindow: 262144,
+        maxTokens: 65536,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: nil, .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "qwen/qwen3.8-flash": Model(
         id: "qwen/qwen3.8-flash",
         name: "Qwen: Qwen3.8 Flash",
@@ -16332,7 +16549,7 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.15, output: 0.47, cacheRead: 0.016, cacheWrite: 0),
+        cost: ModelCost(input: 0.113, output: 0.382, cacheRead: 0.014, cacheWrite: 0.177),
         contextWindow: 1000000,
         maxTokens: 131072,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -16397,6 +16614,36 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "qwen/qwen4-35b-a3b": Model(
+        id: "qwen/qwen4-35b-a3b",
+        name: "Qwen: Qwen4 35B A3B",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.06, output: 0.36, cacheRead: 0.003, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 65536,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "qwen/qwen4-35b-a3b:tee": Model(
+        id: "qwen/qwen4-35b-a3b:tee",
+        name: "Qwen: Qwen4 35B A3B (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.039, output: 0.29, cacheRead: 0.002925, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 65536,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "qwen/qwen4-max": Model(
         id: "qwen/qwen4-max",
         name: "Qwen: Qwen4 Max",
@@ -16427,9 +16674,9 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         thinkingLevelMap: [.high: nil, .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "recursive/flint-v1.0:free": Model(
-        id: "recursive/flint-v1.0:free",
-        name: "Recursive: Flint (free)",
+    "recursive/flint-v1.1:free": Model(
+        id: "recursive/flint-v1.1:free",
+        name: "Recursive: Flint 1.1 (free)",
         api: .openAICompletions,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
@@ -16480,19 +16727,6 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         cost: ModelCost(input: 1, output: 3, cacheRead: 0, cacheWrite: 0),
         contextWindow: 256000,
         maxTokens: 128000,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
-    ),
-    "ricursiveai/ripple-65b-preview": Model(
-        id: "ricursiveai/ripple-65b-preview",
-        name: "Ricursive: Ripple 65B Preview",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0.1, output: 0.3, cacheRead: 0.025, cacheWrite: 0),
-        contextWindow: 1048576,
-        maxTokens: 131072,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
     "sakana/fugu-max": Model(
@@ -16548,12 +16782,25 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.95, output: 4, cacheRead: 0.15, cacheWrite: 0),
+        cost: ModelCost(input: 1.9, output: 6, cacheRead: 0.3, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 65536,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "scaledown/toolcall:free": Model(
+        id: "scaledown/toolcall:free",
+        name: "ScaleDown: Toolcall (free)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: false,
+        input: [.text],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1000000,
+        maxTokens: 900000,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
     "stepfun/step-3.7-flash": Model(
         id: "stepfun/step-3.7-flash",
@@ -16570,19 +16817,19 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "stepfun/step-5-preview": Model(
-        id: "stepfun/step-5-preview",
-        name: "StepFun: Step 5 Preview",
+    "stepfun/step-5": Model(
+        id: "stepfun/step-5",
+        name: "StepFun: Step 5",
         api: .openAICompletions,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 1, output: 2.7, cacheRead: 0.1, cacheWrite: 0),
-        contextWindow: 1000000,
-        maxTokens: 64000,
+        contextWindow: 1048576,
+        maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "tencent/hy3": Model(
@@ -16593,7 +16840,7 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.0825, output: 0.33, cacheRead: 0.020625, cacheWrite: 0),
+        cost: ModelCost(input: 0.132, output: 0.528, cacheRead: 0.033, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 128000,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -16607,9 +16854,9 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.417, output: 1.2505, cacheRead: 0.021, cacheWrite: 0),
+        cost: ModelCost(input: 0.834, output: 2.501, cacheRead: 0.042, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 65536,
+        maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -16622,7 +16869,7 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.035, output: 0.1405, cacheRead: 0.0015, cacheWrite: 0),
+        cost: ModelCost(input: 0.07, output: 0.281, cacheRead: 0.003, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 65536,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -16636,9 +16883,9 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.7506, output: 2.2509, cacheRead: 0.0378, cacheWrite: 0),
+        cost: ModelCost(input: 0.834, output: 2.501, cacheRead: 0.042, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 64000,
+        maxTokens: 262144,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: nil]
     ),
@@ -16667,6 +16914,21 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         input: [.text, .image],
         cost: ModelCost(input: 0.06, output: 0.24, cacheRead: 0.012, cacheWrite: 0),
         contextWindow: 1048576,
+        maxTokens: 65536,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: "none", .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "thinkingmachines/inkling-2-mini:tee": Model(
+        id: "thinkingmachines/inkling-2-mini:tee",
+        name: "Thinking Machines: Inkling 2 Mini (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.0241, output: 0.0965, cacheRead: 0.006989, cacheWrite: 0),
+        contextWindow: 262144,
         maxTokens: 65536,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: "none", .xhigh: nil],
@@ -16733,27 +16995,13 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
     ),
     "upstage/solar-mini-4-5": Model(
         id: "upstage/solar-mini-4-5",
-        name: "Upstage: Solar Mini 4.5 (Preview)",
+        name: "Upstage: Solar Mini 4.5",
         api: .openAICompletions,
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
         cost: ModelCost(input: 0.01, output: 0.04, cacheRead: 0.001, cacheWrite: 0),
-        contextWindow: 524288,
-        maxTokens: 131072,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: "minimal", .off: "none", .xhigh: "xhigh"]
-    ),
-    "upstage/solar-mini4": Model(
-        id: "upstage/solar-mini4",
-        name: "Upstage: Solar Mini 4",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0.05, output: 0.2, cacheRead: 0.005, cacheWrite: 0),
         contextWindow: 524288,
         maxTokens: 131072,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -17037,8 +17285,8 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0),
-        contextWindow: 204800,
+        cost: ModelCost(input: 0.4, output: 1.75, cacheRead: 0.08, cacheWrite: 0),
+        contextWindow: 202752,
         maxTokens: 131072,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
@@ -17094,6 +17342,19 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         maxTokens: 131072,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
     ),
+    "z-ai/glm-5.1:tee": Model(
+        id: "z-ai/glm-5.1:tee",
+        name: "Z.ai: GLM 5.1 (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 0.94, output: 2.95, cacheRead: 0.141, cacheWrite: 0),
+        contextWindow: 202752,
+        maxTokens: 65535,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true)
+    ),
     "z-ai/glm-5.2": Model(
         id: "z-ai/glm-5.2",
         name: "Z.ai: GLM 5.2",
@@ -17102,21 +17363,7 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.007, output: 6.8, cacheRead: 0.006, cacheWrite: 0),
-        contextWindow: 1048576,
-        maxTokens: 943718,
-        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "none", .xhigh: "xhigh"]
-    ),
-    "z-ai/glm-5.2:batch": Model(
-        id: "z-ai/glm-5.2:batch",
-        name: "Z.ai: GLM 5.2 (batch)",
-        api: .openAICompletions,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0.322, output: 0.989, cacheRead: 0.109, cacheWrite: 0),
+        cost: ModelCost(input: 0.007, output: 5.8, cacheRead: 0.006, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -17130,7 +17377,7 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.0699, output: 1.4, cacheRead: 0.0689, cacheWrite: 0),
+        cost: ModelCost(input: 0.0697, output: 1.4, cacheRead: 0.0689, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -17144,9 +17391,9 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0),
-        contextWindow: 1048575,
-        maxTokens: 943717,
+        cost: ModelCost(input: 0.042, output: 0.184, cacheRead: 0.041, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -17162,6 +17409,21 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         cost: ModelCost(input: 0.023, output: 0.068, cacheRead: 0.009, cacheWrite: 0),
         contextWindow: 1048575,
         maxTokens: 943717,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "z-ai/glm-5.3-flash:tee": Model(
+        id: "z-ai/glm-5.3-flash:tee",
+        name: "Z.ai: GLM 5.3 Flash (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.08, output: 0.5, cacheRead: 0.012, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -17223,6 +17485,21 @@ private let providerModels_openrouter_chunk4: [String: Model] = [
         maxTokens: 943717,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+    ),
+    "z-ai/glm-5.4": Model(
+        id: "z-ai/glm-5.4",
+        name: "Z.ai: GLM 5.4",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 943718,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "z-ai/glm-5v-turbo": Model(
         id: "z-ai/glm-5v-turbo",
@@ -17309,7 +17586,22 @@ private let providerModels_openrouter_chunk5: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.036, output: 0.5, cacheRead: 0.01, cacheWrite: 0),
+        cost: ModelCost(input: 0.02, output: 0.2, cacheRead: 0.001, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 384000,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "~deepseek/deepseek-flash-latest:tee": Model(
+        id: "~deepseek/deepseek-flash-latest:tee",
+        name: "DeepSeek: DeepSeek Flash Latest (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -17324,7 +17616,7 @@ private let providerModels_openrouter_chunk5: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.0999, output: 5, cacheRead: 0.0999, cacheWrite: 0),
+        cost: ModelCost(input: 0.3, output: 4.4, cacheRead: 0.3, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 393216,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -17338,11 +17630,26 @@ private let providerModels_openrouter_chunk5: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0.04532, output: 0.13596, cacheRead: 0.001442, cacheWrite: 0),
+        cost: ModelCost(input: 0.0458, output: 0.27, cacheRead: 0.035, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 131072,
+        maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true, requiresReasoningContentOnAssistantMessages: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil]
+    ),
+    "~google/gemini-carbon-latest": Model(
+        id: "~google/gemini-carbon-latest",
+        name: "Google: Gemini Carbon Latest",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0.375),
+        contextWindow: 1048576,
+        maxTokens: 943718,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "~google/gemini-flash-latest": Model(
         id: "~google/gemini-flash-latest",
@@ -17359,6 +17666,36 @@ private let providerModels_openrouter_chunk5: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "~google/gemini-hydrogen-latest": Model(
+        id: "~google/gemini-hydrogen-latest",
+        name: "Google: Gemini Hydrogen Latest",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0.083333),
+        contextWindow: 1048576,
+        maxTokens: 943718,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "~google/gemini-neon-latest": Model(
+        id: "~google/gemini-neon-latest",
+        name: "Google: Gemini Neon Latest",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 3, output: 15, cacheRead: 0.15, cacheWrite: 0.083333),
+        contextWindow: 1048576,
+        maxTokens: 65536,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: nil, .medium: "medium", .minimal: nil, .off: nil, .xhigh: "xhigh"],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "~google/gemini-pro-latest": Model(
         id: "~google/gemini-pro-latest",
         name: "Google: Gemini Pro Latest",
@@ -17367,7 +17704,7 @@ private let providerModels_openrouter_chunk5: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0.1875),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0.375),
         contextWindow: 1048576,
         maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
@@ -17385,6 +17722,21 @@ private let providerModels_openrouter_chunk5: [String: Model] = [
         cost: ModelCost(input: 0.1453, output: 12.2894, cacheRead: 0.14, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "~moonshotai/kimi-pro-latest": Model(
+        id: "~moonshotai/kimi-pro-latest",
+        name: "MoonshotAI: Kimi Pro Latest",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.2403, output: 8.1523, cacheRead: 0.2, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: "none", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -17464,6 +17816,20 @@ private let providerModels_openrouter_chunk5: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: "medium", .minimal: nil, .off: "none", .xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "~recursive/flint-latest:free": Model(
+        id: "~recursive/flint-latest:free",
+        name: "Recursive: Flint Latest (free)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 262144,
+        maxTokens: 235929,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.off: nil]
+    ),
     "~x-ai/grok-latest": Model(
         id: "~x-ai/grok-latest",
         name: "xAI: Grok Latest",
@@ -17487,9 +17853,24 @@ private let providerModels_openrouter_chunk5: [String: Model] = [
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.0356, output: 0.0815, cacheRead: 0.03, cacheWrite: 0),
+        cost: ModelCost(input: 0.0399, output: 0.0784, cacheRead: 0.03, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
+        compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "~z-ai/glm-flash-latest:tee": Model(
+        id: "~z-ai/glm-flash-latest:tee",
+        name: "Z.ai: GLM Flash Latest (TEE)",
+        api: .openAICompletions,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.08, output: 0.5, cacheRead: 0.012, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 943718,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -17501,29 +17882,17 @@ private let providerModels_openrouter_chunk5: [String: Model] = [
         provider: "openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0.0699, output: 1.4, cacheRead: 0.0689, cacheWrite: 0),
+        input: [.text, .image],
+        cost: ModelCost(input: 1.2, output: 4, cacheRead: 0.22, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 943718,
+        maxTokens: 131072,
         compat: OpenAICompat(thinkingFormat: .openrouter, supportsStrictMode: true, sendSessionAffinityHeaders: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
 ]
 
 private let providerModels_qwen_token_plan: [String: Model] = [
-    "MiniMax-M2.5": Model(
-        id: "MiniMax-M2.5",
-        name: "MiniMax-M2.5",
-        api: .openAICompletions,
-        provider: "qwen-token-plan",
-        baseUrl: "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 196608,
-        maxTokens: 32768,
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, thinkingFormat: .qwen, supportsStrictMode: true)
-    ),
     "deepseek-v4-flash-0731": Model(
         id: "deepseek-v4-flash-0731",
         name: "DeepSeek V4 Flash 0731",
@@ -17536,7 +17905,7 @@ private let providerModels_qwen_token_plan: [String: Model] = [
         contextWindow: 1000000,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
     ),
     "deepseek-v4-pro": Model(
         id: "deepseek-v4-pro",
@@ -17564,7 +17933,7 @@ private let providerModels_qwen_token_plan: [String: Model] = [
         contextWindow: 1000000,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
     ),
     "deepseek-v4.1-flash": Model(
         id: "deepseek-v4.1-flash",
@@ -17595,20 +17964,6 @@ private let providerModels_qwen_token_plan: [String: Model] = [
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "glm-5": Model(
-        id: "glm-5",
-        name: "GLM-5",
-        api: .openAICompletions,
-        provider: "qwen-token-plan",
-        baseUrl: "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 202752,
-        maxTokens: 16384,
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .xhigh: nil]
     ),
     "glm-5.1": Model(
         id: "glm-5.1",
@@ -17652,18 +18007,19 @@ private let providerModels_qwen_token_plan: [String: Model] = [
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
     ),
-    "kimi-k2.5": Model(
-        id: "kimi-k2.5",
-        name: "Kimi K2.5",
+    "glm-5.4": Model(
+        id: "glm-5.4",
+        name: "GLM-5.4",
         api: .openAICompletions,
         provider: "qwen-token-plan",
         baseUrl: "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 262144,
-        maxTokens: 98304,
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, thinkingFormat: .qwen, supportsStrictMode: true),
+        contextWindow: 1048576,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "kimi-k2.6": Model(
@@ -17797,19 +18153,6 @@ private let providerModels_qwen_token_plan: [String: Model] = [
 ]
 
 private let providerModels_qwen_token_plan_cn: [String: Model] = [
-    "MiniMax-M2.5": Model(
-        id: "MiniMax-M2.5",
-        name: "MiniMax-M2.5",
-        api: .openAICompletions,
-        provider: "qwen-token-plan-cn",
-        baseUrl: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 196608,
-        maxTokens: 32768,
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, thinkingFormat: .qwen, supportsStrictMode: true)
-    ),
     "deepseek-v4-flash-0731": Model(
         id: "deepseek-v4-flash-0731",
         name: "DeepSeek V4 Flash 0731",
@@ -17822,7 +18165,7 @@ private let providerModels_qwen_token_plan_cn: [String: Model] = [
         contextWindow: 1000000,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
     ),
     "deepseek-v4-pro": Model(
         id: "deepseek-v4-pro",
@@ -17850,7 +18193,7 @@ private let providerModels_qwen_token_plan_cn: [String: Model] = [
         contextWindow: 1000000,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
     ),
     "deepseek-v4.1-flash": Model(
         id: "deepseek-v4.1-flash",
@@ -17881,20 +18224,6 @@ private let providerModels_qwen_token_plan_cn: [String: Model] = [
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "glm-5": Model(
-        id: "glm-5",
-        name: "GLM-5",
-        api: .openAICompletions,
-        provider: "qwen-token-plan-cn",
-        baseUrl: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 202752,
-        maxTokens: 16384,
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .xhigh: nil]
     ),
     "glm-5.1": Model(
         id: "glm-5.1",
@@ -17938,18 +18267,19 @@ private let providerModels_qwen_token_plan_cn: [String: Model] = [
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
     ),
-    "kimi-k2.5": Model(
-        id: "kimi-k2.5",
-        name: "Kimi K2.5",
+    "glm-5.4": Model(
+        id: "glm-5.4",
+        name: "GLM-5.4",
         api: .openAICompletions,
         provider: "qwen-token-plan-cn",
         baseUrl: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1",
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 262144,
-        maxTokens: 98304,
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, thinkingFormat: .qwen, supportsStrictMode: true),
+        contextWindow: 1048576,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "kimi-k2.6": Model(
@@ -18095,7 +18425,7 @@ private let providerModels_qwen_token_plan_individual: [String: Model] = [
         contextWindow: 1000000,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
     ),
     "deepseek-v4-pro": Model(
         id: "deepseek-v4-pro",
@@ -18123,7 +18453,7 @@ private let providerModels_qwen_token_plan_individual: [String: Model] = [
         contextWindow: 1000000,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
     ),
     "deepseek-v4.1-flash": Model(
         id: "deepseek-v4.1-flash",
@@ -18284,7 +18614,7 @@ private let providerModels_qwen_token_plan_individual_cn: [String: Model] = [
         contextWindow: 1000000,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
     ),
     "deepseek-v4-pro": Model(
         id: "deepseek-v4-pro",
@@ -18312,7 +18642,7 @@ private let providerModels_qwen_token_plan_individual_cn: [String: Model] = [
         contextWindow: 1000000,
         maxTokens: 384000,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, thinkingFormat: .qwen, supportsStrictMode: true),
-        thinkingLevelMap: [.high: "high", .low: nil, .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
+        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
     ),
     "deepseek-v4.1-flash": Model(
         id: "deepseek-v4.1-flash",
@@ -18471,22 +18801,7 @@ private let providerModels_together: [String: Model] = [
         input: [.text, .image],
         cost: ModelCost(input: 0.15, output: 0.6, cacheRead: 0.015, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 512000,
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, thinkingFormat: .together, supportsStrictMode: false, supportsLongCacheRetention: false),
-        thinkingLevelMap: [.low: nil, .medium: nil, .minimal: nil],
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "Prism-ML/Ternary-Bonsai-27B": Model(
-        id: "Prism-ML/Ternary-Bonsai-27B",
-        name: "Ternary Bonsai 27B",
-        api: .openAICompletions,
-        provider: "together",
-        baseUrl: "https://api.together.ai/v1",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 262144,
-        maxTokens: 65536,
+        maxTokens: 524288,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, thinkingFormat: .together, supportsStrictMode: false, supportsLongCacheRetention: false),
         thinkingLevelMap: [.low: nil, .medium: nil, .minimal: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -18713,20 +19028,6 @@ private let providerModels_together: [String: Model] = [
         thinkingLevelMap: [.low: nil, .medium: nil, .minimal: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "reflection/Beam-1.0-501B-A23B": Model(
-        id: "reflection/Beam-1.0-501B-A23B",
-        name: "Beam 1.0 501B A23B",
-        api: .openAICompletions,
-        provider: "together",
-        baseUrl: "https://api.together.ai/v1",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0.4, output: 1.2, cacheRead: 0.04, cacheWrite: 0),
-        contextWindow: 1048576,
-        maxTokens: 131072,
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, thinkingFormat: .together, supportsStrictMode: false, supportsLongCacheRetention: false),
-        thinkingLevelMap: [.low: nil, .medium: nil, .minimal: nil]
-    ),
     "ricursive-ai/Ripple-65B-Preview": Model(
         id: "ricursive-ai/Ripple-65B-Preview",
         name: "Ripple 65B Preview",
@@ -18740,6 +19041,21 @@ private let providerModels_together: [String: Model] = [
         maxTokens: 131072,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, thinkingFormat: .together, supportsStrictMode: false, supportsLongCacheRetention: false),
         thinkingLevelMap: [.low: nil, .medium: nil, .minimal: nil]
+    ),
+    "stepfun-ai/Step-5": Model(
+        id: "stepfun-ai/Step-5",
+        name: "Step 5",
+        api: .openAICompletions,
+        provider: "together",
+        baseUrl: "https://api.together.ai/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1, output: 2.7, cacheRead: 0.1, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 65536,
+        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, thinkingFormat: .together, supportsStrictMode: false, supportsLongCacheRetention: false),
+        thinkingLevelMap: [.low: nil, .medium: nil, .minimal: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
     "tencent/Hy4": Model(
         id: "tencent/Hy4",
@@ -18766,7 +19082,7 @@ private let providerModels_together: [String: Model] = [
         input: [.text, .image],
         cost: ModelCost(input: 0.3, output: 1, cacheRead: 0.03, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 131072,
+        maxTokens: 262144,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, thinkingFormat: .together, supportsStrictMode: false, supportsLongCacheRetention: false),
         thinkingLevelMap: [.low: nil, .medium: nil, .minimal: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
@@ -19046,7 +19362,7 @@ private let providerModels_vercel_ai_gateway_chunk1: [String: Model] = [
         baseUrl: "https://ai-gateway.vercel.sh",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.06, output: 1.96, cacheRead: 0.059, cacheWrite: 0),
+        cost: ModelCost(input: 0.5, output: 3, cacheRead: 0.1, cacheWrite: 0),
         contextWindow: 262144,
         maxTokens: 262144,
         compat: OpenAICompat(allowEmptySignature: true),
@@ -19122,6 +19438,20 @@ private let providerModels_vercel_ai_gateway_chunk1: [String: Model] = [
         compat: OpenAICompat(allowEmptySignature: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "alibaba/qwen4-35b-a3b": Model(
+        id: "alibaba/qwen4-35b-a3b",
+        name: "Qwen 4 35B A3B",
+        api: .anthropicMessages,
+        provider: "vercel-ai-gateway",
+        baseUrl: "https://ai-gateway.vercel.sh",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.06, output: 0.36, cacheRead: 0.003, cacheWrite: 0.075),
+        contextWindow: 1000000,
+        maxTokens: 262144,
+        compat: OpenAICompat(allowEmptySignature: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "alibaba/qwen4-max": Model(
         id: "alibaba/qwen4-max",
         name: "Qwen 4 Max",
@@ -19135,6 +19465,19 @@ private let providerModels_vercel_ai_gateway_chunk1: [String: Model] = [
         maxTokens: 384000,
         compat: OpenAICompat(allowEmptySignature: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "amazon/ergo-1.0": Model(
+        id: "amazon/ergo-1.0",
+        name: "Ergo 1.0",
+        api: .anthropicMessages,
+        provider: "vercel-ai-gateway",
+        baseUrl: "https://ai-gateway.vercel.sh",
+        reasoning: true,
+        input: [.text],
+        cost: ModelCost(input: 1, output: 3, cacheRead: 0.03, cacheWrite: 1.25),
+        contextWindow: 1048576,
+        maxTokens: 131072,
+        compat: OpenAICompat(allowEmptySignature: true)
     ),
     "amazon/nova-2-lite": Model(
         id: "amazon/nova-2-lite",
@@ -19848,9 +20191,9 @@ private let providerModels_vercel_ai_gateway_chunk1: [String: Model] = [
         baseUrl: "https://ai-gateway.vercel.sh",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0),
+        cost: ModelCost(input: 0.3, output: 1.2, cacheRead: 0.007, cacheWrite: 0),
         contextWindow: 1048576,
-        maxTokens: 1048576,
+        maxTokens: 32768,
         compat: OpenAICompat(allowEmptySignature: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -19890,7 +20233,7 @@ private let providerModels_vercel_ai_gateway_chunk1: [String: Model] = [
         baseUrl: "https://ai-gateway.vercel.sh",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2.4, output: 9.6, cacheRead: 0.048, cacheWrite: 0),
+        cost: ModelCost(input: 1.2, output: 4.8, cacheRead: 0.024, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 1048576,
         compat: OpenAICompat(allowEmptySignature: true),
@@ -19938,20 +20281,6 @@ private let providerModels_vercel_ai_gateway_chunk1: [String: Model] = [
         compat: OpenAICompat(allowEmptySignature: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "google/gemini-2.5-flash-batch": Model(
-        id: "google/gemini-2.5-flash-batch",
-        name: "Gemini 2.5 Flash (Batch)",
-        api: .anthropicMessages,
-        provider: "vercel-ai-gateway",
-        baseUrl: "https://ai-gateway.vercel.sh",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.15, output: 1.25, cacheRead: 0.03, cacheWrite: 0),
-        contextWindow: 1000000,
-        maxTokens: 64000,
-        compat: OpenAICompat(allowEmptySignature: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
     "google/gemini-2.5-flash-lite": Model(
         id: "google/gemini-2.5-flash-lite",
         name: "Gemini 2.5 Flash Lite",
@@ -19989,20 +20318,6 @@ private let providerModels_vercel_ai_gateway_chunk1: [String: Model] = [
         reasoning: true,
         input: [.text, .image],
         cost: ModelCost(input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0, tiers: [ModelCostTier(inputTokensAbove: 200000, input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0)]),
-        contextWindow: 1048576,
-        maxTokens: 65535,
-        compat: OpenAICompat(allowEmptySignature: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
-    "google/gemini-2.5-pro-batch": Model(
-        id: "google/gemini-2.5-pro-batch",
-        name: "Gemini 2.5 Pro (Batch)",
-        api: .anthropicMessages,
-        provider: "vercel-ai-gateway",
-        baseUrl: "https://ai-gateway.vercel.sh",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.625, output: 5, cacheRead: 0.125, cacheWrite: 0, tiers: [ModelCostTier(inputTokensAbove: 200000, input: 1.25, output: 7.5, cacheRead: 0.25, cacheWrite: 0)]),
         contextWindow: 1048576,
         maxTokens: 65535,
         compat: OpenAICompat(allowEmptySignature: true),
@@ -20198,7 +20513,7 @@ private let providerModels_vercel_ai_gateway_chunk1: [String: Model] = [
         baseUrl: "https://ai-gateway.vercel.sh",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 1000000,
         compat: OpenAICompat(allowEmptySignature: true),
@@ -20212,7 +20527,7 @@ private let providerModels_vercel_ai_gateway_chunk1: [String: Model] = [
         baseUrl: "https://ai-gateway.vercel.sh",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0),
+        cost: ModelCost(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 1000000,
         compat: OpenAICompat(allowEmptySignature: true),
@@ -20518,6 +20833,20 @@ private let providerModels_vercel_ai_gateway_chunk2: [String: Model] = [
         compat: OpenAICompat(allowEmptySignature: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "meta/muse-ember-1.1": Model(
+        id: "meta/muse-ember-1.1",
+        name: "Muse Ember 1.1",
+        api: .anthropicMessages,
+        provider: "vercel-ai-gateway",
+        baseUrl: "https://ai-gateway.vercel.sh",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 1048576,
+        compat: OpenAICompat(allowEmptySignature: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "meta/muse-glimmer-30b": Model(
         id: "meta/muse-glimmer-30b",
         name: "Muse Glimmer 30B",
@@ -20694,6 +21023,20 @@ private let providerModels_vercel_ai_gateway_chunk2: [String: Model] = [
         cost: ModelCost(input: 0.15, output: 0.6, cacheRead: 0.015, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 524288,
+        compat: OpenAICompat(allowEmptySignature: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "minimax/minimax-m4": Model(
+        id: "minimax/minimax-m4",
+        name: "MiniMax M4",
+        api: .anthropicMessages,
+        provider: "vercel-ai-gateway",
+        baseUrl: "https://ai-gateway.vercel.sh",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0.8, output: 3.1, cacheRead: 0.05, cacheWrite: 0),
+        contextWindow: 1000000,
+        maxTokens: 262144,
         compat: OpenAICompat(allowEmptySignature: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -21593,6 +21936,9 @@ private let providerModels_vercel_ai_gateway_chunk2: [String: Model] = [
         thinkingLevelMap: [.xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+]
+
+private let providerModels_vercel_ai_gateway_chunk3: [String: Model] = [
     "openai/gpt-5.4-fast": Model(
         id: "openai/gpt-5.4-fast",
         name: "GPT 5.4 (Fast)",
@@ -21623,9 +21969,6 @@ private let providerModels_vercel_ai_gateway_chunk2: [String: Model] = [
         thinkingLevelMap: [.xhigh: "xhigh"],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-]
-
-private let providerModels_vercel_ai_gateway_chunk3: [String: Model] = [
     "openai/gpt-5.4-mini-batch": Model(
         id: "openai/gpt-5.4-mini-batch",
         name: "GPT 5.4 Mini (Batch)",
@@ -22372,9 +22715,9 @@ private let providerModels_vercel_ai_gateway_chunk3: [String: Model] = [
         compat: OpenAICompat(allowEmptySignature: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "recursive/flint-v1.0": Model(
-        id: "recursive/flint-v1.0",
-        name: "Flint",
+    "recursive/flint-v1.1": Model(
+        id: "recursive/flint-v1.1",
+        name: "Flint v1.1",
         api: .anthropicMessages,
         provider: "vercel-ai-gateway",
         baseUrl: "https://ai-gateway.vercel.sh",
@@ -22393,14 +22736,14 @@ private let providerModels_vercel_ai_gateway_chunk3: [String: Model] = [
         baseUrl: "https://ai-gateway.vercel.sh",
         reasoning: true,
         input: [.text],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 0.125, output: 0.4, cacheRead: 0.015, cacheWrite: 0),
         contextWindow: 1048576,
         maxTokens: 131072,
         compat: OpenAICompat(allowEmptySignature: true)
     ),
-    "reflection/beam-free": Model(
-        id: "reflection/beam-free",
-        name: "Beam 1.0 (Free)",
+    "reflection/beam-contributor": Model(
+        id: "reflection/beam-contributor",
+        name: "Beam 1.0 Contributor",
         api: .anthropicMessages,
         provider: "vercel-ai-gateway",
         baseUrl: "https://ai-gateway.vercel.sh",
@@ -22461,11 +22804,24 @@ private let providerModels_vercel_ai_gateway_chunk3: [String: Model] = [
         baseUrl: "https://ai-gateway.vercel.sh",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.95, output: 4, cacheRead: 0.15, cacheWrite: 0),
+        cost: ModelCost(input: 1.9, output: 6, cacheRead: 0.3, cacheWrite: 0),
         contextWindow: 256000,
         maxTokens: 256000,
         compat: OpenAICompat(allowEmptySignature: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "scaledown/toolcall": Model(
+        id: "scaledown/toolcall",
+        name: "Toolcall",
+        api: .anthropicMessages,
+        provider: "vercel-ai-gateway",
+        baseUrl: "https://ai-gateway.vercel.sh",
+        reasoning: false,
+        input: [.text],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1000000,
+        maxTokens: 4096,
+        compat: OpenAICompat(allowEmptySignature: true)
     ),
     "spacexai/grok-4.20-multi-agent": Model(
         id: "spacexai/grok-4.20-multi-agent",
@@ -22703,6 +23059,20 @@ private let providerModels_vercel_ai_gateway_chunk3: [String: Model] = [
         compat: OpenAICompat(allowEmptySignature: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "stepfun/step-5": Model(
+        id: "stepfun/step-5",
+        name: "Step 5",
+        api: .anthropicMessages,
+        provider: "vercel-ai-gateway",
+        baseUrl: "https://ai-gateway.vercel.sh",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1, output: 2.7, cacheRead: 0.1, cacheWrite: 0),
+        contextWindow: 1000000,
+        maxTokens: 64000,
+        compat: OpenAICompat(allowEmptySignature: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
     "stepfun/step-5-preview": Model(
         id: "stepfun/step-5-preview",
         name: "Step 5 Preview",
@@ -22714,6 +23084,20 @@ private let providerModels_vercel_ai_gateway_chunk3: [String: Model] = [
         cost: ModelCost(input: 1, output: 2.7, cacheRead: 0.1, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 1000000,
+        compat: OpenAICompat(allowEmptySignature: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "subquadratic/subq-savant-1.4": Model(
+        id: "subquadratic/subq-savant-1.4",
+        name: "SubQ Savant 1.4",
+        api: .anthropicMessages,
+        provider: "vercel-ai-gateway",
+        baseUrl: "https://ai-gateway.vercel.sh",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 4194304,
+        maxTokens: 4194304,
         compat: OpenAICompat(allowEmptySignature: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -22752,7 +23136,7 @@ private let providerModels_vercel_ai_gateway_chunk3: [String: Model] = [
         baseUrl: "https://ai-gateway.vercel.sh",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0.035, output: 0.1405, cacheRead: 0.0015, cacheWrite: 0),
+        cost: ModelCost(input: 0.07, output: 0.281, cacheRead: 0.003, cacheWrite: 0),
         contextWindow: 1024000,
         maxTokens: 64000,
         compat: OpenAICompat(allowEmptySignature: true),
@@ -22974,6 +23358,9 @@ private let providerModels_vercel_ai_gateway_chunk3: [String: Model] = [
         maxTokens: 131100,
         compat: OpenAICompat(allowEmptySignature: true)
     ),
+]
+
+private let providerModels_vercel_ai_gateway_chunk4: [String: Model] = [
     "zai/glm-5-turbo": Model(
         id: "zai/glm-5-turbo",
         name: "GLM 5 Turbo",
@@ -23039,9 +23426,6 @@ private let providerModels_vercel_ai_gateway_chunk3: [String: Model] = [
         maxTokens: 1000000,
         compat: OpenAICompat(allowEmptySignature: true)
     ),
-]
-
-private let providerModels_vercel_ai_gateway_chunk4: [String: Model] = [
     "zai/glm-5.3-fast": Model(
         id: "zai/glm-5.3-fast",
         name: "GLM 5.3 Fast",
@@ -23094,6 +23478,20 @@ private let providerModels_vercel_ai_gateway_chunk4: [String: Model] = [
         cost: ModelCost(input: 0.37, output: 1.25, cacheRead: 0.075, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 131072,
+        compat: OpenAICompat(allowEmptySignature: true),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "zai/glm-5.4": Model(
+        id: "zai/glm-5.4",
+        name: "GLM 5.4",
+        api: .anthropicMessages,
+        provider: "vercel-ai-gateway",
+        baseUrl: "https://ai-gateway.vercel.sh",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 1.4, output: 4.4, cacheRead: 0.18, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 262144,
         compat: OpenAICompat(allowEmptySignature: true),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
@@ -23255,6 +23653,21 @@ private let providerModels_xiaomi_token_plan_ams: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "off", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "mimo-v2.6-pro-ultraspeed": Model(
+        id: "mimo-v2.6-pro-ultraspeed",
+        name: "MiMo-V2.6-Pro-UltraSpeed",
+        api: .openAICompletions,
+        provider: "xiaomi-token-plan-ams",
+        baseUrl: "https://token-plan-ams.xiaomimimo.com/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsReasoningEffort: false, thinkingFormat: .deepseek, supportsStrictMode: true, requiresReasoningContentOnAssistantMessages: true),
+        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "off", .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
 ]
 
 private let providerModels_xiaomi_token_plan_cn: [String: Model] = [
@@ -23276,6 +23689,21 @@ private let providerModels_xiaomi_token_plan_cn: [String: Model] = [
     "mimo-v2.6-pro": Model(
         id: "mimo-v2.6-pro",
         name: "MiMo-V2.6-Pro",
+        api: .openAICompletions,
+        provider: "xiaomi-token-plan-cn",
+        baseUrl: "https://token-plan-cn.xiaomimimo.com/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsReasoningEffort: false, thinkingFormat: .deepseek, supportsStrictMode: true, requiresReasoningContentOnAssistantMessages: true),
+        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "off", .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "mimo-v2.6-pro-ultraspeed": Model(
+        id: "mimo-v2.6-pro-ultraspeed",
+        name: "MiMo-V2.6-Pro-UltraSpeed",
         api: .openAICompletions,
         provider: "xiaomi-token-plan-cn",
         baseUrl: "https://token-plan-cn.xiaomimimo.com/v1",
@@ -23321,6 +23749,21 @@ private let providerModels_xiaomi_token_plan_sgp: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "off", .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
+    "mimo-v2.6-pro-ultraspeed": Model(
+        id: "mimo-v2.6-pro-ultraspeed",
+        name: "MiMo-V2.6-Pro-UltraSpeed",
+        api: .openAICompletions,
+        provider: "xiaomi-token-plan-sgp",
+        baseUrl: "https://token-plan-sgp.xiaomimimo.com/v1",
+        reasoning: true,
+        input: [.text, .image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1048576,
+        maxTokens: 131072,
+        compat: OpenAICompat(supportsReasoningEffort: false, thinkingFormat: .deepseek, supportsStrictMode: true, requiresReasoningContentOnAssistantMessages: true),
+        thinkingLevelMap: [.high: "high", .low: nil, .max: nil, .medium: nil, .minimal: nil, .off: "off", .xhigh: nil],
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
 ]
 
 private let providerModels_zai: [String: Model] = [
@@ -23333,7 +23776,7 @@ private let providerModels_zai: [String: Model] = [
         reasoning: true,
         input: [.text],
         cost: ModelCost(input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0),
-        contextWindow: 204800,
+        contextWindow: 202752,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, thinkingFormat: .zai, supportsStrictMode: true, zaiToolStream: true)
     ),
@@ -23346,7 +23789,7 @@ private let providerModels_zai: [String: Model] = [
         reasoning: true,
         input: [.text],
         cost: ModelCost(input: 1.2, output: 4, cacheRead: 0.24, cacheWrite: 0),
-        contextWindow: 200000,
+        contextWindow: 202752,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, thinkingFormat: .zai, supportsStrictMode: true, zaiToolStream: true)
     ),
@@ -23429,7 +23872,7 @@ private let providerModels_zai: [String: Model] = [
         baseUrl: "https://api.z.ai/api/coding/paas/v4",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, maxTokensField: .maxTokens, thinkingFormat: .zai, supportsStrictMode: true, zaiToolStream: true),
@@ -23439,20 +23882,6 @@ private let providerModels_zai: [String: Model] = [
 ]
 
 private let providerModels_zai_coding_cn: [String: Model] = [
-    "glm-4.6v": Model(
-        id: "glm-4.6v",
-        name: "GLM-4.6V",
-        api: .openAICompletions,
-        provider: "zai-coding-cn",
-        baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
-        reasoning: true,
-        input: [.text, .image],
-        cost: ModelCost(input: 0.3, output: 0.9, cacheRead: 0.05, cacheWrite: 0),
-        contextWindow: 128000,
-        maxTokens: 32768,
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: false, maxTokensField: .maxTokens, thinkingFormat: .zai, supportsStrictMode: true, zaiToolStream: true),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
     "glm-5.3": Model(
         id: "glm-5.3",
         name: "GLM-5.3",
@@ -23482,20 +23911,6 @@ private let providerModels_zai_coding_cn: [String: Model] = [
         thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil],
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "glm-5.3-highspeed": Model(
-        id: "glm-5.3-highspeed",
-        name: "GLM-5.3 Highspeed",
-        api: .openAICompletions,
-        provider: "zai-coding-cn",
-        baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
-        reasoning: true,
-        input: [.text],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 1000000,
-        maxTokens: 131072,
-        compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, maxTokensField: .maxTokens, thinkingFormat: .zai, supportsStrictMode: true, zaiToolStream: true),
-        thinkingLevelMap: [.high: "high", .low: "low", .max: "max", .medium: nil, .minimal: nil, .off: nil, .xhigh: nil]
-    ),
     "glm-5.4": Model(
         id: "glm-5.4",
         name: "GLM-5.4",
@@ -23504,7 +23919,7 @@ private let providerModels_zai_coding_cn: [String: Model] = [
         baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
         reasoning: true,
         input: [.text, .image],
-        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        cost: ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0),
         contextWindow: 1000000,
         maxTokens: 131072,
         compat: OpenAICompat(supportsStore: false, supportsReasoningEffort: true, maxTokensField: .maxTokens, thinkingFormat: .zai, supportsStrictMode: true, zaiToolStream: true),

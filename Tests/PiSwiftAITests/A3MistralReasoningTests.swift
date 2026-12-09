@@ -49,6 +49,7 @@ private let a3NoneHighLevels: ThinkingLevelMap = [
     let glm52 = mapMistralSimpleOptions(model: a3MistralModel("zai-glm-5-2", thinkingLevelMap: glm52Map),
         options: SimpleStreamOptions(reasoning: .max), apiKey: "test")
     #expect(glm52.reasoningEffort == "max")
+    #expect(getSupportedThinkingLevels(a3MistralModel("zai-glm-5-2", thinkingLevelMap: glm52Map)) == [.off, .high, .max])
 
     let glm53Map: ThinkingLevelMap = [
         .off: nil, .minimal: nil, .low: "low", .medium: nil, .high: "high", .xhigh: nil, .max: "max",
@@ -70,10 +71,8 @@ private let a3NoneHighLevels: ThinkingLevelMap = [
 
 @Test func a3MistralCatalogOffersOnlyMappedAPILevels() throws {
     let small = try #require(getModel(provider: "mistral", modelId: "mistral-small-2603"))
-    let glm52 = try #require(getModel(provider: "mistral", modelId: "zai-glm-5-2"))
     let glm53 = try #require(getModel(provider: "mistral", modelId: "zai-glm-5-3"))
     #expect(getSupportedThinkingLevels(small) == [.off, .high])
-    #expect(getSupportedThinkingLevels(glm52) == [.off, .high, .max])
     #expect(getSupportedThinkingLevels(glm53) == [.low, .high, .max])
 }
 

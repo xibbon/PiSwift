@@ -830,7 +830,7 @@ private func withTempDir(_ body: (String) async throws -> Void) async rethrows {
     ctx.sendUserMessage("hello", HookSendMessageOptions(deliverAs: .followUp))
     ctx.setLabel("entry-1", "bookmark")
     let commands = ctx.getCommands()
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-6")
     #expect(await ctx.setModel(model) == true)
     #expect(ctx.getThinkingLevel() == .high)
     ctx.setThinkingLevel(.low)
@@ -844,7 +844,7 @@ private func withTempDir(_ body: (String) async throws -> Void) async rethrows {
     #expect(labeledEntry.withLock { $0 } == "entry-1")
     #expect(labelValue.withLock { $0 } == "bookmark")
     #expect(commands.map(\.name) == ["runtime-command"])
-    #expect(selectedModel.withLock { $0 } == "claude-sonnet-4-5")
+    #expect(selectedModel.withLock { $0 } == "claude-sonnet-4-6")
     #expect(selectedThinking.withLock { $0 } == .low)
     #expect(compactInstructions.withLock { $0 } == "compress")
     #expect(switchedSession.withLock { $0 } == "/tmp/session.jsonl")
@@ -895,7 +895,7 @@ private func withTempDir(_ body: (String) async throws -> Void) async rethrows {
     api.sendUserMessage("from-api")
     api.setLabel("entry-2", "label")
     api.setThinkingLevel(.high)
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
 
     #expect(api.getCommands().map(\.name) == ["api-command"])
     #expect(await api.setModel(model) == true)

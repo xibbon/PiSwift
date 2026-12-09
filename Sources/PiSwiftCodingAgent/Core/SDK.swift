@@ -304,7 +304,7 @@ package let defaultModelPerProvider: [(KnownProvider, String)] = [
     (.fireworks, "accounts/fireworks/models/kimi-k3"),
     (.together, "moonshotai/Kimi-K3"),
     (.baseten, "zai-org/GLM-5.3"),
-    (.opencode, "kimi-k2.7-code"),
+    (.opencode, "kimi-k3.1-pro"),
     (.opencodeGo, "kimi-k3.1-pro"),
     (.kimiCoding, "kimi-for-coding"),
     (.meta, "muse-spark-1.3"),

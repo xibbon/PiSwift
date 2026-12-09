@@ -27,7 +27,7 @@ private func makeStubStreamFn() -> StreamFn {
         .path
     try? FileManager.default.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
 
-    let model = getModel(provider: .anthropic, modelId: "claude-sonnet-4-5")
+    let model = sonnet45TestModel
     let agent = Agent(AgentOptions(
         initialState: AgentState(
             systemPrompt: "Test",

@@ -20,10 +20,66 @@ private func a3Chat(_ id: String, name: String? = nil, provider: String = "openr
         contextWindow: 32_000, maxTokens: 4_000)
 }
 
-private func a3Image(_ id: String, provider: String = "openrouter") -> AnyModel {
-    .image(ImageModel(id: id, name: id, api: .openrouterImages, provider: provider,
+private func a3Image(_ id: String, api: ImageApi = .openrouterChatImages, provider: String = "openrouter") -> AnyModel {
+    .image(ImageModel(id: id, name: id, api: api, provider: provider,
         baseUrl: "https://openrouter.ai/api/v1", input: [.text], output: [.image],
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0)))
+}
+
+// v1.8.0 remote-catalog-provider.test.ts:388. Print mode restores the store with the network disabled.
+@Test(.timeLimit(.minutes(1))) func a3OfflineLegacyImagesUseChatAndKeepTheSavedFile() async throws {
+    let directory = try a3Directory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let path = directory.appendingPathComponent("models-store.json")
+    let store = FileModelsStore(path.path)
+    let saved: [AnyModel] = [.chat(a3Chat("allowed")), a3Image("first", api: .openrouterImages),
+                             a3Image("second", api: .openrouterImages), a3Image("foreign", provider: "other")]
+    try await store.write(providerId: "openrouter", entry: ModelsStoreEntry(models: saved, checkedAt: 1))
+    let original = try Data(contentsOf: path)
+    let registry = a3Registry(store, client: A3CatalogClient { _ in
+        Issue.record("Offline restore sent a catalog request")
+        return ProviderHTTPResponse(statusCode: 400, body: Data())
+    }, networkEnabled: false)
+    let refresh = await registry.refresh(.init(allowNetwork: false, providers: ["openrouter"]))
+    #expect(refresh.errors.isEmpty)
+    let expected: [AnyModel] = [.chat(a3Chat("allowed")), a3Image("first"), a3Image("second")]
+    #expect(try a3ModelJSON(registry.getAllModels(provider: "openrouter")) == a3ModelJSON(expected))
+    #expect(try Data(contentsOf: path) == original)
+
+    let resolved = try #require(registry.getModelOfType(.image, provider: "openrouter", modelId: "first"))
+    guard case .image(let image) = resolved else { Issue.record("Expected an image model"); return }
+    let paths = LockedState<[String]>([])
+    let client = A3CatalogClient { request in
+        paths.withLock { $0.append(request.url?.path ?? "") }
+        return ProviderHTTPResponse(statusCode: 200, body: Data(#"{"choices":[{"message":{"content":"done"}}]}"#.utf8))
+    }
+    let result = await registry.generateImages(image, context: ImagesContext(input: [.text(TextContent(text: "Draw a circle"))]),
+                                               options: ImagesOptions(httpClient: client))
+    #expect(result.stopReason == .stop)
+    #expect(paths.withLock { $0 } == ["/api/v1/chat/completions"])
+}
+
+// v1.8.0 remote-catalog-provider.test.ts:415.
+@Test(.timeLimit(.minutes(1))) func a3NewerLegacyCatalogMigratesBeforeMergeAndPersonalization() async throws {
+    let store = InMemoryCodingAgentModelsStore()
+    let overlay = LockedState<[AnyModel]>([])
+    let builtins: [AnyModel] = [.chat(a3Chat("static")), a3Image("shared"), a3Image("dedicated", api: .openrouterImages)]
+    let remote: [AnyModel] = [.chat(a3Chat("remote")), a3Image("shared", api: .openrouterImages),
+                              a3Image("new", api: .openrouterImages), a3Image("foreign", provider: "other")]
+    let expected = builtins + [.chat(a3Chat("remote")), a3Image("new")]
+    let seen = LockedState<[AnyModel]>([])
+    let coordinator = a3Coordinator(store, client: A3CatalogClient { _ in
+        try a3PublicResponse(remote, lastModified: "Tue, 01 Dec 2026 12:00:00 GMT")
+    }, overlay: overlay, builtins: builtins, personalize: { models, _ in
+        seen.withLock { $0 = models }
+        return models
+    })
+    let refresh = await coordinator.refresh()
+    #expect(refresh.errors.isEmpty)
+    #expect(try a3JSON(seen.withLock { $0 }) == a3JSON(expected))
+    #expect(try a3JSON(overlay.withLock { $0 }) == a3JSON(expected))
+    let entry = try #require(try await store.read(providerId: "openrouter"))
+    #expect(try a3JSON(entry.models) == a3JSON(expected))
 }
 
 private func a3Classifier(_ id: String) -> AnyModel {
@@ -50,7 +106,7 @@ private func a3JSON<T: Encodable>(_ value: T) throws -> Data {
     return try encoder.encode(value)
 }
 
-private func a3ModelJSON(_ models: [AnyModel]) throws -> Data {
+func a3ModelJSON(_ models: [AnyModel]) throws -> Data {
     try a3JSON(models.sorted { "\($0.type.rawValue)\0\($0.id)" < "\($1.type.rawValue)\0\($1.id)" })
 }
 
