@@ -67,7 +67,8 @@ extension Session {
     internal func currentWatch<Value: Codable & Sendable>(
         _ definition: DocumentDefinition, address: DocumentAddress, context: ChordContext
     ) async throws -> Watch<Value>? {
-        let watch: Watch<Value>? = try await attachDocument(definition, address: address, context: context) { (loaded: LoadedDocument, value: Value) in
+        let watch: Watch<Value>? = try await attachDocument(definition, address: address, context: context) { loaded in
+            let value = try loaded.snapshot(Value.self)
             let subscriptions = ObserverSubscriptions()
             let tree = DocumentWatchTree(loaded.tracker.value)
             let watch = Watch<Value>(value: value, replacement: { _ in tree.value },
@@ -90,7 +91,9 @@ extension Session {
     internal func currentObservation<Value: Codable & Sendable>(
         _ definition: DocumentDefinition, address: DocumentAddress, observer: Observer<Value>, context: ChordContext
     ) async throws -> Observation<Value>? {
-        let observation: Observation<Value>? = try await attachDocument(definition, address: address, context: context) { (loaded: LoadedDocument, value: Value) in
+        let observation: Observation<Value>? = try await attachDocument(definition, address: address, context: context) { loaded in
+            // The observer owns this revision. The document snapshot cache can outlive it.
+            let value = try loaded.tracker.value.decode(Value.self)
             let subscriptions = ObserverSubscriptions()
             let guarded = GuardedObserver(advance: observer.advance, end: observer.end,
                 detach: { subscriptions.detach() }, report: { self.report($0) })
@@ -108,9 +111,9 @@ extension Session {
         return observation
     }
 
-    private func attachDocument<Value: Codable & Sendable, Attachment: Sendable>(
+    private func attachDocument<Attachment: Sendable>(
         _ definition: DocumentDefinition, address: DocumentAddress, context: ChordContext,
-        attach: (LoadedDocument, Value) throws -> Attachment
+        attach: (LoadedDocument) throws -> Attachment
     ) async throws -> Attachment? {
         try await readOnLine {
             try context.abortSignal?.throwIfAborted()
@@ -120,7 +123,7 @@ extension Session {
             guard let loaded else { return nil }
             try definition.check(loaded.record)
             try definition.checkVersion(loaded.storedVersion, record: loaded.record)
-            return try attach(loaded, loaded.snapshot(Value.self))
+            return try attach(loaded)
         }
     }
 

@@ -157,6 +157,66 @@ struct NativeImageProcessorTests {
         }
     }
 
+    @Test func reencodesMislabeledImagesAsPNG() async throws {
+        let bmp = bmpImageFixture(width: 4, height: 4)
+        let jpeg = try imageFixture(width: 8, height: 6, jpeg: true)
+        for (bytes, declared, convertedFrom) in [(bmp, "image/webp", "image/webp" as String?),
+                                                  (jpeg, "image/png", nil)] {
+            let result = try #require(await NativeImageProcessor().prepare(
+                bytes: bytes, mimeType: declared, limits: defaultImageLimits
+            ))
+            #expect(result.mimeType == "image/png")
+            #expect(try fromBase64(result.data).starts(with: [0x89, 0x50, 0x4e, 0x47]))
+            #expect(result.convertedFrom == convertedFrom)
+            #expect(result.resized == nil)
+        }
+    }
+
+    @Test func reencodesPNGDeclaredAsJPEG() async throws {
+        let png = try imageFixture(width: 4, height: 4)
+        let result = try #require(await NativeImageProcessor().prepare(
+            bytes: png, mimeType: "image/jpeg", limits: defaultImageLimits
+        ))
+        #expect(result.mimeType == "image/jpeg")
+        #expect(try fromBase64(result.data).starts(with: [0xff, 0xd8, 0xff]))
+        #expect(preparedNotes(result).isEmpty)
+    }
+
+    @Test func returnsFirstAPNGFrameAsStaticPNG() async throws {
+        // Two 1x1 RGB frames. Frame zero is red. Frame one is blue.
+        let bytes = try fromBase64(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACGFjVEwAAAACAAAAAPONk3AAAAAa"
+            + "ZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAAxJREFUeJxj+M/AAAADAQEAyf6S7wAA"
+            + "ABpmY1RMAAAAAQAAAAEAAAABAAAAAAAAAAAAAQAKAADBDNoEAAAAEGZkQVQAAAACeJxjYGD4DwABAwEA"
+            + "aL/t9AAAAABJRU5ErkJggg=="
+        )
+        let result = try #require(await NativeImageProcessor().prepare(
+            bytes: bytes, mimeType: "image/png", limits: defaultImageLimits
+        ))
+        #expect(result.mimeType == "image/png")
+        #expect(preparedNotes(result).isEmpty)
+        let output = try fromBase64(result.data)
+        #expect(detectSupportedImageMimeType(output) == "image/png")
+        let source = try #require(CGImageSourceCreateWithData(Data(output) as CFData, nil))
+        #expect(CGImageSourceGetCount(source) == 1)
+        let frame = try decodePreparedImage(result)
+        #expect(frame.width == 1 && frame.height == 1)
+        #expect(frame.pixels == [255, 0, 0, 255])
+    }
+
+    @Test func excludesJPEGLSFromJPEGPassthrough() async throws {
+        // FFmpeg encoded one gray pixel with the JPEG-LS codec.
+        let bytes = try fromBase64("/9j/9wALCAABAAEBAREA/9oACAEBAAAAAAAAAfz/2Q==")
+        #expect(detectSupportedImageMimeType(bytes) == nil)
+        if let result = try await NativeImageProcessor().prepare(
+            bytes: bytes, mimeType: "image/jpeg", limits: defaultImageLimits
+        ) {
+            let output = try fromBase64(result.data)
+            #expect(output != bytes)
+            #expect(detectSupportedImageMimeType(output) == result.mimeType)
+        }
+    }
+
     @Test func acceptsExactByteAndDimensionLimits() async throws {
         let bytes = try imageFixture(width: 8, height: 6)
         let result = try await NativeImageProcessor().prepare(

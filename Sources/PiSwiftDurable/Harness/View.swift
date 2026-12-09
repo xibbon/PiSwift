@@ -60,16 +60,17 @@ internal final class ConversationViewObserver: Sendable {
 private final class ConversationMount: Sendable {
     struct Incarnation: Sendable { let id: DocumentID; let version: Int }
     struct State {
-        let conversation: ConversationRecord
         var docs: [String: JSONObject]
         var tree: JSONValue
         var incarnations: [String: Incarnation]
         var observers: [ObjectIdentifier: WindowedView] = [:]
     }
+    let conversation: ConversationRecord
     let state: Mutex<State>
     init(conversation: ConversationRecord, docs: [String: JSONObject], incarnations: [String: Incarnation]) {
+        self.conversation = conversation
         let values = JSONObject(docs.map { ($0.key, JSONValue.object($0.value)) })
-        state = Mutex(State(conversation: conversation, docs: docs, tree: ["docs": .object(values)], incarnations: incarnations))
+        state = Mutex(State(docs: docs, tree: ["docs": .object(values)], incarnations: incarnations))
     }
 }
 
@@ -111,58 +112,60 @@ internal final class ConversationViews: Sendable {
     deinit { for subscription in state.withLock({ $0.subscriptions }) { subscription.cancel() } }
 
     /// Hydrate and register atomically, so no committed revision can be missed.
-    func attach(id: ConversationID, context: ChordContext, window: ConversationWindow? = nil,
-                create: @Sendable (ConversationView, @escaping @Sendable () -> Void) async throws -> ConversationViewObserver
-    ) async throws -> ConversationViewObserver {
+    private func attach<Attachment: Sendable>(id: ConversationID, context: ChordContext, window: ConversationWindow?,
+        create: (ConversationView, @escaping @Sendable () -> Void) throws -> (Attachment, ConversationViewObserver)
+    ) async throws -> Attachment {
         let bounds = try (window ?? ConversationWindow()).resolved()
         return try await session.readOnLine {
             try context.abortSignal?.throwIfAborted()
-            let mount: ConversationMount
-            if let existing = state.withLock({ $0.mounts[id] }) { mount = existing }
-            else { mount = try await build(id: id, context: context) }
+            let conversation: ConversationRecord
+            if let record = state.withLock({ $0.mounts[id]?.conversation }) { conversation = record }
+            else if let record = try await storage.conversation(id, context: context) { conversation = record }
+            else { throw SessionError.message("Conversation \(id.rawValue) does not exist") }
             let loaded = try await loadWindow(id: id, bounds: bounds, context: context)
-            let value = mount.state.withLock {
-                ConversationView(conversation: $0.conversation, entries: loaded.entries, before: loaded.before, docs: $0.docs)
-            }
-            let identity = ViewObserverIdentity()
-            let release: @Sendable () -> Void = { [weak self] in self?.detach(id: id, mount: mount, identity: identity) }
-            let observer = try await create(value, release)
-            identity.value.withLock { $0 = ObjectIdentifier(observer) }
-            do {
+            // Select the mount and register under the same lock. The last detach can run during the scan.
+            func register(_ mount: ConversationMount, in state: inout State) throws -> Attachment {
+                guard !state.closed else { throw closedError() }
                 try context.abortSignal?.throwIfAborted()
-                try state.withLock { state in
-                    guard !state.closed else { throw closedError() }
-                    mount.state.withLock { $0.observers[ObjectIdentifier(observer)] = WindowedView(value: value, min: bounds.min, max: bounds.max, observer: observer) }
-                    state.mounts[id] = mount
+                let identity = ViewObserverIdentity()
+                let release: @Sendable () -> Void = { [weak self] in self?.detach(id: id, mount: mount, identity: identity) }
+                let attachment = try mount.state.withLock { state in
+                    let value = ConversationView(conversation: conversation, entries: loaded.entries, before: loaded.before, docs: state.docs)
+                    let (attachment, observer) = try create(value, release)
+                    try context.abortSignal?.throwIfAborted()
+                    state.observers[ObjectIdentifier(identity)] = WindowedView(value: value, min: bounds.min, max: bounds.max, observer: observer)
+                    return attachment
                 }
-                return observer
-            } catch { observer.closeSession(); throw error }
+                state.mounts[id] = mount
+                return attachment
+            }
+            if let attached = try state.withLock({ state in
+                try state.mounts[id].map { try register($0, in: &state) }
+            }) { return attached }
+            let mount = try await build(conversation: conversation, context: context)
+            return try state.withLock { state in try register(mount, in: &state) }
         }
     }
     // v1.5.2 CH3: The context controls attachment only. Host callbacks run on the Session line.
     func observe(id: ConversationID, observer: Observer<ConversationView>, context: ChordContext, window: ConversationWindow? = nil) async throws -> Observation<ConversationView> {
-        let result = Mutex<(ConversationView, GuardedObserver<WatchCall<ConversationView>>)?>(nil)
-        _ = try await attach(id: id, context: context, window: window) { value, release in
+        let observation = try await attach(id: id, context: context, window: window) { value, release in
             let guarded = GuardedObserver(advance: observer.advance, end: observer.end,
                 detach: release, report: { self.session.report($0) })
-            result.withLock { $0 = (value, guarded) }
-            return ConversationViewObserver(advance: { value, ops, context in
+            let entry = ConversationViewObserver(advance: { value, ops, context in
                 guarded.advance(.value(value: value, ops: ops, retired: false), context: context)
             }, closeSession: { guarded.end(self.session.observerCloseEnd) })
+            return (Observation(value: value, detach: { guarded.detach() }), entry)
         }
-        let (value, guarded) = result.withLock { $0! }
         do { try context.abortSignal?.throwIfAborted() }
-        catch { guarded.detach(); throw error }
-        return Observation(value: value, detach: { guarded.detach() })
+        catch { observation.detach(); throw error }
+        return observation
     }
     func watch(id: ConversationID, context: ChordContext, window: ConversationWindow? = nil) async throws -> Watch<ConversationView> {
-        let result = Mutex<Watch<ConversationView>?>(nil)
-        _ = try await attach(id: id, context: context, window: window) { value, release in
+        let watch = try await attach(id: id, context: context, window: window) { value, release in
             var initial = value
             initial.watchJSON = try JSONValue(encoding: value)
             let watch = Watch(value: initial, replacement: { $0.watchJSON! }, detach: release, report: { self.session.report($0) })
-            result.withLock { $0 = watch }
-            return ConversationViewObserver(advance: { value, ops, context in
+            let entry = ConversationViewObserver(advance: { value, ops, context in
                 do {
                     var next = value
                     next.watchJSON = try JSONValue(encoding: value)
@@ -170,8 +173,8 @@ internal final class ConversationViews: Sendable {
                 }
                 catch { self.session.report(error); watch.end(.failed(.message(String(describing: error)))) }
             }, closeSession: { watch.end(self.session.watchCloseEnd) })
+            return (watch, entry)
         }
-        let watch = result.withLock { $0! }
         do {
             if let signal = context.abortSignal { try watch.observeAbort(signal) }
             try context.abortSignal?.throwIfAborted()
@@ -179,14 +182,12 @@ internal final class ConversationViews: Sendable {
         } catch { watch.abort(); throw error }
     }
     func attachedState(id: ConversationID, context: ChordContext, window: ConversationWindow? = nil) async throws -> AttachedReplicatedState<ConversationView> {
-        let result = Mutex<CommittedStateSource<ConversationView>?>(nil)
-        _ = try await attach(id: id, context: context, window: window) { value, release in
+        let source = try await attach(id: id, context: context, window: window) { value, release in
             let source = CommittedStateSource(value: value, release: release)
-            result.withLock { $0 = source }
-            return ConversationViewObserver(advance: { value, ops, context in source.advance(value: value, ops: ops, context: context) },
+            let entry = ConversationViewObserver(advance: { value, ops, context in source.advance(value: value, ops: ops, context: context) },
                 closeSession: { source.closeSession() })
+            return (source, entry)
         }
-        let source = result.withLock { $0! }
         do {
             let attached = try replicatedState(source, onError: { self.session.report($0) })
             do { try context.abortSignal?.throwIfAborted() }
@@ -194,14 +195,11 @@ internal final class ConversationViews: Sendable {
             return attached
         } catch { source.closeSession(); throw error }
     }
-    private func build(id: ConversationID, context: ChordContext) async throws -> ConversationMount {
-        guard let conversation = try await storage.conversation(id, context: context) else {
-            throw SessionError.message("Conversation \(id.rawValue) does not exist")
-        }
+    private func build(conversation: ConversationRecord, context: ChordContext) async throws -> ConversationMount {
         var docs: [String: JSONObject] = [:]
         var incarnations: [String: ConversationMount.Incarnation] = [:]
         for definition in Self.mounted {
-            guard let loaded = try await session.loadDocument(definition, address: .init(kind: definition.kind, scope: .conversation(conversationId: id)), context: context) else { continue }
+            guard let loaded = try await session.loadDocument(definition, address: .init(kind: definition.kind, scope: .conversation(conversationId: conversation.id)), context: context) else { continue }
             try definition.check(loaded.record)
             try definition.checkVersion(loaded.storedVersion, record: loaded.record)
             docs[definition.kind] = loaded.tracker.value.objectValue!
@@ -246,9 +244,8 @@ internal final class ConversationViews: Sendable {
         return entries
     }
     private func detach(id: ConversationID, mount: ConversationMount, identity: ViewObserverIdentity) {
-        guard let identity = identity.value.withLock({ $0 }) else { return }
         state.withLock { state in
-            let empty = mount.state.withLock { state in state.observers.removeValue(forKey: identity); return state.observers.isEmpty }
+            let empty = mount.state.withLock { state in state.observers.removeValue(forKey: ObjectIdentifier(identity)); return state.observers.isEmpty }
             if empty, state.mounts[id] === mount { state.mounts.removeValue(forKey: id) }
         }
     }
@@ -280,7 +277,7 @@ internal final class ConversationViews: Sendable {
                     let mounted = state.incarnations[kind]
                     if let value = change.value {
                         if mounted?.id == change.record.id, mounted?.version == change.version {
-                            docOps += change.ops.map { prefixedViewOp($0, prefix: path) }
+                            docOps += try change.ops.map { try Delta.opAt(path, $0) }
                         } else {
                             state.incarnations[kind] = .init(id: change.record.id, version: change.version!)
                             docOps.append(.set(path, .object(value)))
@@ -326,19 +323,7 @@ internal final class ConversationViews: Sendable {
     }
 }
 
-private final class ViewObserverIdentity: Sendable { let value = Mutex<ObjectIdentifier?>(nil) }
-
-internal func prefixedViewOp(_ op: Delta.Op, prefix: Delta.Path) -> Delta.Op {
-    switch op {
-    case .replace(let value): .set(prefix, value)
-    case .set(let path, let value): .set(prefix + path, value)
-    case .delete(let path): .delete(prefix + path)
-    case .append(let path, let text): .append(prefix + path, text)
-    case .trim(let path, let count): .trim(prefix + path, count)
-    case .splice(let path, let index, let remove, let items): .splice(prefix + path, index: index, remove: remove, items: items)
-    case .move(let path, let permutation): .move(prefix + path, permutation: permutation)
-    }
-}
+private final class ViewObserverIdentity: Sendable {}
 
 extension Conversation {
     /// Attaches the conversation view to committed changes. Cancel it to release the observer.

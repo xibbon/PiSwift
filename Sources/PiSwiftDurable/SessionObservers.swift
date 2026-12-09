@@ -24,9 +24,11 @@ public struct CommitObserver: Sendable {
 /// The acquisition value and an idempotent detach operation.
 public struct Observation<Value: Sendable>: Sendable {
     public let value: Value
-    private let release: @Sendable () -> Void
-    internal init(value: Value, detach: @escaping @Sendable () -> Void) { self.value = value; release = detach }
-    public func detach() { release() }
+    public let detach: @Sendable () -> Void
+    internal init(value: Value, detach: @escaping @Sendable () -> Void) {
+        self.value = value
+        self.detach = detach
+    }
 }
 
 public struct CommitObservation: Sendable {

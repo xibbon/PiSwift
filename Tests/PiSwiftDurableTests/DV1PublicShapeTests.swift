@@ -8,17 +8,13 @@ private struct DV1TaskResult: Codable, Sendable { let states: [SignalState<JSONV
 
 @Suite struct DV1PublicShapeTests {
     // v1.7.0 types.ts:1355–1361; storage-conformance.ts tagged outcomes.
-    @Test func commitResultCasesAndBridge() {
+    @Test func commitResultCases() {
         let stored: CommitResult = .stored(2)
         let refused: CommitResult = .refused(stored: 1, error: DV1Refusal.rejected)
         #expect(stored.stored == 2)
         #expect(refused.stored == 1)
         if case .stored(2) = stored {} else { Issue.record("Expected stored case") }
         if case .refused(stored: 1, error: DV1Refusal.rejected) = refused {} else { Issue.record("Expected refused case") }
-        let oldStored = CommitResult(stored: 2, refused: nil)
-        let oldRefused = CommitResult(stored: 1, refused: DV1Refusal.rejected)
-        if case .stored(2) = oldStored {} else { Issue.record("Stored bridge changed case") }
-        if case .refused(stored: 1, error: DV1Refusal.rejected) = oldRefused {} else { Issue.record("Refused bridge changed case") }
     }
 
     // v1.7.0 signals.ts:231–249 and harness-signals.test.ts:144, 177, 207, 226, 242, 465, 578.

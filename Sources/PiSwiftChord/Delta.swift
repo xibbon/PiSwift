@@ -199,6 +199,21 @@ public enum Delta {
         }
     }
 
+    /// Moves a local operation under a nonempty path in a larger value.
+    public static func opAt(_ prefix: Path, _ op: Op) throws -> Op {
+        guard !prefix.isEmpty else { throw DeltaError.invalidOperation("path is empty") }
+        switch op {
+        case .replace(let value): return .set(prefix, value)
+        case .set(let path, let value): return .set(prefix + path, value)
+        case .delete(let path): return .delete(prefix + path)
+        case .append(let path, let text): return .append(prefix + path, text)
+        case .trim(let path, let count): return .trim(prefix + path, count)
+        case .splice(let path, let index, let remove, let items):
+            return .splice(prefix + path, index: index, remove: remove, items: items)
+        case .move(let path, let permutation): return .move(prefix + path, permutation: permutation)
+        }
+    }
+
     /// Keys that upstream rejects to protect the JavaScript prototype chain.
     public static let reservedSegments: Set<String> = ["__proto__", "constructor", "prototype"]
 

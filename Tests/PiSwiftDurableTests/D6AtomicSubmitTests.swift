@@ -9,38 +9,6 @@ import PiSwiftDurableTesting
 // Direct mirrors of v1.5.2 harness-submit-in-commit.test.ts:208–435.
 @Suite("PiSwiftDurableTests.D6AtomicSubmit", .timeLimit(.minutes(1)))
 struct D6AtomicSubmitTests {
-    // v1.7.0 harness/harness.ts:133–139,578–596: the old name forwards for one sync.
-    @Test func deprecatedConversationSubmitForwards() async throws {
-        let chat = try await openChat(setup: HarnessChatSetup())
-        let id = try await chat.harness.commit({ tx in
-            try await chat.root.submit(tx, .input(content: .text("bridge"), requestId: "dv1-bridge"))
-        }, context: .background)
-        #expect(try await chat.harness.submission(id: id, context: .background) != nil)
-        try await chat.harness.close(context: .background)
-    }
-
-    @Test func deprecatedHandleSubmitForwards() async throws {
-        let setup = HarnessChatSetup()
-        let definition = try harnessOneStep("test.dv1.handle-bridge") { _, runtime, context in
-            let handle = try #require(try await runtime.conversation(runtime.conversationId, context: context))
-            try await runtime.commit({ tx, _ in
-                let id = try await handle.submit(tx, .input(content: .text("handle bridge"), requestId: "dv1-handle-bridge"))
-                return .terminal(outcome: .completed(result: .number(Double(id.rawValue))))
-            }, context: context)
-        }
-        try setup.registry.install(Extension(name: "handle-bridge", tasks: [AnyTaskDefinition(definition)]))
-        setup.models.setResponses([.message(chatAssistant("answer"))])
-        let chat = try await openChat(setup: setup)
-        let task = try await harnessStart(chat.root, definition)
-        let outcome = try await chat.harness.waitForTask(id: task, context: .background)
-        guard case .completed(let result, _) = outcome.outcome, let number = result.numberValue else {
-            Issue.record("Bridge task did not complete"); return
-        }
-        let id = try SubmissionID(Int64(number))
-        #expect(try await chat.harness.submission(id: id, context: .background) != nil)
-        try await chat.harness.close(context: .background)
-    }
-
     @Test("admits with the host's own check and writes in one commit")
     func oneStorageBatch() async throws {
         let setup = HarnessChatSetup()

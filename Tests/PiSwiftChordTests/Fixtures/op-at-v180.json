@@ -1,0 +1,11 @@
+[
+{"op":["r",{"n":2}],"atMember":["s",["root"],{"n":2}],"atNested":["s",["docs",3,"body"],{"n":2}]},
+{"op":["s",["a",1],null],"atMember":["s",["root","a",1],null],"atNested":["s",["docs",3,"body","a",1],null]},
+{"op":["d",["a",2]],"atMember":["d",["root","a",2]],"atNested":["d",["docs",3,"body","a",2]]},
+{"op":["a",["text"],"😀"],"atMember":["a",["root","text"],"😀"],"atNested":["a",["docs",3,"body","text"],"😀"]},
+{"op":["t",["text"],2],"atMember":["t",["root","text"],2],"atNested":["t",["docs",3,"body","text"],2]},
+{"op":["p",[],1,2,["x",3]],"atMember":["p",["root"],1,2,["x",3]],"atNested":["p",["docs",3,"body"],1,2,["x",3]]},
+{"op":["m",[],[2,0,1]],"atMember":["m",["root"],[2,0,1]],"atNested":["m",["docs",3,"body"],[2,0,1]]},
+{"op":["p",["rows",0],2,1,[false]],"atMember":["p",["root","rows",0],2,1,[false]],"atNested":["p",["docs",3,"body","rows",0],2,1,[false]]},
+{"op":["m",["rows",1],[1,0]],"atMember":["m",["root","rows",1],[1,0]],"atNested":["m",["docs",3,"body","rows",1],[1,0]]}
+]

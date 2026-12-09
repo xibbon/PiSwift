@@ -323,14 +323,9 @@ internal final class TaskGraphView: Sendable {
         create: (TaskGraph, @escaping @Sendable () -> Void) -> (Observer, TaskGraphObserver)
     ) async throws -> Observer {
         try context.abortSignal?.throwIfAborted()
-        let existing = state.withLock { $0.mount }
-        let candidate: TaskGraphMount
-        if let existing { candidate = existing }
-        else { candidate = try await build(context) }
-        return try state.withLock { state in
+        func register(_ mount: TaskGraphMount, in state: inout State) throws -> Observer {
             guard !state.closed else { throw closedError() }
             try context.abortSignal?.throwIfAborted()
-            let mount = state.mount ?? candidate
             let id = TaskGraphObserverID()
             let release: @Sendable () -> Void = { [weak self] in self?.detach(mount, id) }
             let observer = mount.storage.withLock { state in
@@ -341,6 +336,11 @@ internal final class TaskGraphView: Sendable {
             state.mount = mount
             return observer
         }
+        if let attached = try state.withLock({ state in
+            try state.mount.map { try register($0, in: &state) }
+        }) { return attached }
+        let mount = try await build(context)
+        return try state.withLock { state in try register(mount, in: &state) }
     }
     private func detach(_ mount: TaskGraphMount, _ id: TaskGraphObserverID) {
         state.withLock { state in

@@ -11,12 +11,6 @@ public enum CommitResult: Sendable {
         case .stored(let count), .refused(stored: let count, error: _): count
         }
     }
-
-    @available(*, deprecated, message: "Use .stored or .refused")
-    public init(stored: Int, refused: (any Error & Sendable)?) {
-        if let refused { self = .refused(stored: stored, error: refused) }
-        else { self = .stored(stored) }
-    }
 }
 
 /// An entry and the sequence of the commit that first stored it.

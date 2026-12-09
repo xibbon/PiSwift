@@ -56,7 +56,7 @@ public struct NativeImageProcessor: ImageProcessor, Sendable {
               CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { return nil }
         try Task.checkCancellation()
         let orientation = exifOrientation(bytes)
-        if inlineImageTypes.contains(mimeType), orientation == 1,
+        if inlineImageTypes.contains(mimeType), detectSupportedImageMimeType(bytes) == mimeType, orientation == 1,
            decoded.width <= limits.maxWidth, decoded.height <= limits.maxHeight,
            base64Length(bytes.count) <= Double(limits.maxBytes) {
             return PreparedImage(data: toBase64(bytes), mimeType: mimeType)
