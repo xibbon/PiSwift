@@ -47,9 +47,12 @@ export async function codemodeDocuments(source, current) {
   const docs = new Map();
   const tracked = new Set();
   let interrupted;
+  const writes = [];
+  let interruptedWrites, terminalWrites;
   const commit = store.commit.bind(store);
   store.commit = async (batches, receive, context) => {
     const result = await commit(batches, receive, context);
+    writes.push(...structuredClone(batches));
     for (const batch of batches) for (const write of batch) {
       if (write.type === 'document.create' && [runKind, journalKind, nestedKind].includes(write.record.kind)) {
         tracked.add(write.record.id);
@@ -63,7 +66,9 @@ export async function codemodeDocuments(source, current) {
     if (!interrupted && !state.find(d => d.record.kind === runKind)?.value.result &&
         state.find(d => d.record.kind === journalKind)?.value.entries.length === 2) {
       interrupted = structuredClone(state);
+      interruptedWrites = writes.slice();
     }
+    if (!terminalWrites && state.find(d => d.record.kind === runKind)?.value.result) terminalWrites = writes.slice();
     return result;
   };
   const delivered = [];
@@ -95,7 +100,7 @@ export async function codemodeDocuments(source, current) {
     else assert.equal('diagnostics' in result, false);
     assert.equal(captured.filter(d => d.record.kind === nestedKind && d.value.result).length, 2);
     assert.ok(interrupted);
-    return { terminal: captured, interrupted, expected: result };
+    return { terminal: captured, interrupted, expected: result, terminalWrites, interruptedWrites };
   } finally { await harness.close(ctx); }
 }
 
@@ -119,4 +124,38 @@ export async function replayCodemode(source, captured, expected) {
   const decided = run.result !== undefined;
   assert.deepEqual(await tool.execute({ code }, api, ctx), expected);
   assert.deepEqual(delivered, decided ? [] : ['first\n', 'second\n']);
+}
+
+// Resume the Swift outer task in the tagged Harness. The two keyed tasks have settled.
+export async function resumeSwiftCodemode(source, store, stage, expected) {
+  const { BACKGROUND_CONTEXT: ctx, withAbortSignal } = await source.import('packages/chord/src/context/index.ts');
+  const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
+  const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
+  const { createCodemodeTool } = await source.import('packages/durable/src/codemode/codemode.ts');
+  const { createModels } = await source.import('packages/ai/src/models.ts');
+  const { fauxProvider, fauxAssistantMessage, fauxText } = await source.import('packages/ai/src/providers/faux.ts');
+  const { obj } = await source.import('packages/schema/src/index.ts');
+  const delivered = [], results = [], calls = [];
+  const tool = createCodemodeTool({ sandbox: sandbox(delivered) });
+  const registry = createRegistry();
+  registry.install({ name: 'schema3-fixture', tools: [{ ...tool, execute: async (...args) => {
+    const result = await tool.execute(...args);
+    results.push(result);
+    return result;
+  } }, ...names.map(name => ({ name, description: name, parameters: obj({}), replay: 'safe',
+    execute: async () => { calls.push(name); throw new Error('Reexecuted ' + name); } }))] });
+  const faux = fauxProvider(), models = createModels();
+  models.setProvider(faux.provider);
+  faux.setResponses([fauxAssistantMessage([fauxText('done')])]);
+  const harness = await Harness.open(store, { registry, models, now: () => 1_000 }, ctx);
+  try {
+    harness.resume();
+    await harness.waitForIdle(withAbortSignal(AbortSignal.timeout(10_000), ctx));
+    assert.equal(results.length, 1);
+    assert.equal(results[0].isError, expected.isError);
+    assert.deepEqual(results[0].diagnostics, expected.diagnostics);
+    assert.deepEqual(results[0].output, expected.output);
+    assert.deepEqual(delivered, stage === 'interrupted' ? ['first\n', 'second\n'] : []);
+    assert.deepEqual(calls, []);
+  } finally { await harness.close(ctx); }
 }

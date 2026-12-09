@@ -8,10 +8,12 @@ import { mirrorV180 } from './mirror-v180.mjs';
 import { readRecordedCalls } from './sqlite-fixtures.mjs';
 import { calls, checkIdentities, compareWriters, corruptions, damage, snapshot, writes } from './schema3-case.mjs';
 import { buildLegacySwift } from './schema3-legacy.mjs';
-import { prepareStoredResults, verifyStoredResults } from './schema3-stored-results.mjs';
+import { prepareCodemodeRuns, prepareStoredResults, verifyCodemodeRuns, verifyStoredResults } from './schema3-stored-results.mjs';
 
 const [mode, supplied] = process.argv.slice(2);
-if (!['--check', '--prepare', '--verify'].includes(mode)) throw new Error('Expected --check, --prepare or --verify');
+if (!['--check', '--prepare', '--verify', '--prepare-codemode', '--verify-codemode'].includes(mode)) {
+  throw new Error('Unknown schema-3 fixture mode: ' + mode);
+}
 const directory = mode === '--check' ? await mkdtemp(join(tmpdir(), 'piswift-schema3-')) : supplied;
 const path = (name, prefix) => join(directory, prefix === undefined ? name : (prefix || 'default') + '-' + name);
 const prefixes = ['', 'app_'];
@@ -92,7 +94,11 @@ try {
     assert.deepEqual(snapshot(file('v3'), prefix), schema3);
   }
 
-  if (mode !== '--verify') {
+  if (mode === '--prepare-codemode') {
+    await prepareCodemodeRuns(directory, oldSource, newSource, current);
+  } else if (mode === '--verify-codemode') {
+    await verifyCodemodeRuns(directory, newSource);
+  } else if (mode !== '--verify') {
     for (const prefix of prefixes) await prepare(prefix);
     const reads = await current(path('tag-jsonl'), null, writes);
     await cp(path('tag-jsonl'), path('tag-to-swift-jsonl'), { recursive: true });

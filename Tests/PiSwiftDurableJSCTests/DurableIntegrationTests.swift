@@ -108,13 +108,15 @@ private final class DIChatState: Sendable {
 }
 
 private final class DIChat: Sendable {
-    let setup = HarnessChatSetup()
+    let setup: HarnessChatSetup
     let sandbox: DIObservedSandbox
     let state = DIChatState()
     let held = HarnessChatSignal()
     init(forceWatchdog: Bool, change: DIObservedSandbox.Change = .none,
          fixed: (Double, UInt32)? = nil,
+         setup: HarnessChatSetup = HarnessChatSetup(),
          observe: @escaping @Sendable (Int, Int) async throws -> Void = { _, _ in }) throws {
+        self.setup = setup
         sandbox = DIObservedSandbox(forceWatchdog: forceWatchdog, change: change, fixed: fixed, observe: observe)
         try setup.registry.install(createCodemodeExtension(options: .init(sandbox: sandbox, models: false)))
         try add(ToolRegistration(name: "echo", description: "echo", parameters: ["type": "object"], replay: .safe) { [state] args, _, _ in
@@ -382,16 +384,17 @@ struct CodemodeDurableIntegrationTests {
         #expect(chat.state.runs.withLock { $0.isEmpty })
     }
 
-    // :791 and812. Neither failure can admit the call after hold.
+    // v1.8.0 codemode.test.ts:845–860. Check the saved deadline before the next call.
     @Test(arguments: [false, true]) func changedFingerprintAndExpiredDeadlineRefuseResume(_ watchdog: Bool) async throws {
         for expired in [false, true] {
-            let chat = try DIChat(forceWatchdog: watchdog, change: expired ? .none : .fingerprint)
-            let result = try await diRestart(chat, source: "await tools.hold({}); await tools.echo({text: 'late'});", mutate: { opened, task in
-                if expired {
-                    try await opened.harness.commit({ tx in
-                        try await tx.doc(CodemodeRunDoc, taskId: task).child("start")!.set("deadline", 1)
-                    }, context: .background)
-                }
+            let clock = TestClock(now: 1_700_123_000_000)
+            let chat = try DIChat(forceWatchdog: watchdog, change: expired ? .none : .fingerprint,
+                setup: HarnessChatSetup(clock: clock))
+            let result = try await diRestart(chat, source: """
+                // @options: {"timeout_ms":60000}
+                await tools.hold({}); await tools.echo({text: 'late'});
+                """, mutate: { _, _ in
+                if expired { clock.advance(by: 120_000) }
             })
             #expect(result.message["isError"] == true)
             #expect(diText(result.message).contains(expired

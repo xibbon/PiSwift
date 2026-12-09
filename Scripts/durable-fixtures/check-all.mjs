@@ -80,7 +80,7 @@ for (const name of chordNames) {
 // cross-language fixture in the same result. The full durable suite is still
 // run separately by the release proof command.
 const suites = [
-  'D1SqliteMigrationTests', 'DU2SqliteMigrationTests', 'Schema3CrossLanguageTests',
+  'D1SqliteMigrationTests', 'DU2SqliteMigrationTests', 'Schema3CrossLanguageTests', 'CodemodeWarningFileTests',
   'D3aBaselineProbeTests.sequentialBytes', 'SqliteStorageTests', 'SqliteFacadeTests',
   'D2SignalFixtureTests', 'D3aToolParkFixtureTests', 'D3bCrossLanguageFixtureTests', 'D5HookFixtureTests',
   'SharedFileCloseoutTests', 'D4SharedFileCloseoutTests', 'D4SharedFileResumeTests',
@@ -114,8 +114,8 @@ const rows = [
     'DU2 app_ TS v2/v3; other namespace checked', 'DU2 app_ Swift v2/v3; other namespace checked',
     'DU2 format-1 indexed records', 'DU2 format-1 indexed records'],
   ['v1.8.0 codemode terminal diagnostics, live nested results and old terminal results', 'FILE',
-    'DU2 stored results', 'DU2 tagged replay', 'DU2 stored results app_', 'DU2 tagged replay app_',
-    'DU2 stored results', 'DU2 tagged replay'],
+    'DU6 Swift reopen', 'DU6 tagged reopen', 'DU6 Swift reopen app_', 'DU6 tagged reopen app_',
+    'DU6 Swift reopen', 'DU6 tagged reopen'],
   ['JSONL first sidecar and first append after reclaim', 'FILE',
     'N/A (JSONL format)', 'N/A (JSONL format)', 'N/A (JSONL format)', 'N/A (JSONL format)',
     'DU2 markers and sidecar records', 'DU2 markers and sidecar records'],

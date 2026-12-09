@@ -58,6 +58,8 @@ public func createCodemodeExtension(options: CodemodeToolOptions) throws -> Exte
 private let discoveryNames = ["searchTools", "describeTool", "describeNamespace"]
 private let catalogNames = ["models.getModelsOfType", "models.getAvailableOfType", "models.getModelOfType"]
 private let modelNames = ["models.classify", "models.generateImages"]
+private let maxTruncationSamples = 5
+private let maxTruncationMessageUnits = 2048
 private func codemodeHasPrefix(_ name: String, _ prefix: String) -> Bool { name.utf16.starts(with: prefix.utf16) }
 private func cut(_ value: String, _ max: Int) -> String { value.utf16.count > max ? String(decoding: value.utf16.prefix(max - 3), as: UTF16.self) + "..." : value }
 private func failureResult(_ message: String) -> ToolExecutionResult { .init(output: [.text(.init(text: message))], isError: true) }
@@ -93,6 +95,8 @@ internal actor DurableCodemodeCall {
     var ended: ToolExecutionResult?
     var failure: (any Error)?
     var rows: [Int: CodemodeNestedCall] = [:]
+    private var truncatedCalls = 0
+    private var truncations: [(id: Int, message: String)] = []
     var generatedImages = 0
     var modelCalls = 0
     var modelWaiters: [CheckedContinuation<Void, Never>] = []
@@ -380,11 +384,13 @@ internal actor DurableCodemodeCall {
     }
     func complete(_ result: CodemodeResult) async throws -> ToolExecutionResult {
         let calls = details()
+        let diagnostics = truncationDiagnostics()
         let formatted = try await codemodeFormatResult(result, generatedImages: generatedImages, wallMs: Double(try api.now()) - start.startedAt,
             maxOutputTokens: start.maxOutputTokens, calls: calls, limits: .init(maxBytes: 4 * 1024 * 1024, maxLines: 100_000, retain: .tail), write: { name, data in await self.writeOutput(name, data: data) })
         var detail: JSONObject = ["calls": try JSONValue(encoding: calls)]
         if let path = formatted.fullOutputPath { detail["fullOutputPath"] = .string(path) }
-        let tool = ToolExecutionResult(output: formatted.content, isError: !result.ok, details: .object(detail))
+        let tool = ToolExecutionResult(output: formatted.content, isError: !result.ok, details: .object(detail),
+            diagnostics: diagnostics)
         let encoded = try codemodeEncodeToolResult(tool)
         return try await api.commit({ @Sendable tx in
             let doc = try await tx.doc(CodemodeRunDoc, taskId: self.api.taskId)
@@ -451,6 +457,9 @@ internal actor DurableCodemodeCall {
         let result = try await api.executeTool(call.name, arguments: args, context: context, options: .init(key: "c\(call.id)"))
         if call.name == "pi.codemode.models.generateImages" { generatedImages += result.structuredOutput?["output"]?.arrayValue?.filter { $0["type"] == "image" }.count ?? 0 }
         let structured = start.tools.first { harnessNamesEqual($0.name, call.name) }?.structured == true
+        if !structured, !result.diagnostics.isEmpty, await active() {
+            noteTruncation(call, diagnostics: result.diagnostics)
+        }
         let value: JSONValue? = structured ? result.structuredOutput : .string(textOf(result.structuredOutput))
         let outcome: CodemodeOutcome
         let diagnostic = result.diagnostics.filter { $0.severity == .error }.map(\.message).joined(separator: "\n")
@@ -468,6 +477,31 @@ internal actor DurableCodemodeCall {
         }
         return outcome
     }
+    private func noteTruncation(_ call: CodemodeHostCall, diagnostics: [ToolDiagnostic]) {
+        guard let truncated = diagnostics.first(where: { $0.code == "truncated" }) else { return }
+        truncatedCalls += 1
+        if truncations.count == maxTruncationSamples, let highest = truncations.last {
+            guard call.id < highest.id else { return }
+            truncations.removeLast()
+        }
+        var message = cut("tools.\(toCodemodeIdentifier(call.name)): \(truncated.message)", maxTruncationMessageUnits)
+        if let spill = diagnostics.first(where: { $0.code == "full_output" }) {
+            message += "\n" + cut(spill.message, maxTruncationMessageUnits)
+        }
+        let index = truncations.firstIndex { $0.id > call.id } ?? truncations.endIndex
+        truncations.insert((call.id, message), at: index)
+    }
+
+    private func truncationDiagnostics() -> [ToolDiagnostic]? {
+        guard !truncations.isEmpty else { return nil }
+        var messages = truncations.map(\.message)
+        let omitted = truncatedCalls - messages.count
+        if omitted > 0 {
+            messages.append("Additional nested calls with truncated output: \(omitted).")
+        }
+        return messages.map { ToolDiagnostic(severity: .warn, message: $0, code: "nested_output_truncated") }
+    }
+
     func callGlobal(_ call: CodemodeHostCall) async throws -> CodemodeOutcome {
         do {
             let value: JSONValue?
@@ -541,11 +575,15 @@ internal func codemodeEncodeToolResult(_ result: ToolExecutionResult) throws -> 
     let encoded = try EntryRecord.encodeMessages([.toolResult(message)])[0]
     var value: JSONObject = ["output": encoded["content"] ?? [], "isError": .bool(result.isError == true)]
     value["details"] = result.details
+    if let diagnostics = result.diagnostics, !diagnostics.isEmpty {
+        value["diagnostics"] = try JSONValue(encoding: diagnostics)
+    }
     return value
 }
 internal func codemodeDecodeToolResult(_ value: JSONObject) throws -> ToolExecutionResult {
     let message: JSONObject = ["role": "toolResult", "toolCallId": "", "toolName": "", "content": value["output"] ?? [], "isError": value["isError"] ?? false, "timestamp": 0]
     guard let foundation = try foundationJSON(from: .object(message)) as? [String: Any],
           case .toolResult(let result) = messageFromJSONObject(foundation) else { throw TaskDefinitionError("Invalid saved code mode result") }
-    return .init(output: result.content, isError: result.isError, details: value["details"])
+    let diagnostics = try value["diagnostics"]?.decode([ToolDiagnostic].self)
+    return .init(output: result.content, isError: result.isError, details: value["details"], diagnostics: diagnostics)
 }

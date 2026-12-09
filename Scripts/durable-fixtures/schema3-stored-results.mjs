@@ -1,10 +1,39 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { codemodeDocuments, replayCodemode } from './schema3-codemode.mjs';
+import { codemodeDocuments, replayCodemode, resumeSwiftCodemode } from './schema3-codemode.mjs';
 
 const backends = [['sqlite', ''], ['prefix', 'app_'], ['jsonl', null]];
 const documentCall = id => ({ method: 'document', arguments: [id, 'current'] });
+
+// Give Swift a complete task at the commit before retirement or the second delivery.
+export async function prepareCodemodeRuns(directory, oldSource, newSource, current) {
+  const modern = await codemodeDocuments(newSource, true);
+  const old = await codemodeDocuments(oldSource, false);
+  const plan = [];
+  for (const [stage, batches, expected] of [
+    ['terminal', modern.terminalWrites, modern.expected], ['interrupted', modern.interruptedWrites, modern.expected],
+    ['legacy', old.terminalWrites, old.expected],
+  ]) {
+    for (const [backend, prefix] of backends) {
+      const src = join(directory, `tag-${backend}-${stage}`), dest = join(directory, `swift-${backend}-${stage}`);
+      await current(src, prefix, batches[0], [], batches.slice(1));
+      plan.push({ stage, src, dest, prefix, expected });
+    }
+  }
+  await writeFile(join(directory, 'codemode-runs.json'), JSON.stringify(plan));
+}
+
+export async function verifyCodemodeRuns(directory, source) {
+  const plan = JSON.parse(await readFile(join(directory, 'codemode-runs.json'), 'utf8'));
+  const { BACKGROUND_CONTEXT: ctx } = await source.import('packages/chord/src/context/index.ts');
+  const { openNodeSqliteStorage } = await source.import('packages/durable/src/storage/sqlite/node.ts');
+  const { openNodeJsonlStorage } = await source.import('packages/durable/src/storage/jsonl/node.ts');
+  for (const { stage, dest, prefix, expected } of plan) {
+    const store = prefix === null ? await openNodeJsonlStorage(dest, ctx) : await openNodeSqliteStorage(dest, prefix ? { prefix } : {});
+    await resumeSwiftCodemode(source, store, stage, expected);
+  }
+}
 
 function documentWrites(docs) {
   return docs.map(({ record: { id, kind, scope, key }, version, value }) => ({
