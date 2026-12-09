@@ -178,7 +178,7 @@ func c1CodemodeImageLabelUsesDecodedSize(count: Int, size: String) throws {
 @Test(.timeLimit(.minutes(1))) func c1CodemodeImageMCPResultHasSavedPathBeforeImageAndJSON() async throws {
     let tool = AgentTool(label: "MCP image", name: "mcp__test__image", description: "Image", parameters: [:],
                          execute: { _, _, _, _ in AgentToolResult(content: []) },
-                         outputSchema: mcpResultSchema(nil))
+                         outputSchema: PiSwiftMCP.createMcpResultSchema(nil).mapValues(AnyCodable.init))
     var context = c1ImageContext()
     context.setNestedToolHost(tools: [tool]) { name, args, _ in
         let result = await convertMcpResult(server: "test", tool: "image", result: McpToolResult(content: [

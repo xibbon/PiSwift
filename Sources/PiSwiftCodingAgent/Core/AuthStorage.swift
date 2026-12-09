@@ -813,10 +813,18 @@ public final class AuthStorage: Sendable {
         includeFallback: Bool = true,
         env: [String: String]? = nil
     ) async -> String? {
+        await getApiKey(provider, requiring: nil, minimumOAuthValidityMs: minimumOAuthValidityMs,
+                        signal: signal, includeFallback: includeFallback, env: env)
+    }
+
+    func getApiKey(
+        _ provider: String, requiring type: CredentialInfo.CredentialType?, minimumOAuthValidityMs: Double?,
+        signal: CancellationToken?, includeFallback: Bool, env: [String: String]?
+    ) async -> String? {
         if signal?.isCancelled == true || Task.isCancelled { return nil }
         let runtime = state.withLock { $0.runtimeOverrides[provider] }
         if let runtime {
-            return runtime
+            return type == .oauth ? nil : runtime
         }
 
         await reloadLatestData(signal: signal)
@@ -829,10 +837,13 @@ public final class AuthStorage: Sendable {
         if let credential = snapshot.credential {
             switch credential {
             case .apiKey(let apiKey):
+                guard type != .oauth else { return nil }
                 if let key = apiKey.key { return resolveConfigValue(key, env: apiKey.env) }
                 return getEnvApiKey(provider: provider, env: mergeConfigEnvironment(apiKey.env, env))
             case .oauth(let oauth):
+                guard type != .apiKey else { return nil }
                 let oauthProviderId = OAuthProvider(rawValue: provider)
+                if type == .oauth && oauthProviderId == nil { return nil }
                 let now = Date().timeIntervalSince1970 * 1000
                 let minimumValidity = max(defaultOAuthMinimumValidityMs, minimumOAuthValidityMs ?? 0)
                 let needsRefresh = oauth.expires == nil || now + minimumValidity >= (oauth.expires ?? 0)
@@ -846,6 +857,7 @@ public final class AuthStorage: Sendable {
                             signal: signal
                         ) {
                             if signal?.isCancelled == true || Task.isCancelled { return nil }
+                            if type == .oauth && oauthCredentialNeedsRefresh(result.newCredentials, minimumValidityMs: minimumValidity) { return nil }
                             return result.apiKey
                         }
                         if signal?.isCancelled == true || Task.isCancelled { return nil }
@@ -859,6 +871,7 @@ public final class AuthStorage: Sendable {
                     }
                 }
 
+                if type == .oauth && (needsRefresh || oauth.access.isEmpty) { return nil }
                 if let providerId = oauthProviderId {
                     let override = state.withLock { $0.oauthOverrides }
                     if let overrideApiKey = override?.oauthApiKey {
@@ -869,10 +882,12 @@ public final class AuthStorage: Sendable {
                         return apiKey
                     }
                 }
+                if type == .oauth { return nil }
                 return oauth.access
             }
         }
 
+        guard type != .oauth else { return nil }
         if let envKey = getEnvApiKey(provider: provider, env: env) {
             return envKey
         }

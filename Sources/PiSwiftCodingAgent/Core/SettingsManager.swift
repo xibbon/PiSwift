@@ -1075,22 +1075,10 @@ public final class SettingsManager: Sendable {
         save()
     }
 
-    @available(*, deprecated, message: "Use getNotices() / setNotice(_:shown:)")
-    public func getShowCacheMissNotices() -> Bool {
-        let value = getNotices()
-        return value.cacheMisses == true && value.cacheWarming == true &&
-            value.compactionCosts == true && value.reasoningDrops == true
-    }
-
     public func setHideThinkingBlock(_ hide: Bool) {
         globalSettings.hideThinkingBlock = hide
         markModified("hideThinkingBlock")
         save()
-    }
-
-    @available(*, deprecated, message: "Use getNotices() / setNotice(_:shown:)")
-    public func setShowCacheMissNotices(_ show: Bool) {
-        for key in NoticeKey.allCases { setNotice(key, shown: show) }
     }
 
     public func getShellPath() -> String? {

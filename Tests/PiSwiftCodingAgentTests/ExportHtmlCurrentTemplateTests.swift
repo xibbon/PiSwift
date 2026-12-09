@@ -1,5 +1,7 @@
 import Foundation
+import PiSwiftAI
 import Testing
+import WebKit
 @testable import PiSwiftCodingAgent
 
 @Test func exportHtmlCurrentTemplateSupportsHiddenMessagesAndNestedCalls() throws {
@@ -30,10 +32,13 @@ import Testing
 }
 
 private func currentExportResource(_ ext: String) throws -> String {
+    try String(contentsOf: exportResourceURL("template.\(ext)"), encoding: .utf8)
+}
+
+private func exportResourceURL(_ path: String) -> URL {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
-    return try String(contentsOf: root.appendingPathComponent(
-        "Sources/PiSwiftCodingAgent/Resources/export-html/template.\(ext)"), encoding: .utf8)
+    return root.appendingPathComponent("Sources/PiSwiftCodingAgent/Resources/export-html").appendingPathComponent(path)
 }
 
 @Test func exportHtmlJavascriptRunsHiddenToggleNestedCallsAndSkillCases() throws {
@@ -115,6 +120,38 @@ private func currentExportResource(_ ext: String) throws -> String {
     let message = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     process.waitUntilExit()
     #expect(process.terminationStatus == 0, Comment(rawValue: message))
+}
+
+// v1.8.0 export-html-embedded-scripts.test.ts:36,40 and the rendered session.
+@MainActor
+@Test(.timeLimit(.minutes(1))) func exportHtmlPreservesScriptBytesAndRendersDollars() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let manager = SessionManager.create(directory.path, directory.path)
+    let input = try #require(manager.newSession())
+    let literals = "Invoice $12.345 with $$, $&, $` and $'"
+    try manager.appendMessageChecked(.assistant(AssistantMessage(
+        content: [.text(TextContent(text: "```text\n\(literals)\n```"))],
+        api: .openAICompletions, provider: "example", model: "example-model",
+        usage: Usage(input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
+                     cost: UsageCost(total: 12.345)), stopReason: .stop)))
+    let output = directory.appendingPathComponent("export.html")
+    _ = try exportFromFile(input, ExportOptions(outputPath: output.path, themeName: "dark"))
+    let html = try Data(contentsOf: output)
+    for path in ["template.js", "vendor/marked.min.js", "vendor/marked-cjk-friendly.min.js", "vendor/highlight.min.js"] {
+        let script = try Data(contentsOf: exportResourceURL(path))
+        #expect(html.range(of: script) != nil, "Embedded script differs from \(path)")
+    }
+
+    // The file stores session data in Base64. Check the text after the viewer renders it.
+    let viewer = WKWebView()
+    viewer.loadFileURL(output, allowingReadAccessTo: output)
+    while viewer.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+    let header = try await viewer.evaluateJavaScript("document.querySelector('#header-container').textContent") as? String
+    let message = try await viewer.evaluateJavaScript("document.querySelector('#messages code').textContent") as? String
+    #expect(header?.contains("Cost:$12.345") == true)
+    #expect(message?.trimmingCharacters(in: .newlines) == literals)
 }
 
 @Test func exportHtmlFillsEveryTemplatePlaceholder() throws {

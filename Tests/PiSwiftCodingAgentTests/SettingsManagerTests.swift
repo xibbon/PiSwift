@@ -79,8 +79,11 @@ import PiSwiftAI
     defer { try? FileManager.default.removeItem(atPath: tempDir) }
 
     let manager = SettingsManager.create(tempDir, tempDir)
-    #expect(manager.getShowCacheMissNotices() == false)
-    manager.setShowCacheMissNotices(true)
+    #expect(manager.getNotices() == NoticeSettings(cacheMisses: false, cacheWarming: false,
+                                                  compactionCosts: false, reasoningDrops: false))
+    for key in NoticeKey.allCases {
+        manager.setNotice(key, shown: true)
+    }
 
     let settingsPath = URL(fileURLWithPath: tempDir).appendingPathComponent("settings.json").path
     let data = try Data(contentsOf: URL(fileURLWithPath: settingsPath))
@@ -88,7 +91,9 @@ import PiSwiftAI
     #expect(json?["showCacheMissNotices"] == nil)
     let notices = json?["notices"] as? [String: Bool]
     #expect(notices == ["cacheMisses": true, "cacheWarming": true, "compactionCosts": true, "reasoningDrops": true])
-    #expect(SettingsManager.create(tempDir, tempDir).getShowCacheMissNotices() == true)
+    let reloaded = SettingsManager.create(tempDir, tempDir)
+    #expect(reloaded.getNotices() == NoticeSettings(cacheMisses: true, cacheWarming: true,
+                                                    compactionCosts: true, reasoningDrops: true))
 }
 
 @Test func settingsShellPathExpandsLeadingTilde() {

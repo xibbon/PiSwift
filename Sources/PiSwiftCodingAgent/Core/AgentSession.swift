@@ -1181,6 +1181,10 @@ public final class AgentSession: Sendable {
             appendEntryHandler: { [weak self] customType, data in
                 _ = self?.appendExtensionEntry(customType, data)
             },
+            appendUsageHandler: { [weak self] record in
+                guard let self else { throw ExtensionRuntimeNotInitialized() }
+                return try self.appendUsage(record)
+            },
             setSessionNameHandler: { [weak self] name in
                 self?.sessionManager.appendSessionInfo(name)
             },
@@ -1310,6 +1314,14 @@ public final class AgentSession: Sendable {
         let id = sessionManager.appendCustomEntry(customType, data)
         if let entry = sessionManager.getEntry(id) { emit(.entryAppended(entry)) }
         return id
+    }
+
+    /// Append usage to the current branch and notify subscribers.
+    @discardableResult
+    public func appendUsage(_ record: UsageRecord) throws -> SessionEntry {
+        let entry = try sessionManager.appendUsage(record)
+        emit(.entryAppended(entry))
+        return entry
     }
 
     public func dispose() {

@@ -81,15 +81,31 @@ private final class CapturedPipeReader: Sendable {
         encoding: .utf8
     )
 
-    let registry = ModelRegistry(AuthStorage(":memory:"), tempDir.path)
-    var stderrOutput = ""
-    _ = await captureFD(STDOUT_FILENO) {
-        stderrOutput = await captureFD(STDERR_FILENO) {
-            await listModels(registry)
+    let auth = AuthStorage(":memory:")
+    auth.setRuntimeApiKey("openai", "test")
+    let registry = ModelRegistry(auth, tempDir.path)
+    // v1.8.0 main.ts:983 and agent-session-services.ts:199.
+    let diagnostic = try #require(registry.getError())
+    let warning = "Warning: models.json error: \(diagnostic)\n"
+    for pattern: String? in [nil, "gpt-4o-mini"] {
+        var stderrOutput = ""
+        let table = await captureFD(STDOUT_FILENO) {
+            stderrOutput = await captureFD(STDERR_FILENO) {
+                await listModels(registry, pattern)
+            }
         }
+        #expect(stderrOutput == warning)
+        #expect(table.contains("gpt-4o-mini"))
+        #expect(!table.contains("Warning:"))
     }
 
-    #expect(stderrOutput.contains("Warning: models.json parse error"))
+    let combined = await captureFD(STDOUT_FILENO) {
+        let saved = dup(STDERR_FILENO)
+        defer { _ = dup2(saved, STDERR_FILENO); close(saved) }
+        _ = dup2(STDOUT_FILENO, STDERR_FILENO)
+        await listModels(registry, "gpt-4o-mini")
+    }
+    #expect(combined.hasPrefix(warning + "provider"))
 }
 
 @MainActor

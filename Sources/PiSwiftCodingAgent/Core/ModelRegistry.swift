@@ -960,7 +960,7 @@ public final class ModelRegistry: Sendable {
                 },
                 refreshAuth: provider == .openrouter ? .credential : .configured,
                 hasConfiguredAuth: { [weak self] in
-                    self?.hasProviderConfiguredAuth(providerId) ?? false
+                    self?.hasConfiguredAuth(provider: providerId) ?? false
                 },
                 baseUrl: { [weak self] in
                     self?.refreshBaseUrl(providerId: providerId)
@@ -1344,15 +1344,14 @@ public final class ModelRegistry: Sendable {
         return supportedIds.contains(model.id)
     }
 
-    /// Whether a model has usable provider authentication or request headers configured.
-    /// Header-only local and extension providers are valid even when they do not use an API key.
-    private func hasProviderConfiguredAuth(_ provider: String) -> Bool {
+    /// Check provider configuration without running a credential command or refreshing OAuth.
+    public func hasConfiguredAuth(provider: String, env: [String: String]? = nil) -> Bool {
         if authStorage.getRuntimeApiKey(provider) != nil { return true }
         if authStorage.has(provider) {
             return state.withLock { $0.storedAuthResolution[provider] } ?? false
         }
-        if let key = requestConfiguration(provider: provider).key { return isConfigValueConfigured(key) }
-        return authStorage.hasAuth(provider)
+        if let key = requestConfiguration(provider: provider).key { return isConfigValueConfigured(key, env: env) }
+        return authStorage.hasAuth(provider, env: env)
     }
 
     public func hasConfiguredAuth(_ model: Model) -> Bool {
@@ -1360,11 +1359,11 @@ public final class ModelRegistry: Sendable {
             let physical = state.withLock { state in
                 state.physicalModels.filter { $0.provider == model.provider }
             }
-            return physical.isEmpty || hasProviderConfiguredAuth(model.provider) ||
+            return physical.isEmpty || hasConfiguredAuth(provider: model.provider) ||
                 physical.contains { !($0.headers?.isEmpty ?? true) }
         }
-        if requestConfiguration(provider: model.provider).key != nil { return hasProviderConfiguredAuth(model.provider) }
-        return hasProviderConfiguredAuth(model.provider) || !(model.headers?.isEmpty ?? true)
+        if requestConfiguration(provider: model.provider).key != nil { return hasConfiguredAuth(provider: model.provider) }
+        return hasConfiguredAuth(provider: model.provider) || !(model.headers?.isEmpty ?? true)
     }
 
     public func getProviderAuthStatus(_ provider: String, env: [String: String]? = nil) -> ProviderAuthStatus {
@@ -1391,6 +1390,15 @@ public final class ModelRegistry: Sendable {
 
     public func getAll() -> [Model] {
         state.withLock { $0.models }
+    }
+
+    /// Find catalog matches without resolving keys for other models or providers.
+    public func credentialModels(matching reference: String, env: [String: String]? = nil) -> [Model] {
+        let models = getAll()
+        let providers = Set(models.map(\.provider)).sorted().filter {
+            authStorage.has($0) || hasConfiguredAuth(provider: $0, env: env)
+        }
+        return resolveCredentialPrintModels(reference, providers: providers, availableModels: models)
     }
 
     public func getAllModels(provider: String? = nil) -> [AnyModel] {
@@ -1438,8 +1446,8 @@ public final class ModelRegistry: Sendable {
         }
         if case .chat(let chat) = model { return await isAvailable(chat) }
         guard isAllowedByCopilotCatalog(model) else { return false }
-        if requestConfiguration(provider: model.provider).key != nil { return hasProviderConfiguredAuth(model.provider) }
-        return hasProviderConfiguredAuth(model.provider) || !(model.catalog.headers?.isEmpty ?? true)
+        if requestConfiguration(provider: model.provider).key != nil { return hasConfiguredAuth(provider: model.provider) }
+        return hasConfiguredAuth(provider: model.provider) || !(model.catalog.headers?.isEmpty ?? true)
     }
 
     private func isAllowedByCopilotCatalog(_ model: AnyModel) -> Bool {
@@ -1577,11 +1585,14 @@ public final class ModelRegistry: Sendable {
     }
 
     private func getApiKeyAndHeaders(provider: String, headers: ProviderHeaders?, modelId: String, type: ModelType,
-                                    signal: CancellationToken?, env: [String: String]? = nil) async -> ModelAuth {
+                                    signal: CancellationToken?, env: [String: String]? = nil,
+                                    minimumOAuthValidityMs: Double? = nil,
+                                    credentialType: CredentialInfo.CredentialType? = nil) async -> ModelAuth {
         let configuration = requestConfiguration(provider: provider, modelId: modelId, type: type)
         // Reload before deciding credential precedence. Scoped values belong to the
         // credential; request overrides apply to provider configuration and model headers.
-        let storedKey = await authStorage.getApiKey(provider, signal: signal, includeFallback: false, env: env)
+        let storedKey = await authStorage.getApiKey(provider, requiring: credentialType, minimumOAuthValidityMs: minimumOAuthValidityMs,
+                                                    signal: signal, includeFallback: false, env: env)
         let runtimeKey = authStorage.getRuntimeApiKey(provider)
         let credential = runtimeKey == nil ? authStorage.get(provider) : nil
         let credentialEnv = runtimeKey == nil ? authStorage.getProviderEnv(provider) : nil
@@ -1589,6 +1600,9 @@ public final class ModelRegistry: Sendable {
         // toAuth receives the credential unchanged; only model headers use overrides.
         let isOAuth: Bool
         if case .oauth = credential { isOAuth = true } else { isOAuth = false }
+        if credentialType == .oauth && (!isOAuth || storedKey?.isEmpty != false) {
+            return ModelAuth(ok: false, apiKey: nil, headers: nil, error: "No usable OAuth credential")
+        }
         let scopedEnv = isOAuth ? credentialEnv : mergeConfigEnvironment(credentialEnv, env)
         if signal?.isCancelled == true {
             return ModelAuth(ok: false, apiKey: nil, headers: nil, error: "Authentication cancelled")
@@ -1691,6 +1705,21 @@ public final class ModelRegistry: Sendable {
             return try? resolveConfigValueOrThrow(key, description: "API key for provider \"\(provider)\"")
         }
         return stored
+    }
+
+    /// Resolve the selected model's credential. Only a stored OAuth login can supply a bearer token.
+    public func credential(for model: Model, type: CredentialInfo.CredentialType, minimumOAuthValidityMs: Double? = nil,
+                           signal: CancellationToken? = nil, env: [String: String]? = nil) async -> String? {
+        let oauth = type == .oauth
+        guard isUsingOAuth(model.provider) == oauth else { return nil }
+        let auth = await getApiKeyAndHeaders(provider: model.provider, headers: model.headers, modelId: model.id,
+                                             type: .chat, signal: signal, env: env, minimumOAuthValidityMs: minimumOAuthValidityMs,
+                                             credentialType: type)
+        guard auth.ok, auth.hasResolvedAuth, isUsingOAuth(model.provider) == oauth else { return nil }
+        if let key = auth.apiKey, !key.isEmpty { return key }
+        guard let header = providerHeaderValue(auth.headers, name: "Authorization"),
+              let bearer = header.wholeMatch(of: /(?i)Bearer\s+(.+)/) else { return nil }
+        return String(bearer.1)
     }
 
     /// Configured keys and headers resolve for each request, uncached, as in

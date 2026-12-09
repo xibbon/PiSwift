@@ -1,6 +1,23 @@
 import Foundation
 import PiSwiftAI
 
+/// Usage that an extension charges to a session outside its conversation messages.
+public struct UsageRecord: Sendable {
+    public var kind: String
+    public var provider: String
+    public var model: String
+    public var usage: Usage
+    public var note: String?
+
+    public init(kind: String, provider: String, model: String, usage: Usage, note: String? = nil) {
+        self.kind = kind
+        self.provider = provider
+        self.model = model
+        self.usage = usage
+        self.note = note
+    }
+}
+
 /// Options for a dialog shown by an extension.
 public struct ExtensionUIDialogOptions: Sendable {
     public var signal: CancellationToken?

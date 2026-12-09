@@ -9,21 +9,21 @@ private let m1ContentDeclaration = #"content: Array<{ data?: string; mimeType?: 
 
 // v1.3.0 packages/coding-agent/test/mcp-extension.test.ts:282.
 @Test func m1McpResultDeclaresCompletePlainSchema() throws {
-    let schema = mcpResultSchema(nil)
-    #expect(renderToolOutputType(AnyCodable(schema.mapValues(\.value))) ==
+    let schema = PiSwiftMCP.createMcpResultSchema(nil)
+    #expect(renderToolOutputType(AnyCodable(schema)) ==
         "{ \(m1ContentDeclaration) structuredContent?: unknown; [key: string]: unknown; }")
-    let properties = try #require(schema["properties"]?.value as? [String: Any])
+    let properties = try #require(schema["properties"] as? [String: Any])
     #expect(properties["_meta"] == nil)
     #expect(AnyCodable(try #require(properties["structuredContent"])) == AnyCodable([String: Any]()))
-    #expect(schema["required"] == AnyCodable(["content"]))
-    #expect(schema["additionalProperties"] == AnyCodable(true))
+    #expect(schema["required"] as? [String] == ["content"])
+    #expect(schema["additionalProperties"] as? Bool == true)
 }
 
 @Test func m1McpResultRelocatesSchemaReferences() throws {
     let hit: [String: Any] = ["type": "object", "properties": ["id": ["type": "string"]], "required": ["id"]]
     var definition = hit
     definition["default"] = ["$ref": "#/stays"]
-    let schema = mcpResultSchema(AnyCodable([
+    let schema = PiSwiftMCP.createMcpResultSchema([
         "type": "object",
         "properties": [
             "hits": ["type": "array", "items": ["$ref": "#/$defs/Hit~1v1"]],
@@ -33,10 +33,10 @@ private let m1ContentDeclaration = #"content: Array<{ data?: string; mimeType?: 
             "remote": ["$ref": "https://example.com/schema.json"],
         ],
         "required": ["hits"], "$defs": ["Hit/v1": definition], "definitions": ["Hit": hit],
-    ] as [String: Any]))
+    ])
     let expected = "{ \(m1ContentDeclaration) structuredContent?: { again?: Array<{ id: string; }>; children?: Array<{ again?: Array<{ id: string; }>; children?: Array<unknown>; default?: { id: string; }; hits: Array<{ id: string; }>; remote?: unknown; }>; default?: { id: string; }; hits: Array<{ id: string; }>; remote?: unknown; }; [key: string]: unknown; }"
-    #expect(renderToolOutputType(AnyCodable(schema.mapValues(\.value))) == expected)
-    let properties = try #require(schema["properties"]?.value as? [String: Any])
+    #expect(renderToolOutputType(AnyCodable(schema)) == expected)
+    let properties = try #require(schema["properties"] as? [String: Any])
     let structured = try #require(properties["structuredContent"] as? [String: Any])
     let definitions = try #require(structured["$defs"] as? [String: Any])
     let relocatedHit = try #require(definitions["Hit/v1"] as? [String: Any])
@@ -50,8 +50,8 @@ private let m1ContentDeclaration = #"content: Array<{ data?: string; mimeType?: 
         "contains": ["$ref": "#anchor"]]
     let mapKeywords = ["properties", "patternProperties", "dependentSchemas", "dependencies", "$defs", "definitions"]
     for keyword in mapKeywords { input[keyword] = ["default": ["$ref": "#/definitions/a~1b~0c"]] }
-    let result = mcpResultSchema(AnyCodable(input))
-    let properties = try #require(result["properties"]?.value as? [String: Any])
+    let result = PiSwiftMCP.createMcpResultSchema(input)
+    let properties = try #require(result["properties"] as? [String: Any])
     let structured = try #require(properties["structuredContent"] as? [String: Any])
     #expect(structured["$ref"] as? String == "#/properties/structuredContent")
     for keyword in ["const", "enum", "default", "examples"] {

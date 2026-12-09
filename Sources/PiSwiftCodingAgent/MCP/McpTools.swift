@@ -49,21 +49,6 @@ public func limitMcpContent(_ content: [ContentBlock], saveOutput: @escaping Mcp
     await PiSwiftMCP.limitMcpContent(content, saveOutput: saveOutput)
 }
 
-@available(*, deprecated, message: "Use PiSwiftMCP.createMcpResultSchema(_:).")
-public func mcpResultSchema(_ structuredSchema: AnyCodable?) -> [String: AnyCodable] {
-    PiSwiftMCP.createMcpResultSchema(structuredSchema?.value as? [String: Any]).mapValues(AnyCodable.init)
-}
-
-@available(*, deprecated, message: "Use PiSwiftMCP.toMcpModelContent(server:result:options:).")
-public func mcpModelContent(server: String, blocks: [McpContent], readableResources: Bool = false,
-                            saveOutput: McpOutputSaver = saveMcpOutput) async -> [ContentBlock] {
-    await withoutActuallyEscaping(saveOutput) { saver in
-        await PiSwiftMCP.toMcpModelContent(server: server, result: McpToolResult(content: blocks),
-            options: McpModelContentOptions(saveOutput: saver,
-                readResourceTool: readableResources ? READ_MCP_RESOURCE_TOOL : nil))
-    }
-}
-
 public func convertMcpResult(server: String, tool: String, result: McpToolResult,
                              readableResources: Bool = false, saveOutput: @escaping PiSwiftMCP.McpOutputSaver = saveMcpOutput) async -> AgentToolResult {
     var converted = await PiSwiftMCP.toMcpModelContent(server: server, result: result,

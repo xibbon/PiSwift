@@ -208,7 +208,13 @@ public func resolveModelScopeFromModels(_ patterns: [String], _ models: [Model])
                 matches = candidates
                 ambiguous(pattern, candidates)
             case .notFound:
-                matches = models.filter { matchesModelScopeGlob("\($0.provider)/\($0.id)", glob) || matchesModelScopeGlob($0.id, glob) }
+                do {
+                    let matcher = try ModelScopeGlob(glob)
+                    matches = models.filter { matcher.matches("\($0.provider)/\($0.id)") || matcher.matches($0.id) }
+                } catch {
+                    diagnostics.append(ModelScopeDiagnostic(code: .noMatch, message: error.localizedDescription, pattern: pattern))
+                    continue
+                }
             }
             if matches.isEmpty { noMatch(pattern) }
             add(matches, thinking: thinking?.thinkingLevel)

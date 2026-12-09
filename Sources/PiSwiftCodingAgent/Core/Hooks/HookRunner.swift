@@ -85,6 +85,7 @@ public final class HookRunner: Sendable {
         var sendMessageHandler: HookSendMessageHandler
         var sendUserMessageHandler: HookSendUserMessageHandler
         var appendEntryHandler: HookAppendEntryHandler
+        var appendUsageHandler: HookAppendUsageHandler
         var setSessionNameHandler: HookSetSessionNameHandler
         var getSessionNameHandler: HookGetSessionNameHandler
         var setLabelHandler: HookSetLabelHandler
@@ -104,6 +105,7 @@ public final class HookRunner: Sendable {
             hook.setSendMessageHandler(sendMessageHandler)
             hook.setSendUserMessageHandler(sendUserMessageHandler)
             hook.setAppendEntryHandler(appendEntryHandler)
+            hook.setAppendUsageHandler(appendUsageHandler)
             hook.setSetSessionNameHandler(setSessionNameHandler)
             hook.setGetSessionNameHandler(getSessionNameHandler)
             hook.setSetLabelHandler(setLabelHandler)
@@ -351,6 +353,7 @@ public final class HookRunner: Sendable {
         isProjectTrusted: (@Sendable () -> Bool)? = nil,
         sendMessageHandler: @escaping HookSendMessageHandler = { _, _ in },
         appendEntryHandler: @escaping HookAppendEntryHandler = { _, _ in },
+        appendUsageHandler: HookAppendUsageHandler? = nil,
         setSessionNameHandler: @escaping HookSetSessionNameHandler = { _ in },
         getSessionNameHandler: @escaping HookGetSessionNameHandler = { nil },
         getActiveToolsHandler: HookGetActiveToolsHandler? = nil,
@@ -426,10 +429,14 @@ public final class HookRunner: Sendable {
         self.uiContext = PromptHookUIContext(base: uiContext ?? NoOpHookUIContext(), runner: self)
         self.hasUI = hasUI
 
+        let previousUsageHandler = state.withLock { $0.wiring?.appendUsageHandler }
+        let unboundUsageHandler: HookAppendUsageHandler = { _ in throw ExtensionRuntimeNotInitialized() }
+        let usageHandler = appendUsageHandler ?? previousUsageHandler ?? unboundUsageHandler
         let wiring = HookWiring(
             sendMessageHandler: sendMessageHandler,
             sendUserMessageHandler: sendUserMessageHandler ?? { _, _ in },
             appendEntryHandler: appendEntryHandler,
+            appendUsageHandler: usageHandler,
             setSessionNameHandler: setSessionNameHandler,
             getSessionNameHandler: getSessionNameHandler,
             setLabelHandler: setLabelHandler ?? { _, _ in },

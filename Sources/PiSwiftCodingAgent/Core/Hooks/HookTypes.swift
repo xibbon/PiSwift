@@ -342,12 +342,14 @@ public struct HookMessageInput: Sendable {
 public typealias HookSendMessageHandler = @Sendable (_ message: HookMessageInput, _ options: HookSendMessageOptions?) -> Void
 public typealias HookSendUserMessageHandler = @Sendable (_ content: String, _ options: HookSendMessageOptions?) -> Void
 public typealias HookAppendEntryHandler = @Sendable (_ customType: String, _ data: [String: Any]) -> Void
+public typealias HookAppendUsageHandler = @Sendable (UsageRecord) throws -> SessionEntry
 public typealias HookSetSessionNameHandler = @Sendable (_ name: String) -> Void
 public typealias HookGetSessionNameHandler = @Sendable () -> String?
 public typealias HookSetLabelHandler = @Sendable (_ entryId: String, _ label: String?) -> Void
 public typealias HookSendMessageSetter = @Sendable (@escaping HookSendMessageHandler) -> Void
 public typealias HookSendUserMessageSetter = @Sendable (@escaping HookSendUserMessageHandler) -> Void
 public typealias HookAppendEntrySetter = @Sendable (@escaping HookAppendEntryHandler) -> Void
+public typealias HookAppendUsageSetter = @Sendable (@escaping HookAppendUsageHandler) -> Void
 public typealias HookSetLabelSetter = @Sendable (@escaping HookSetLabelHandler) -> Void
 public typealias HookGetActiveToolsHandler = @Sendable () -> [String]
 public struct ToolInfo: Sendable {
@@ -2097,6 +2099,7 @@ public struct LoadedHook: Sendable {
     public var setSendMessageHandler: HookSendMessageSetter
     public var setSendUserMessageHandler: HookSendUserMessageSetter
     public var setAppendEntryHandler: HookAppendEntrySetter
+    public var setAppendUsageHandler: HookAppendUsageSetter
     public var setSetSessionNameHandler: (@Sendable (@escaping HookSetSessionNameHandler) -> Void)
     public var setGetSessionNameHandler: (@Sendable (@escaping HookGetSessionNameHandler) -> Void)
     public var setSetLabelHandler: HookSetLabelSetter
@@ -2155,6 +2158,7 @@ public struct LoadedHook: Sendable {
         setSendMessageHandler: @escaping HookSendMessageSetter = { _ in },
         setSendUserMessageHandler: @escaping HookSendUserMessageSetter = { _ in },
         setAppendEntryHandler: @escaping HookAppendEntrySetter = { _ in },
+        setAppendUsageHandler: @escaping HookAppendUsageSetter = { _ in },
         setSetSessionNameHandler: @escaping (@Sendable (@escaping HookSetSessionNameHandler) -> Void) = { _ in },
         setGetSessionNameHandler: @escaping (@Sendable (@escaping HookGetSessionNameHandler) -> Void) = { _ in },
         setSetLabelHandler: @escaping HookSetLabelSetter = { _ in },
@@ -2208,6 +2212,7 @@ public struct LoadedHook: Sendable {
         self.setSendMessageHandler = setSendMessageHandler
         self.setSendUserMessageHandler = setSendUserMessageHandler
         self.setAppendEntryHandler = setAppendEntryHandler
+        self.setAppendUsageHandler = setAppendUsageHandler
         self.setSetSessionNameHandler = setSetSessionNameHandler
         self.setGetSessionNameHandler = setGetSessionNameHandler
         self.setSetLabelHandler = setSetLabelHandler
@@ -2242,6 +2247,7 @@ public struct LoadedHook: Sendable {
         hook.trackedEventBus = eventBus
         return hook
     }
+
 }
 
 public struct TreePreparation: Sendable {
@@ -2257,6 +2263,12 @@ public struct TreePreparation: Sendable {
         self.commonAncestorId = commonAncestorId
         self.entriesToSummarize = entriesToSummarize
         self.userWantsSummary = userWantsSummary
+    }
+}
+
+struct ExtensionRuntimeNotInitialized: LocalizedError {
+    var errorDescription: String? {
+        "Extension runtime not initialized. Action methods cannot be called during extension loading."
     }
 }
 
@@ -2321,7 +2333,7 @@ public final class HookAPI: Sendable {
         toolRegistrationRegistry?.rollback(transaction: toolRegistrationTransaction)
         isLoading.withLock { $0 = false }
         mcpServerRegistry?.unregisterAll(extensionPath: hookPath)
-        disposeEventBusListeners()
+        disposeRuntime()
         state.withLock { state in
             state.flags.removeAll()
             state.flagValues.removeAll()
@@ -2371,6 +2383,8 @@ public final class HookAPI: Sendable {
         var sendMessageHandler: HookSendMessageHandler
         var sendUserMessageHandler: HookSendUserMessageHandler
         var appendEntryHandler: HookAppendEntryHandler
+        var appendUsageHandler: HookAppendUsageHandler?
+        var usageRuntimeError: HookAPIError?
         var setSessionNameHandler: HookSetSessionNameHandler
         var getSessionNameHandler: HookGetSessionNameHandler
         var setLabelHandler: HookSetLabelHandler
@@ -2638,7 +2652,11 @@ public final class HookAPI: Sendable {
         trackedEventBus.commitLoading()
     }
 
-    func disposeEventBusListeners() {
+    func disposeRuntime() {
+        state.withLock {
+            $0.usageRuntimeError = .inactive($0.hookPath)
+            $0.appendUsageHandler = nil
+        }
         trackedEventBus.dispose()
     }
 
@@ -2660,6 +2678,10 @@ public final class HookAPI: Sendable {
 
     public func setAppendEntryHandler(_ handler: @escaping HookAppendEntryHandler) {
         appendEntryHandler = handler
+    }
+
+    public func setAppendUsageHandler(_ handler: @escaping HookAppendUsageHandler) {
+        state.withLock { $0.appendUsageHandler = handler }
     }
 
     public func setSetSessionNameHandler(_ handler: @escaping HookSetSessionNameHandler) {
@@ -2798,6 +2820,17 @@ public final class HookAPI: Sendable {
     public func appendEntry(_ customType: String, _ data: [String: Any]) {
         guard loadFailure.withLock({ $0 == nil }) else { return }
         appendEntryHandler(customType, data)
+    }
+
+    @discardableResult
+    public func appendUsage(_ record: UsageRecord) throws -> SessionEntry {
+        try validateActive()
+        let handler = try state.withLock { state in
+            if let error = state.usageRuntimeError { throw error }
+            guard let handler = state.appendUsageHandler else { throw ExtensionRuntimeNotInitialized() }
+            return handler
+        }
+        return try handler(record)
     }
 
     public func setSessionName(_ name: String) {

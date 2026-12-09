@@ -13,8 +13,9 @@ private func formatTokenCount(_ count: Int) -> String {
 }
 
 public func listModels(_ modelRegistry: ModelRegistry, _ searchPattern: String? = nil) async {
+    await modelRegistry.resolveUnknownStoredProviderAuth()
     if let error = modelRegistry.getError() {
-        fputs("Warning: \(error)\n", stderr)
+        fputs("Warning: models.json error: \(error)\n", stderr)
     }
 
     let models = await modelRegistry.getAvailable()

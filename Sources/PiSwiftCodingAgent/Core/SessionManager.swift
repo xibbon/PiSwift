@@ -1487,13 +1487,26 @@ public final class SessionManager: Sendable {
                 id: "", timestamp: timestamp, summary: summary, firstKeptEntryId: firstKeptEntryId ?? "",
                 tokensBefore: tokensBefore, details: details, fromHook: fromHook, usage: usage,
                 systemMessage: systemMessage
-            )), parent: .leaf)) ?? ""
+            )), parent: .leaf).id) ?? ""
         }
     }
 
     @discardableResult
     public func appendUsage(_ kind: String, _ provider: String, _ model: String, _ usage: Usage, note: String? = nil) -> String {
         commitEntry(.usage(UsageEntry(id: "", timestamp: isoNow(), kind: kind, provider: provider, model: model, usage: usage, note: note)))
+    }
+
+    @discardableResult
+    public func appendUsage(_ record: UsageRecord) throws -> SessionEntry {
+        guard JSONSerialization.isValidJSONObject(usageToJSONObject(record.usage)) else {
+            throw EncodingError.invalidValue(record.usage, .init(codingPath: [],
+                debugDescription: "Session usage must contain finite costs."))
+        }
+        let entry = UsageEntry(id: "", timestamp: isoNow(), kind: record.kind, provider: record.provider,
+                               model: record.model, usage: record.usage, note: record.note == "" ? nil : record.note)
+        return try state.withLock {
+            try commitEntryLocked(&$0, .usage(entry), parent: .leaf)
+        }
     }
 
     @discardableResult
@@ -1525,7 +1538,7 @@ public final class SessionManager: Sendable {
                 }
             } else { normalized = replacement }
             return try commitEntryLocked(&st, .contextEdit(ContextEditEntry(id: "", timestamp: isoNow(),
-                                                                         targetId: targetId, replacement: normalized)), parent: .leaf)
+                                                                         targetId: targetId, replacement: normalized)), parent: .leaf).id
         }
     }
 
@@ -1570,7 +1583,7 @@ public final class SessionManager: Sendable {
                 &st,
                 .label(LabelEntry(id: "", timestamp: isoNow(), targetId: targetId, label: label)),
                 parent: .leaf
-            )
+            ).id
         }
     }
 
@@ -1600,7 +1613,7 @@ public final class SessionManager: Sendable {
                     &st,
                     .branchSummary(BranchSummaryEntry(id: "", timestamp: isoNow(), fromId: fromId, summary: summary, details: details, fromHook: fromHook, usage: usage)),
                     parent: .explicit(branchFromId)
-                )
+                ).id
             } catch {
                 st.leafId = previousLeafId
                 throw error
@@ -1720,12 +1733,12 @@ public final class SessionManager: Sendable {
 
     @discardableResult
     private func commitEntryChecked(_ entry: SessionEntry, parent: ParentResolution = .leaf) throws -> String {
-        try state.withLock { try commitEntryLocked(&$0, entry, parent: parent) }
+        try state.withLock { try commitEntryLocked(&$0, entry, parent: parent).id }
     }
 
     /// Locked core of `commitEntry`. Caller must already hold the state lock.
     @discardableResult
-    private func commitEntryLocked(_ st: inout State, _ entry: SessionEntry, parent: ParentResolution) throws -> String {
+    private func commitEntryLocked(_ st: inout State, _ entry: SessionEntry, parent: ParentResolution) throws -> SessionEntry {
         let previous = st
         ensureSessionFileLocked(&st)
 
@@ -1759,12 +1772,13 @@ public final class SessionManager: Sendable {
             st.lastWriteError = String(describing: error)
             throw error
         }
-        return committed.id
+        return committed
     }
 
     /// Persist a freshly-committed entry. Caller must already hold the state lock.
     private func writeEntryLocked(_ st: inout State, _ entry: SessionEntry, _ sessionFile: String) throws {
-        // C46: the first user or assistant message starts the file. Setup entries stay buffered.
+        // C46: the first user or assistant message starts the file. Setup entries, and usage records
+        // (v1.8.0 session-manager.ts:1204), stay buffered until then.
         let hasConversation: Bool
         if case .message(let msg) = entry {
             switch msg.message {
@@ -1785,7 +1799,6 @@ public final class SessionManager: Sendable {
         } else if FileManager.default.fileExists(atPath: sessionFile) {
             try writeSessionLines([encodeSessionEntry(entry)], to: sessionFile, createExclusive: false)
         }
-        // Otherwise (no file yet and not an assistant message): skip writing
     }
 
     /// Assign a deferred session file (not yet written to disk). Caller holds the state lock.

@@ -82,6 +82,7 @@ public struct ExtensionDylibLoader {
             setSendMessageHandler: api.setSendMessageHandler,
             setSendUserMessageHandler: api.setSendUserMessageHandler,
             setAppendEntryHandler: api.setAppendEntryHandler,
+            setAppendUsageHandler: api.setAppendUsageHandler,
             setSetSessionNameHandler: api.setSetSessionNameHandler,
             setGetSessionNameHandler: api.setGetSessionNameHandler,
             setSetLabelHandler: api.setSetLabelHandler,
@@ -105,7 +106,7 @@ public struct ExtensionDylibLoader {
             setRegisterOwnedToolHandler: api.setRegisterOwnedToolHandler,
             setUnregisterOwnedToolHandler: api.setUnregisterOwnedToolHandler,
             setFlagValue: api.setFlagValue,
-            dispose: api.disposeEventBusListeners,
+            dispose: api.disposeRuntime,
             isExtension: true
         ).withTrackedEventBus(api.trackedEventBus)
     }

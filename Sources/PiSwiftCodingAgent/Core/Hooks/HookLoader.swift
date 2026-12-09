@@ -115,6 +115,7 @@ private func loadHook(_ hookPath: String, cwd: String, eventBus: EventBus) -> (h
             setSendMessageHandler: api.setSendMessageHandler,
             setSendUserMessageHandler: api.setSendUserMessageHandler,
             setAppendEntryHandler: api.setAppendEntryHandler,
+            setAppendUsageHandler: api.setAppendUsageHandler,
             setSetSessionNameHandler: api.setSetSessionNameHandler,
             setGetSessionNameHandler: api.setGetSessionNameHandler,
             setSetLabelHandler: api.setSetLabelHandler,
@@ -137,7 +138,7 @@ private func loadHook(_ hookPath: String, cwd: String, eventBus: EventBus) -> (h
             setRegisterOwnedToolHandler: api.setRegisterOwnedToolHandler,
             setUnregisterOwnedToolHandler: api.setUnregisterOwnedToolHandler,
             setFlagValue: api.setFlagValue,
-            dispose: api.disposeEventBusListeners
+            dispose: api.disposeRuntime
         ).withTrackedEventBus(api.trackedEventBus)
         return (loaded, nil)
     }
