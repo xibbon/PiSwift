@@ -162,11 +162,9 @@ final class GeminiRetryMockURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
-final class OpenRouterImagesMockURLProtocol: URLProtocol {
-    static let requestHandler = LockedState<(@Sendable (URLRequest) throws -> (HTTPURLResponse, Data))?>(nil)
-
+private final class OpenRouterImagesMockURLProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool {
-        request.url?.host == "openrouter.ai" && requestHandler.withLock { $0 != nil }
+        true
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest {
@@ -174,13 +172,8 @@ final class OpenRouterImagesMockURLProtocol: URLProtocol {
     }
 
     override func startLoading() {
-        guard let handler = Self.requestHandler.withLock({ $0 }) else {
-            client?.urlProtocol(self, didFailWithError: URLError(.unknown))
-            return
-        }
-
         do {
-            let (response, data) = try handler(request)
+            let (response, data) = try Self.response(for: request)
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
@@ -6638,12 +6631,8 @@ struct ApiRegistryTests {
     #expect(getClassifierModel(provider: "cloudflare-workers-ai", modelId: "typesafe/jev")?.contextWindow == 32000)
 }
 
-@Test(.timeLimit(.minutes(1))) func openRouterImagesGenerateBuildsPayloadAndParsesResponse() async throws {
-    let model = getImageModel(provider: .openrouter, modelId: "google/gemini-3-pro-image-preview")
-    let payloadJSON = LockedState<String?>(nil)
-    let responseStatus = LockedState<Int?>(nil)
-
-    OpenRouterImagesMockURLProtocol.requestHandler.withLock { $0 = { request in
+private extension OpenRouterImagesMockURLProtocol {
+    static func response(for request: URLRequest) throws -> (HTTPURLResponse, Data) {
         #expect(request.url?.absoluteString == "https://openrouter.ai/api/v1/chat/completions")
         #expect(request.httpMethod == "POST")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
@@ -6656,7 +6645,7 @@ struct ApiRegistryTests {
               let content = first["content"] as? [[String: Any]] else {
             throw URLError(.cannotParseResponse)
         }
-        #expect(payload["model"] as? String == model.id)
+        #expect(payload["model"] as? String == openRouterChatImageFixture.id)
         #expect(payload["stream"] as? Bool == false)
         #expect(payload["modalities"] as? [String] == ["image", "text"])
         #expect(content.count == 2)
@@ -6693,16 +6682,19 @@ struct ApiRegistryTests {
             headerFields: ["X-Response": "ok"]
         )!
         return (response, data)
-    } }
-    setOpenRouterImagesURLSessionFactory { _ in
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [OpenRouterImagesMockURLProtocol.self]
-        return URLSession(configuration: configuration)
     }
-    defer {
-        OpenRouterImagesMockURLProtocol.requestHandler.withLock { $0 = nil }
-        resetOpenRouterImagesURLSessionFactory()
-    }
+}
+
+// openrouter-chat-images.test.ts:53, "returns text plus images in final output".
+@Test(.timeLimit(.minutes(1))) func openRouterImagesGenerateBuildsPayloadAndParsesResponse() async throws {
+    let model = openRouterChatImageFixture
+    let payloadJSON = LockedState<String?>(nil)
+    let responseStatus = LockedState<Int?>(nil)
+
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [OpenRouterImagesMockURLProtocol.self]
+    let session = URLSession(configuration: configuration)
+    defer { session.invalidateAndCancel() }
 
     let result = await generateImages(
         model: model,
@@ -6712,6 +6704,7 @@ struct ApiRegistryTests {
         ]),
         options: ImagesOptions(
             apiKey: "test-key",
+            httpClient: ImageFixtureSessionClient(session: session),
             onPayload: { snapshot in payloadJSON.withLock { $0 = snapshot.json }; return nil },
             onResponse: { response in responseStatus.withLock { $0 = response.statusCode } },
             headers: ["X-Test": "1"],

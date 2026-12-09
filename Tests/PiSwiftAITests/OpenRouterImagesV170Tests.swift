@@ -16,20 +16,20 @@ private actor ImageV170Client: ProviderHTTPClient {
 private func imageV170Model(cost: ModelCost = .init(input: 2, output: 12,
     cacheRead: 0.2, cacheWrite: 0.375, imageOutput: 120)) -> ImageModel {
     ImageModel(id: "google/gemini-3-pro-image", name: "Gemini 3 Pro Image",
-        api: .openrouterImages, provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1",
+        api: .openrouterChatImages, provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1",
         input: [.text, .image], output: [.image, .text], cost: cost)
 }
 
 private func imageV170Run(_ json: String, aspectRatio: String? = nil,
                           size: String? = nil, model: ImageModel = imageV170Model()) async -> (AssistantImages, ImageV170Client) {
     let client = ImageV170Client(json)
-    let result = await generateImagesOpenRouter(model: model,
+    let result = await generateChatImagesOpenRouter(model: model,
         context: ImagesContext(input: [.text(TextContent(text: "A compass rose"))]),
         options: ImagesOptions(aspectRatio: aspectRatio, size: size, apiKey: "test", httpClient: client, maxRetries: 0))
     return (result, client)
 }
 
-// openrouter-images.test.ts:147, "maps aspectRatio and size options to OpenRouter image_config".
+// openrouter-chat-images.test.ts:141, "maps aspectRatio and size options to OpenRouter image_config".
 @Test func imageV170OptionsOnlyWhenNonempty() async throws {
     let response = #"{"id":"img-1","choices":[{"finish_reason":"stop","message":{"content":"ok"}}]}"#
     let (selected, client) = await imageV170Run(response, aspectRatio: "16:9", size: "2K")
@@ -43,9 +43,9 @@ private func imageV170Run(_ json: String, aspectRatio: String? = nil,
     let emptyData = try #require(emptyRequest.httpBody)
     let emptyPayload = try #require(JSONSerialization.jsonObject(with: emptyData) as? [String: Any])
     #expect(emptyPayload["image_config"] == nil)
-    // openrouter-images.test.ts:144-146, image-only requests still omit image_config.
+    // openrouter-chat-images.test.ts:117, "generateImages resolves the final assistant images result".
     let imageOnly = ImageModel(id: "google/gemini-2.5-flash-image", name: "Flash Image",
-        api: .openrouterImages, provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1",
+        api: .openrouterChatImages, provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1",
         input: [.text], output: [.image], cost: imageV170Model().cost)
     let (_, imageOnlyClient) = await imageV170Run(response, model: imageOnly)
     let imageOnlyRequest = try #require(await imageOnlyClient.captured().first)
@@ -55,7 +55,7 @@ private func imageV170Run(_ json: String, aspectRatio: String? = nil,
     #expect(imageOnlyPayload["image_config"] == nil)
 }
 
-// openrouter-images.test.ts:174, "returns stopReason error and preserves reported zero cost on OpenRouter finish_reason error".
+// openrouter-chat-images.test.ts:171, "returns stopReason error and preserves reported zero cost on OpenRouter finish_reason error".
 @Test func imageV170FailureRetainsIdUsageAndZeroBill() async {
     let (result, _) = await imageV170Run(#"{"id":"gen-err-1","usage":{"prompt_tokens":12,"completion_tokens":556,"cost":0,"is_byok":false},"choices":[{"finish_reason":"error","native_finish_reason":null,"message":{"content":null}}]}"#)
     #expect(result.stopReason == .error)
@@ -67,7 +67,7 @@ private func imageV170Run(_ json: String, aspectRatio: String? = nil,
     #expect(result.output.isEmpty)
 }
 
-// openrouter-images.test.ts:221, "returns stopReason error when OpenRouter returns no choices or a choice error".
+// openrouter-chat-images.test.ts:218, "returns stopReason error when OpenRouter returns no choices or a choice error".
 @Test func imageV170NoChoicesAndChoiceErrors() async {
     let cases: [(String, String)] = [
         (#"{"id":"empty","choices":[],"error":{"message":null,"code":null}}"#, "Provider returned no choices"),
@@ -75,7 +75,8 @@ private func imageV170Run(_ json: String, aspectRatio: String? = nil,
         (#"{"id":"choice","error":{"message":"Top-level error"},"choices":[{"finish_reason":"error","error":{"message":"   ","code":""},"message":{"content":null}}]}"#, "Top-level error"),
         (#"{"id":"code","choices":[{"error":{"code":503},"message":{}}]}"#, "Provider error (503)"),
         (#"{"id":"native","choices":[{"finish_reason":"error","native_finish_reason":"MALFORMED_RESPONSE","message":{}}]}"#, "Provider finish_reason: error (native_finish_reason: MALFORMED_RESPONSE)"),
-        (#"{"id":"missing-message","choices":[{"finish_reason":"stop"}]}"#, "Cannot read properties of undefined (reading 'content')"),
+        // v1.8.0 openrouter-chat-images.ts:101 reads `message` only when it is an object: no error, empty output.
+        (#"{"id":"missing-message","choices":[{"finish_reason":"stop"}]}"#, ""),
         (#"{"id":"end","choices":[{"finish_reason":"end","message":{"content":"ok"}}]}"#, "")
     ]
     for (json, message) in cases {
@@ -86,8 +87,8 @@ private func imageV170Run(_ json: String, aspectRatio: String? = nil,
     }
 }
 
-// openrouter-images.test.ts:297, "applies OpenRouter reported usage.cost on successful image generation".
-// openrouter-images.test.ts:348, "reports reasoning and image tokens as subsets of output tokens".
+// openrouter-chat-images.test.ts:284, "applies OpenRouter reported usage.cost on successful image generation".
+// openrouter-chat-images.test.ts:328, "reports reasoning and image tokens as subsets of output tokens".
 @Test func imageV170CostAndTokenSplit() async {
     let (billed, _) = await imageV170Run(#"{"id":"billed","usage":{"prompt_tokens":15,"completion_tokens":1290,"cost":0.042,"is_byok":false},"choices":[{"finish_reason":"stop","message":{"images":[{"image_url":"data:image/png;base64,ZmFrZQ=="}]}}]}"#)
     #expect(billed.usage?.cost.total == 0.042)

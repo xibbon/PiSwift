@@ -6,6 +6,13 @@ const path = require("path");
 const repoRoot = path.resolve(__dirname, "..");
 const outputRoot = process.env.PI_CATALOG_OUTPUT_DIR ? path.resolve(process.env.PI_CATALOG_OUTPUT_DIR) : repoRoot;
 const upstreamRoot = path.resolve(repoRoot, "../pi-mono/packages/ai/src");
+const ignoredProviders = new Set([
+  // PiSwift has no Radius client for pi-messages, pi-decision or pi-image.
+  // Skip its per-image prices: cost.perImage.default and cost.perImage.bySize
+  // for 768, 1k, 1.5k, 2k, 2.5k, 3.5k and 4k.
+  "radius",
+]);
+
 function readUpstreamSource(file) {
   return fs.readFileSync(path.join(upstreamRoot, file), "utf8");
 }
@@ -38,8 +45,7 @@ function loadCatalogs() {
     }
     if (importedProviderIds.has(providerId)) throw new Error(`Duplicate provider ${providerId}`);
     importedProviderIds.add(providerId);
-    // Radius uses the pi-messages gateway and gateway-only model fields. PiSwift has no Radius client.
-    if (providerId === "radius") continue;
+    if (ignoredProviders.has(providerId)) continue;
     const dataPath = path.resolve(path.dirname(providerPath), dataPathMatch[1]);
     const groups = JSON.parse(fs.readFileSync(dataPath, "utf8"));
     // Upstream flattenModelCatalog takes Object.values(groups), then each group's
@@ -131,6 +137,7 @@ function apiCase(api) {
 
 function imagesApiCase(api) {
   const cases = {
+    "openrouter-chat-images": "openrouterChatImages",
     "openrouter-images": "openrouterImages",
   };
   if (!cases[api]) throw new Error(`Unknown images api: ${api}`);
@@ -637,6 +644,7 @@ if (require.main === module && process.argv.includes("--self-test")) {
 module.exports = { swiftClassifierModel, compatLiteral, enumValue };
 
 function costLiteral(cost) {
+  assertKeys(cost, ["input", "output", "cacheRead", "cacheWrite", "imageOutput", "tiers"], "cost");
   const imageOutput = cost.imageOutput === undefined ? "" : `, imageOutput: ${cost.imageOutput}`;
   return cost.tiers?.length
     ? `ModelCost(input: ${cost.input}, output: ${cost.output}, cacheRead: ${cost.cacheRead}, cacheWrite: ${cost.cacheWrite}${imageOutput}, tiers: [${cost.tiers.map((tier) => `ModelCostTier(inputTokensAbove: ${tier.inputTokensAbove}, input: ${tier.input}, output: ${tier.output}, cacheRead: ${tier.cacheRead}, cacheWrite: ${tier.cacheWrite})`).join(", ")}])`

@@ -101,6 +101,23 @@ private struct SharedV110HookError: LocalizedError, Sendable {
     var errorDescription: String? { "Payload hook failed" }
 }
 
+// types.ts:379. Each in-scope classifier accepts the session ID as a local option.
+@Test(arguments: SharedV110Transport.allCases)
+private func classifierSessionIdStaysOffTheWire(_ transport: SharedV110Transport) async throws {
+    let reply = SharedV110Client.Reply(body: transport.success())
+    let client = SharedV110Client([reply, reply])
+    var options = ClassifierOptions(apiKey: "secret", httpClient: client)
+    #expect(options.sessionId == nil)
+    #expect(await transport.classify(options: options).stopReason == .stop)
+    options.sessionId = "session-local"
+    #expect(await transport.classify(options: options).stopReason == .stop)
+    let requests = await client.captured()
+    try #require(requests.count == 2)
+    #expect(requests[0].url == requests[1].url)
+    #expect(requests[0].allHTTPHeaderFields == requests[1].allHTTPHeaderFields)
+    #expect(requests[0].httpBody == requests[1].httpBody)
+}
+
 private struct SharedV170BodyError: LocalizedError, Sendable {
     var errorDescription: String? { "Response body failed" }
 }

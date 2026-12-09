@@ -11,13 +11,23 @@ struct JsonRequestHTTPError: LocalizedError, ProviderError, Sendable {
     var providerHeaders: [String: String]? { headers }
     var errorDescription: String? { useStatusMessage ? "\(label) returned \(status)" : formattedMessage() }
 
-    func formattedMessage(preserveEmbeddedBody: Bool = false) -> String {
-        let message = "\(label) returned \(status)"
-        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var bodyExcerpt: String {
+        let trimmed = trimJavaScriptWhitespace(body)
         let count = trimmed.utf16.count
-        let excerpt = count > 4000
+        return count > 4000
             ? String(decoding: trimmed.utf16.prefix(4000), as: UTF16.self) + "... [truncated \(count - 4000) chars]"
             : trimmed
+    }
+
+    var unprefixedMessage: String {
+        let message = "\(label) returned \(status)"
+        let excerpt = bodyExcerpt
+        return excerpt.isEmpty || message.contains(excerpt) ? message : "\(status): \(excerpt)"
+    }
+
+    func formattedMessage(preserveEmbeddedBody: Bool = false) -> String {
+        let message = "\(label) returned \(status)"
+        let excerpt = bodyExcerpt
         let detail = excerpt.isEmpty || (preserveEmbeddedBody && message.contains(excerpt)) ? message : excerpt
         return "\(label) error (\(status)): \(detail)"
     }
@@ -30,21 +40,53 @@ private struct JsonRequestTimeoutError: LocalizedError, ProviderError, Sendable 
     var errorDescription: String? { "Request timed out after \(timeoutMs)ms" }
 }
 
+protocol JsonRequestOptions: Sendable {
+    var signal: CancellationToken? { get }
+    var identity: ClientIdentity? { get }
+    var apiKey: String? { get }
+    var httpClient: (any ProviderHTTPClient)? { get }
+    var env: [String: String]? { get }
+    var headers: ProviderHeaders? { get }
+    var timeoutMs: Int? { get }
+    var maxRetries: Int? { get }
+    var maxRetryDelayMs: Int? { get }
+}
+
+extension ClassifierOptions: JsonRequestOptions {}
+extension ImagesOptions: JsonRequestOptions {}
+
 /// Sends one JSON request. The payload hook runs once. Each retry gets a new timeout,
 /// and the response hook runs when headers arrive, before the body is read.
 func postJsonRequest(label: String, url: @Sendable () throws -> URL, model: ClassifierModel,
                      payload: OrderedJSON, options: ClassifierOptions,
                      noRetryStatuses: [Int] = [], escapeSlashes: Bool = true,
                      allowFragments: Bool = false, useStatusErrorMessage: Bool = false) async throws -> AnyCodable {
+    try await postJsonRequest(label: label, url: url, model: model, options: options,
+        defaultMaxRetries: 2, noRetryStatuses: noRetryStatuses, allowFragments: allowFragments,
+        useStatusErrorMessage: useStatusErrorMessage, onResponse: { snapshot in
+            try await options.onResponse?(snapshot, model)
+        }, body: {
+            let transformed = try await options.onPayload?(payload, model) ?? payload
+            return Data(transformed.serialized(escapeSlashes: escapeSlashes).utf8)
+        })
+}
+
+func postJsonRequest(label: String, url: @Sendable () throws -> URL, model: any CatalogModel,
+                     options: any JsonRequestOptions, defaultMaxRetries: Int, noRetryStatuses: [Int] = [],
+                     defaultTransportTimeoutMs: Int? = nil,
+                     allowFragments: Bool = true, useStatusErrorMessage: Bool = false,
+                     onResponse: @escaping @Sendable (ResponseSnapshot) async throws -> Void,
+                     body: () async throws -> Data) async throws -> AnyCodable {
     guard let apiKey = options.apiKey, !apiKey.isEmpty else {
         throw ClassifierError(message: "No API key for provider: \(model.provider)")
     }
-    let transformed = try await options.onPayload?(payload, model)
-    let body = transformed ?? payload
+    let data = try await body()
     var request = URLRequest(url: try url())
     request.httpMethod = "POST"
-    request.httpBody = Data(body.serialized(escapeSlashes: escapeSlashes).utf8)
-    if let timeoutMs = options.timeoutMs { request.timeoutInterval = Double(timeoutMs) / 1000 }
+    request.httpBody = data
+    if let timeoutMs = options.timeoutMs ?? defaultTransportTimeoutMs {
+        request.timeoutInterval = Double(timeoutMs) / 1000
+    }
     applyProviderHeaders(
         identityHeaders(provider: model.provider, baseUrl: model.baseUrl, identity: options.identity),
         to: &request
@@ -54,16 +96,15 @@ func postJsonRequest(label: String, url: @Sendable () throws -> URL, model: Clas
     applyProviderHeaders(mergeProviderHeaders(model.headers, options.headers), to: &request)
     let finalRequest = request
     let client = options.httpClient ?? DefaultProviderHTTPClient(env: options.env)
-    return try await retryProviderRequest(maxRetries: options.maxRetries ?? 2,
+    return try await retryProviderRequest(maxRetries: options.maxRetries ?? defaultMaxRetries,
         maxRetryDelayMs: options.maxRetryDelayMs, signal: options.signal, noRetryStatuses: noRetryStatuses) {
         let operation: @Sendable () async throws -> AnyCodable = {
             let response = try await client.send(finalRequest)
-            try await options.onResponse?(
-                ResponseSnapshot(statusCode: response.statusCode, headers: response.headers), model)
+            try await onResponse(ResponseSnapshot(statusCode: response.statusCode, headers: response.headers))
             let data = try await collectProviderHTTPBody(response.body)
             guard (200..<300).contains(response.statusCode) else {
                 throw JsonRequestHTTPError(status: response.statusCode, headers: response.headers,
-                    body: String(data: data, encoding: .utf8) ?? "", label: label,
+                    body: String(decoding: data, as: UTF8.self), label: label,
                     useStatusMessage: useStatusErrorMessage)
             }
             return AnyCodable(try JSONSerialization.jsonObject(with: data,

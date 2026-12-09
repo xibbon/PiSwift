@@ -77,6 +77,42 @@ import PiSwiftCodingAgent
     #expect(registry.getAllModels(provider: "openrouter").count > 1)
 }
 
+// provider-composer.ts:669–677 selects an image implementation by model.api.
+@Test func typedExtensionsReceiveEachImageRouteAndSessionId() async throws {
+    let registry = ModelRegistry(AuthStorage(":memory:"))
+    let provider = "session-options"
+    let observed = LockedState<[String]>([])
+    func imageHandler(_ route: String) -> ImageApiFunction {
+        { model, _, options in
+            observed.withLock { $0.append("\(route)/\(options?.sessionId ?? "")") }
+            return AssistantImages(api: model.api, provider: model.provider, model: model.id, stopReason: .stop)
+        }
+    }
+    registry.registerProvider(HookProviderConfig(
+        provider: provider, api: .openAICompletions, baseUrl: "https://example.invalid", apiKey: "key",
+        images: [.openrouterChatImages: imageHandler("chat"), .openrouterImages: imageHandler("images")],
+        classifiers: [.typesafeSystemOne: { model, _, options in
+            observed.withLock { $0.append("classifier/\(options?.sessionId ?? "")") }
+            return ClassifierResult(api: model.api, provider: model.provider, model: model.id)
+        }],
+        models: [
+            .image(.init(id: "chat-image", api: .openrouterChatImages)),
+            .image(.init(id: "dedicated-image", api: .openrouterImages)),
+            .classifier(.init(id: "classifier", api: .typesafeSystemOne, contextWindow: 512))
+        ]), sourceId: "extension")
+    for id in ["chat-image", "dedicated-image"] {
+        let entry = try #require(registry.getModelOfType(.image, provider: provider, modelId: id))
+        guard case .image(let model) = entry else { Issue.record("Expected image model"); return }
+        _ = await registry.generateImages(model, context: ImagesContext(input: []),
+            options: ImagesOptions(sessionId: "image-session"))
+    }
+    let entry = try #require(registry.getModelOfType(.classifier, provider: provider, modelId: "classifier"))
+    guard case .classifier(let model) = entry else { Issue.record("Expected classifier model"); return }
+    _ = await registry.classify(model, context: ClassifierContext(state: [:], questions: [:]),
+        options: ClassifierOptions(sessionId: "classifier-session"))
+    #expect(observed.withLock { $0 } == ["chat/image-session", "images/image-session", "classifier/classifier-session"])
+}
+
 @Test func pendingVirtualRegistrationReceivesRuntimeContext() async throws {
     let registry = ModelRegistry(AuthStorage(":memory:"))
     registry.registerProvider(HookProviderConfig(

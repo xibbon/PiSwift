@@ -189,7 +189,7 @@ private func providerTestError(
         )
     }
     let responseStatus = LockedState<Int?>(nil)
-    let model = getImageModel(provider: .openrouter, modelId: "google/gemini-3-pro-image-preview")
+    let model = openRouterChatImageFixture
     let result = await generateImages(
         model: model,
         context: ImagesContext(input: [.text(TextContent(text: "draw"))]),

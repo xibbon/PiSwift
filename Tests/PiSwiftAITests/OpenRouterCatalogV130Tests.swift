@@ -51,7 +51,8 @@ private func openRouter130Chat(_ id: String) -> AnyModel {
     ]}
     """#)
     let zero = ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0)
-    let image = AnyModel.image(ImageModel(id: "image", name: "image", api: .openrouterImages,
+    // openrouter-user-models.test.ts: "keeps only the key's chat models, with the key's limits and prices".
+    let image = AnyModel.image(ImageModel(id: "image", name: "image", api: .openrouterChatImages,
         provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1", input: [.text], output: [.image], cost: zero))
     let classifier = AnyModel.classifier(ClassifierModel(id: "classifier", name: "classifier", api: .typesafeSystemOne,
         provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1", input: [.text], cost: zero, contextWindow: 64_000))

@@ -95,15 +95,15 @@ public func clearImageApiProviders() {
 }
 
 public func registerBuiltInImageApiProviders() {
-    registerImageApiProvider(ImageApiProvider(
-        api: .openrouterImages,
-        generateImages: { model, context, options in
-            let apiKey = options?.apiKey ?? getEnvApiKey(provider: model.provider, env: options?.env) ?? ""
+    func register(_ api: ImageApi, _ generate: @escaping ImageApiFunction) {
+        registerImageApiProvider(ImageApiProvider(api: api, generateImages: { model, context, options in
             var providerOptions = options ?? ImagesOptions()
-            providerOptions.apiKey = apiKey
-            return await generateImagesOpenRouter(model: model, context: context, options: providerOptions)
-        }
-    ), sourceId: "built-in")
+            providerOptions.apiKey = providerOptions.apiKey ?? getEnvApiKey(provider: model.provider, env: providerOptions.env)
+            return await generate(model, context, providerOptions)
+        }), sourceId: "built-in")
+    }
+    register(.openrouterChatImages, generateChatImagesOpenRouter)
+    register(.openrouterImages, generateImagesOpenRouter)
 }
 
 private let builtInImageProvidersRegistered: Bool = {

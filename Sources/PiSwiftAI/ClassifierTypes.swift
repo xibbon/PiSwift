@@ -141,6 +141,8 @@ public struct ClassifierOptions: Sendable {
     public var maxRetries: Int?
     public var maxRetryDelayMs: Int?
     public var temperature: Double?
+    /// Optional session identifier.
+    public var sessionId: String?
 
     public init(signal: CancellationToken? = nil, telemetry: (any TelemetrySpan)? = nil,
         identity: ClientIdentity? = nil, apiKey: String? = nil,
@@ -149,7 +151,7 @@ public struct ClassifierOptions: Sendable {
                 onResponse: ClassifierResponseHandler? = nil,
                 headers: ProviderHeaders? = nil, timeoutMs: Int? = nil,
                 maxRetries: Int? = nil, maxRetryDelayMs: Int? = nil,
-                temperature: Double? = nil) {
+                temperature: Double? = nil, sessionId: String? = nil) {
         self.signal = signal
         self.telemetry = telemetry
         self.identity = identity
@@ -163,6 +165,7 @@ public struct ClassifierOptions: Sendable {
         self.maxRetries = maxRetries
         self.maxRetryDelayMs = maxRetryDelayMs
         self.temperature = temperature
+        self.sessionId = sessionId
     }
 }
 

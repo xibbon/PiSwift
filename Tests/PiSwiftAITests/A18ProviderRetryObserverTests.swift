@@ -69,8 +69,8 @@ struct A18ProviderRetryObserverTests {
     @Test func openRouterImagesReportsEachFailedAttempt() async {
         let requests = LockedState(0)
         let observations = LockedState<[ResponseSnapshot]>([])
-        let model = getImageModel(provider: .openrouter, modelId: "google/gemini-3-pro-image-preview")
-        let result = await generateImagesOpenRouter(
+        let model = openRouterChatImageFixture
+        let result = await generateChatImagesOpenRouter(
             model: model,
             context: ImagesContext(input: [.text(TextContent(text: "draw"))]),
             options: ImagesOptions(apiKey: "test-key", httpClient: A18RateLimitClient(requests: requests),

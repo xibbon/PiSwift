@@ -29,6 +29,9 @@ public enum Api: String, Sendable, Codable {
 }
 
 public enum ImageApi: String, Sendable, Codable {
+    /// Generate images through OpenRouter chat completions.
+    case openrouterChatImages = "openrouter-chat-images"
+    /// Generate images through OpenRouter's dedicated images endpoint.
     case openrouterImages = "openrouter-images"
 }
 
@@ -1428,6 +1431,8 @@ public struct ImagesOptions: Sendable {
     public var aspectRatio: String?
     /// Desired resolution, e.g. `"1K"`, `"2K"`, `"4K"`. Sent to the provider unchanged; supported values depend on the model.
     public var size: String?
+    /// Optional session identifier.
+    public var sessionId: String?
     public var env: [String: String]?
     public var signal: CancellationToken?
     public var telemetry: (any TelemetrySpan)?
@@ -1445,6 +1450,7 @@ public struct ImagesOptions: Sendable {
     public init(
         aspectRatio: String? = nil,
         size: String? = nil,
+        sessionId: String? = nil,
         env: [String: String]? = nil,
         signal: CancellationToken? = nil,
         telemetry: (any TelemetrySpan)? = nil,
@@ -1461,6 +1467,7 @@ public struct ImagesOptions: Sendable {
     ) {
         self.aspectRatio = aspectRatio
         self.size = size
+        self.sessionId = sessionId
         self.env = env
         self.signal = signal
         self.telemetry = telemetry

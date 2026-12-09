@@ -197,12 +197,12 @@ private func clientIdentityReachesEachProviderSite(_ site: IdentityProviderSite,
 @Test(.timeLimit(.minutes(1)), arguments: IdentityHeaderCase.allCases)
 private func clientIdentityReachesOpenRouterImages(_ scenario: IdentityHeaderCase) async throws {
     let client = IdentityProviderHTTP()
-    let model = ImageModel(id: "image-test", name: "Image", api: .openrouterImages, provider: "openrouter",
+    let model = ImageModel(id: "image-test", name: "Image", api: .openrouterChatImages, provider: "openrouter",
         baseUrl: "https://identity.example/v1", input: [.text], output: [.image],
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0), headers: scenario.modelHeaders)
     var options = ImagesOptions(apiKey: "test-key", httpClient: client, headers: scenario.headers, maxRetries: 0)
     options.identity = scenario.identity
-    _ = await generateImagesOpenRouter(model: model, context: ImagesContext(input: [.text(TextContent(text: "Draw"))]), options: options)
+    _ = await generateChatImagesOpenRouter(model: model, context: ImagesContext(input: [.text(TextContent(text: "Draw"))]), options: options)
     let request = try #require(await client.captured().last)
     #expect(request.value(forHTTPHeaderField: "User-Agent") == scenario.expected())
 }
@@ -316,13 +316,13 @@ private func clientAttributionReachesEachHTTPProvider(_ site: IdentityProviderSi
 @Test(.timeLimit(.minutes(1)), arguments: [false, true])
 private func clientAttributionImagesPreservesOverridesAndDeletion(_ disabled: Bool) async throws {
     let client = IdentityProviderHTTP()
-    let model = ImageModel(id: "image-test", name: "Image", api: .openrouterImages, provider: "openrouter",
+    let model = ImageModel(id: "image-test", name: "Image", api: .openrouterChatImages, provider: "openrouter",
         baseUrl: "https://identity.example/v1", input: [.text], output: [.image],
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0), headers: ["X-OpenRouter-Title": "model-title"])
     var options = ImagesOptions(apiKey: "test-key", httpClient: client,
         headers: ["http-referer": nil, "x-openrouter-title": "request-title"], maxRetries: 0)
     options.identity = ClientIdentity(attribution: disabled ? .disabled : .value(PI_ATTRIBUTION))
-    _ = await generateImagesOpenRouter(model: model, context: ImagesContext(input: [.text(TextContent(text: "Draw"))]), options: options)
+    _ = await generateChatImagesOpenRouter(model: model, context: ImagesContext(input: [.text(TextContent(text: "Draw"))]), options: options)
     let request = try #require(await client.captured().last)
     #expect(request.value(forHTTPHeaderField: "HTTP-Referer") == nil)
     #expect(request.value(forHTTPHeaderField: "X-OpenRouter-Title") == "request-title")
