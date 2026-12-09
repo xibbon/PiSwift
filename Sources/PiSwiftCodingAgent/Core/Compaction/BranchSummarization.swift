@@ -89,12 +89,21 @@ public func collectEntriesForBranchSummary(
     _ oldLeafId: String?,
     _ targetId: String
 ) -> CollectEntriesResult {
+    collectEntriesForBranchSummary(session, oldLeafId, Optional(targetId))
+}
+
+public func collectEntriesForBranchSummary(
+    _ session: SessionManager,
+    _ oldLeafId: String?,
+    _ newLeafId: String?
+) -> CollectEntriesResult {
     guard let oldLeafId else {
         return CollectEntriesResult(entries: [], commonAncestorId: nil)
     }
 
     let oldPathIds = Set(session.getBranch(oldLeafId).map { $0.id })
-    let targetPath = session.getBranch(targetId)
+    // A nil destination is the root. Calling getBranch(nil) would select the current leaf.
+    let targetPath = newLeafId.map { session.getBranch($0) } ?? []
     var commonAncestorId: String? = nil
 
     for entry in targetPath.reversed() {

@@ -81,7 +81,7 @@ private func waitForStreaming(_ session: AgentSession, timeoutNanoseconds: UInt6
         try await session.prompt("Second message")
         #expect(Bool(false), "Expected prompt to throw while streaming")
     } catch {
-        #expect(error.localizedDescription.contains("Agent is already processing"))
+        #expect(error.localizedDescription == "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.")
     }
 
     await session.abort()
@@ -130,7 +130,7 @@ private func waitForStreaming(_ session: AgentSession, timeoutNanoseconds: UInt6
         _ = try await session.submitPrompt("Second message")
         #expect(Bool(false), "Expected submitPrompt to throw while streaming")
     } catch {
-        #expect(error.localizedDescription.contains("Agent is already processing"))
+        #expect(error.localizedDescription == "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.")
     }
 
     await session.abort()

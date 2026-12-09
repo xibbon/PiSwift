@@ -16,6 +16,38 @@ public enum AutoCompactionReason: String, Sendable {
     case overflow
 }
 
+public struct TreeNavigationTarget: Equatable, Sendable {
+    /// The leaf after navigation, or nil for the root.
+    public let newLeafId: String?
+    /// The text to put back in the editor when the selection is a user or custom message.
+    public let editorText: String?
+
+    public init(newLeafId: String?, editorText: String? = nil) {
+        self.newLeafId = newLeafId
+        self.editorText = editorText
+    }
+}
+
+/// Return the leaf and editor text for a selection in the session tree.
+public func resolveTreeNavigationTarget(_ entry: SessionEntry) -> TreeNavigationTarget {
+    switch entry {
+    case .message(let message):
+        if case .user(let user) = message.message {
+            return TreeNavigationTarget(newLeafId: message.parentId, editorText: contentText(user.content, separator: ""))
+        }
+    case .customMessage(let custom):
+        let text: String
+        switch custom.content {
+        case .text(let value): text = value
+        case .blocks(let blocks): text = contentText(blocks, separator: "")
+        }
+        return TreeNavigationTarget(newLeafId: custom.parentId, editorText: text)
+    default:
+        break
+    }
+    return TreeNavigationTarget(newLeafId: entry.id)
+}
+
 public enum AgentSessionEvent: Sendable {
     case agent(AgentEvent)
     case nestedToolExecution(NestedToolExecutionEvent)
@@ -358,7 +390,7 @@ public enum AgentSessionError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .alreadyProcessingQueue:
-            return "Agent is already processing. Specify streamingBehavior (\"steer\" or \"followUp\") to queue the message."
+            return "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message."
         case .noModelSelected(let authPath):
             return "No model selected.\n\n" +
                 "Use /login, set an API key environment variable, or create \(authPath)\n\n" +
@@ -507,6 +539,7 @@ public final class AgentSession: Sendable {
         var lastAssistantEntryId: String?
         var lastToolResultEntryIds: [String: String] = [:]
         var lastActivityOutcome: AgentActivityOutcome = .completed
+        var promptPreflightCount = 0
         var isRunActive = false
         var isRunPreparing = false
         var agentRunAbortRequested = false
@@ -1551,10 +1584,12 @@ public final class AgentSession: Sendable {
         }
     }
 
-    private func runBeforeSettleBoundary() async -> Bool {
-        guard !state.withLock({ $0.agentRunAbortRequested }) else { return false }
+    private enum SettleDecision { case busy, finish, checkQueue, resume }
+
+    private func runBeforeSettleBoundary() async -> SettleDecision {
+        guard !state.withLock({ $0.agentRunAbortRequested }) else { return .finish }
         guard let runner = _hookRunner, runner.hasHandlers("agent_before_settle") else {
-            return agent.hasQueuedMessages()
+            return .checkQueue
         }
         state.withLock {
             $0.isBeforeSettle = true
@@ -1569,17 +1604,17 @@ public final class AgentSession: Sendable {
             }
             try commitBoundaryDrafts(result.entries)
             flushPendingCustomMessages()
-            guard !state.withLock({ $0.abortDuringBeforeSettle || $0.agentRunAbortRequested }) else { return false }
+            guard !state.withLock({ $0.abortDuringBeforeSettle || $0.agentRunAbortRequested }) else { return .finish }
             let shouldContinue = result.shouldContinue || agent.hasQueuedMessages()
             let finalPreview = try boundaryPreview([], boundary: "agent_before_settle")
             if shouldContinue && !finalPreview.canContinue {
                 if result.shouldContinue { reportBoundaryError("agent_before_settle", "Continuation has no runnable model context") }
-                return false
+                return .finish
             }
-            return shouldContinue
+            return result.shouldContinue ? .resume : .checkQueue
         } catch {
             reportBoundaryError("agent_before_settle", error.localizedDescription)
-            return false
+            return .finish
         }
     }
 
@@ -1598,33 +1633,31 @@ public final class AgentSession: Sendable {
             idleWaiter.cancelSettlement(generation)
             return
         }
-        if await runBeforeSettleBoundary() {
-            let continuing = state.withLock { current in
-                guard !current.agentRunAbortRequested else { return false }
+        let boundary = await runBeforeSettleBoundary()
+        let decision = state.withLock { current -> SettleDecision in
+            guard !current.isRunPreparing, current.pendingPostRunTasks == 0,
+                  !agent.state.isStreaming, !current.isCompactingInternal,
+                  !current.isBranchSummarizing, idleWaiter.isCurrentRun(generation) else { return .busy }
+            // A prompt can enter the queue while the boundary hook returns.
+            if !current.agentRunAbortRequested,
+               boundary == .resume || (boundary == .checkQueue && agent.hasQueuedMessages()) {
                 current.isRunPreparing = true
-                return true
+                return .resume
             }
-            if continuing {
-                idleWaiter.cancelSettlement(generation)
+            current.isRunActive = false
+            current.isEmittingAgentSettled = true
+            return .finish
+        }
+        guard decision == .finish else {
+            idleWaiter.cancelSettlement(generation)
+            if decision == .resume {
                 do {
                     try await agent.continue()
                 } catch {
                     state.withLock { $0.isRunPreparing = false }
                 }
                 Task { [weak self] in await self?.emitAgentSettledIfNeeded() }
-                return
             }
-        }
-        let settling = state.withLock { current in
-            guard !current.isRunPreparing, current.pendingPostRunTasks == 0,
-                  !agent.state.isStreaming, !current.isCompactingInternal,
-                  !current.isBranchSummarizing, idleWaiter.isCurrentRun(generation) else { return false }
-            current.isRunActive = false
-            current.isEmittingAgentSettled = true
-            return true
-        }
-        guard settling else {
-            idleWaiter.cancelSettlement(generation)
             return
         }
         await cacheWarmer?.onAgentSettled()
@@ -1667,15 +1700,22 @@ public final class AgentSession: Sendable {
     /// Reserve the session and its idle waiters in one synchronous operation.
     private func reserveRun() -> Bool {
         state.withLock { current in
-            guard !current.isRunActive, current.pendingPostRunTasks == 0,
-                  !agent.state.isStreaming, !current.isCompactingInternal,
+            guard !hasActiveRun(current), !current.isCompactingInternal,
                   !current.isBranchSummarizing, !current.isEmittingAgentSettled else { return false }
-            current.isRunActive = true
-            current.isRunPreparing = true
-            current.agentRunAbortRequested = false
-            idleWaiter.beginRun()
+            beginRun(&current)
             return true
         }
+    }
+
+    private func hasActiveRun(_ current: State) -> Bool {
+        current.isRunActive || current.pendingPostRunTasks > 0 || agent.state.isStreaming
+    }
+
+    private func beginRun(_ current: inout State) {
+        current.isRunActive = true
+        current.isRunPreparing = true
+        current.agentRunAbortRequested = false
+        idleWaiter.beginRun()
     }
 
     private func cancelRunPreparation() {
@@ -1727,10 +1767,13 @@ public final class AgentSession: Sendable {
         }
         if case .messageStart(let message) = event, message.role == "user" {
             let text = extractUserMessageText(message)
-            if let idx = steeringMessages.firstIndex(where: { text == $0 || text.hasPrefix($0 + "\n\n") }) {
-                steeringMessages.remove(at: idx)
-            } else if let idx = followUpMessages.firstIndex(where: { text == $0 || text.hasPrefix($0 + "\n\n") }) {
-                followUpMessages.remove(at: idx)
+            state.withLock { current in
+                let matches: (String) -> Bool = { text == $0 || text.hasPrefix($0 + "\n\n") }
+                if let index = current.steeringMessages.firstIndex(where: matches) {
+                    current.steeringMessages.remove(at: index)
+                } else if let index = current.followUpMessages.firstIndex(where: matches) {
+                    current.followUpMessages.remove(at: index)
+                }
             }
         }
 
@@ -2183,7 +2226,7 @@ public final class AgentSession: Sendable {
     }
 
     public var isStreaming: Bool {
-        state.withLock { $0.isRunActive || $0.pendingPostRunTasks > 0 } || agent.state.isStreaming
+        state.withLock { hasActiveRun($0) }
     }
 
     var isRunAbortRequested: Bool { state.withLock { $0.agentRunAbortRequested } }
@@ -2831,19 +2874,17 @@ public final class AgentSession: Sendable {
         refreshPromptResources()
     }
 
-    private func prepareRun(_ payload: BeforeAgentStartEvent.Payload) async throws -> [AgentMessage] {
-        if case .user = payload {
-            if agent.state.model.id.isEmpty {
-                throw AgentSessionError.noModelSelected(authPath: getAuthPath())
-            }
-            if !(await hasAuthForModel(agent.state.model)) {
-                throw AgentSessionError.missingApiKeyForProvider(
-                    provider: agent.state.model.provider,
-                    authPath: getAuthPath()
-                )
-            }
+    private func validatePromptModelAndAuth() async throws {
+        let model = agent.state.model
+        guard !model.id.isEmpty else {
+            throw AgentSessionError.noModelSelected(authPath: getAuthPath())
         }
+        guard await hasAuthForModel(model) else {
+            throw AgentSessionError.missingApiKeyForProvider(provider: model.provider, authPath: getAuthPath())
+        }
+    }
 
+    private func prepareRun(_ payload: BeforeAgentStartEvent.Payload) async throws -> [AgentMessage] {
         if let last = sessionManager.buildSessionProjection().entries.reversed().compactMap({ entry -> (AssistantMessage, String)? in
             guard let message = entry.messages.reversed().compactMap({ message -> AssistantMessage? in
                 if case .assistant(let assistant) = message { return assistant }
@@ -2955,7 +2996,7 @@ public final class AgentSession: Sendable {
         return task
     }
 
-    /// Submit a prompt after running all synchronous preflight work, then continue the model
+    /// Submit a prompt after running its preflight, then continue the model
     /// turn in the returned task. This lets RPC callers acknowledge accepted prompts without
     /// waiting for the whole assistant response while still surfacing immediate rejection.
     @discardableResult
@@ -2976,49 +3017,84 @@ public final class AgentSession: Sendable {
                 return Task {}
             }
         }
-        // K20: extension commands run first; all other prompts reject during compaction.
-        if isCompactingInternal || isBranchSummarizing { throw AgentSessionError.promptDuringCompaction }
+        return try await submitPrompt(options: options) {
+            guard let input = await processInput(text, images: options?.images,
+                                                 source: options?.source ?? .interactive,
+                                                 behavior: options?.streamingBehavior) else { return nil }
+            let expanded = expandPromptText(
+                input.text,
+                expandSlashCommands: options?.expandSlashCommands ?? options?.expandPromptTemplates ?? true,
+                expandPromptTemplates: options?.expandPromptTemplates ?? true
+            )
+            return (expanded, input.images)
+        }
+    }
 
-        var reserved = reserveRun()
-        guard let input = await processInput(text, images: options?.images,
-                                             source: options?.source ?? .interactive,
-                                             behavior: options?.streamingBehavior,
-                                             startingRun: reserved) else {
-            if reserved { cancelRunPreparation() }
-            options?.preflightResult?(.handled)
-            return Task {}
-        }
-        if !reserved { reserved = reserveRun() }
-        if !reserved {
-            let deferred = state.withLock { current in
-                guard current.isEmittingAgentSettled else { return false }
-                current.deferredSettledActions.append { [weak self] in
-                    try? await self?.prompt(input.text, options: options)
+    private typealias PreparedPrompt = (text: String, images: [ImageContent]?)
+    private enum PromptRoute { case validate, start, queued, deferred }
+
+    private func submitPrompt(
+        options: PromptOptions?,
+        prepareInput: () async -> PreparedPrompt?
+    ) async throws -> Task<Void, Error> {
+        let input: PreparedPrompt
+        do {
+            try state.withLock { current in
+                guard !current.isCompactingInternal, !current.isBranchSummarizing else {
+                    throw AgentSessionError.promptDuringCompaction
                 }
-                return true
+                current.promptPreflightCount += 1
             }
-            if deferred { return Task {} }
-            guard let behavior = options?.streamingBehavior else { throw AgentSessionError.alreadyProcessingQueue }
-            let expandedText = expandPromptText(input.text)
-            let message = buildQueuedUserMessage(text: expandedText, images: input.images)
-            switch behavior {
-            case .steer:
-                steeringMessages.append(expandedText)
-                agent.steer(message)
-            case .followUp:
-                followUpMessages.append(expandedText)
-                agent.followUp(message)
+            defer { state.withLock { $0.promptPreflightCount -= 1 } }
+
+            guard let prepared = await prepareInput() else {
+                options?.preflightResult?(.handled)
+                return Task {}
             }
-            options?.preflightResult?(.queued)
-            return Task {}
+            input = prepared
+            var route = try routePrompt(input, options: options, validated: false)
+            if route == .validate {
+                try await validatePromptModelAndAuth()
+                route = try routePrompt(input, options: options, validated: true)
+            }
+            if route == .queued { options?.preflightResult?(.queued) }
+            guard route == .start else { return Task {} }
         }
-        let expandedText = expandPromptText(
-            input.text,
-            expandSlashCommands: options?.expandSlashCommands ?? options?.expandPromptTemplates ?? true,
-            expandPromptTemplates: options?.expandPromptTemplates ?? true
-        )
-        return try await startReservedRun(.user(prompt: expandedText, images: input.images)) {
+        return try await startReservedRun(.user(prompt: input.text, images: input.images)) {
             options?.preflightResult?(.started)
+        }
+    }
+
+    /// Queue into the current run or, after auth, claim the next run under the same lock.
+    private func routePrompt(_ input: PreparedPrompt, options: PromptOptions?, validated: Bool) throws -> PromptRoute {
+        try state.withLock { current in
+            if current.isEmittingAgentSettled {
+                current.deferredSettledActions.append { [weak self] in
+                    guard let self else { return }
+                    let task = try? await self.submitPrompt(options: options) { input }
+                    try? await task?.value
+                }
+                return .deferred
+            }
+            if hasActiveRun(current) {
+                guard let behavior = options?.streamingBehavior else { throw AgentSessionError.alreadyProcessingQueue }
+                let message = buildQueuedUserMessage(text: input.text, images: input.images)
+                switch behavior {
+                case .steer:
+                    current.steeringMessages.append(input.text)
+                    agent.steer(message)
+                case .followUp:
+                    current.followUpMessages.append(input.text)
+                    agent.followUp(message)
+                }
+                return .queued
+            }
+            guard !current.isCompactingInternal, !current.isBranchSummarizing else {
+                throw AgentSessionError.promptDuringCompaction
+            }
+            guard validated else { return .validate }
+            beginRun(&current)
+            return .start
         }
     }
 
@@ -3054,11 +3130,10 @@ public final class AgentSession: Sendable {
     }
 
     private func processInput(_ text: String, images: [ImageContent]?, source: HookInputSource,
-                              behavior: HookInputStreamingBehavior? = nil,
-                              startingRun: Bool = false) async -> (text: String, images: [ImageContent]?)? {
+                              behavior: HookInputStreamingBehavior? = nil) async -> (text: String, images: [ImageContent]?)? {
         guard let runner = _hookRunner, runner.hasHandlers("input") else { return (text, images) }
         let result = await runner.emitInput(InputEvent(text: text, images: images, source: source,
-                                                       streamingBehavior: isStreaming && !startingRun ? behavior : nil))
+                                                       streamingBehavior: isStreaming ? behavior : nil))
         switch result {
         case .continue: return (text, images)
         case .transform(let transformed, let transformedImages): return (transformed, transformedImages ?? images)
@@ -3813,17 +3888,53 @@ public final class AgentSession: Sendable {
         replaceInstructions: Bool? = nil,
         label: String? = nil
     ) async -> (editorText: String?, cancelled: Bool, aborted: Bool?, summaryEntry: BranchSummaryEntry?) {
-        guard !isStreaming, !isCompacting else { return (nil, true, nil, nil) }
-        let oldLeafId = sessionManager.getLeafId()
-        if targetId == oldLeafId {
-            return (nil, false, nil, nil)
+        (try? await navigateTreeChecked(targetId, summarize: summarize, customInstructions: customInstructions,
+                                       replaceInstructions: replaceInstructions, label: label)) ?? (nil, true, nil, nil)
+    }
+
+    /// Navigate with upstream's active-operation errors, for hosts that present them.
+    public func navigateTreeChecked(
+        _ targetId: String,
+        summarize: Bool = false,
+        customInstructions: String? = nil,
+        replaceInstructions: Bool? = nil,
+        label: String? = nil
+    ) async throws -> (editorText: String?, cancelled: Bool, aborted: Bool?, summaryEntry: BranchSummaryEntry?) {
+        enum Selection {
+            case missing, currentLeaf
+            case move(from: String?, to: TreeNavigationTarget)
+        }
+        let navigationToken = CancellationToken()
+        let selection = try state.withLock { current -> Selection in
+            guard current.promptPreflightCount == 0, !hasActiveRun(current) else {
+                throw AgentSessionError.treeNavigationDuringResponse
+            }
+            guard !current.isCompactingInternal, !current.isBranchSummarizing else {
+                throw AgentSessionError.treeNavigationDuringCompaction
+            }
+            let oldLeafId = sessionManager.getLeafId()
+            guard let entry = sessionManager.getEntry(targetId) else { return .missing }
+            let target = resolveTreeNavigationTarget(entry)
+            if targetId == oldLeafId && target.newLeafId == targetId { return .currentLeaf }
+            current.branchSummaryAbort = navigationToken
+            current.isBranchSummarizing = true
+            idleWaiter.beginRun()
+            return .move(from: oldLeafId, to: target)
+        }
+        let oldLeafId: String?
+        let target: TreeNavigationTarget
+        switch selection {
+        case .missing: return (nil, true, nil, nil)
+        case .currentLeaf: return (nil, false, nil, nil)
+        case .move(let from, let to): (oldLeafId, target) = (from, to)
+        }
+        let newLeafId = target.newLeafId
+        defer {
+            finishTreeNavigation(navigationToken)
+            resolveIdleWaitIfIdle()
         }
 
-        guard let targetEntry = sessionManager.getEntry(targetId) else {
-            return (nil, true, nil, nil)
-        }
-
-        let collection = collectEntriesForBranchSummary(sessionManager, oldLeafId, targetId)
+        let collection = collectEntriesForBranchSummary(sessionManager, oldLeafId, newLeafId)
         let preparation = TreePreparation(
             targetId: targetId,
             oldLeafId: oldLeafId,
@@ -3832,18 +3943,6 @@ public final class AgentSession: Sendable {
             userWantsSummary: summarize
         )
 
-        let navigationToken = CancellationToken()
-        branchSummaryAbort = navigationToken
-        isBranchSummarizing = true
-        idleWaiter.beginRun()
-        defer {
-            // A session_tree hook may have started another navigation.
-            if branchSummaryAbort === navigationToken {
-                isBranchSummarizing = false
-                branchSummaryAbort = nil
-            }
-            resolveIdleWaitIfIdle()
-        }
         var summaryText: String?
         var summaryDetails: AnyCodable?
         var summaryUsage: Usage?
@@ -3910,32 +4009,6 @@ public final class AgentSession: Sendable {
             }
         }
 
-        let newLeafId: String?
-        var editorText: String?
-
-        switch targetEntry {
-        case .message(let msg):
-            if case .user(let user) = msg.message {
-                newLeafId = msg.parentId
-                editorText = extractUserContentText(user.content)
-            } else {
-                newLeafId = targetId
-            }
-        case .customMessage(let custom):
-            newLeafId = custom.parentId
-            switch custom.content {
-            case .text(let text):
-                editorText = text
-            case .blocks(let blocks):
-                editorText = blocks.compactMap { block in
-                    if case .text(let text) = block { return text.text }
-                    return nil
-                }.joined()
-            }
-        default:
-            newLeafId = targetId
-        }
-
         var summaryEntry: BranchSummaryEntry?
         do {
             if let summaryText {
@@ -3964,30 +4037,22 @@ public final class AgentSession: Sendable {
 
         if let hookRunner = _hookRunner {
             // The selected context is installed. A handler may prompt or navigate now.
-            if branchSummaryAbort === navigationToken {
-                branchSummaryAbort = nil
-                isBranchSummarizing = false
-            }
+            finishTreeNavigation(navigationToken)
             _ = await hookRunner.emit(SessionTreeEvent(newLeafId: sessionManager.getLeafId(), oldLeafId: oldLeafId, summaryEntry: summaryEntry, fromHook: summaryEntry != nil ? fromHook : nil))
         }
 
         await emitCustomToolSessionEvent(.tree, previousSessionFile: sessionFile)
 
-        return (editorText, false, nil, summaryEntry)
+        return (target.editorText, false, nil, summaryEntry)
     }
 
-    /// Navigate with upstream's active-operation errors, for hosts that present them.
-    public func navigateTreeChecked(
-        _ targetId: String,
-        summarize: Bool = false,
-        customInstructions: String? = nil,
-        replaceInstructions: Bool? = nil,
-        label: String? = nil
-    ) async throws -> (editorText: String?, cancelled: Bool, aborted: Bool?, summaryEntry: BranchSummaryEntry?) {
-        if isStreaming { throw AgentSessionError.treeNavigationDuringResponse }
-        if isCompacting { throw AgentSessionError.treeNavigationDuringCompaction }
-        return await navigateTree(targetId, summarize: summarize, customInstructions: customInstructions,
-                                  replaceInstructions: replaceInstructions, label: label)
+    private func finishTreeNavigation(_ token: CancellationToken) {
+        state.withLock { current in
+            // A session_tree hook can start another navigation.
+            guard current.branchSummaryAbort === token else { return }
+            current.branchSummaryAbort = nil
+            current.isBranchSummarizing = false
+        }
     }
 
     public func abortCompaction() {

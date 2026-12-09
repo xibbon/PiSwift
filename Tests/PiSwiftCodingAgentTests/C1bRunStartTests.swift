@@ -4,8 +4,7 @@ import PiSwiftAI
 import PiSwiftAgent
 @testable import PiSwiftCodingAgent
 
-// Port of v1.3.0 agent-session-prompt.test.ts:567–722. The input and auth
-// cases also check that a run is reserved before its first suspension.
+// Run-start tests from v1.3.0 and overlapping prompt tests from v1.8.0.
 private actor C1bRunGate {
     private var isOpen = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -47,11 +46,11 @@ private func c1bRunModel(provider: String = "c1b-test") -> Model {
           contextWindow: 100_000, maxTokens: 100)
 }
 
-private func c1bRunResponse(_ model: Model, call: Int, toolOnCall: Int?) -> AssistantMessageEventStream {
+private func c1bRunResponse(_ model: Model, call: Int, toolOnCall: Int?, text: String = "done") -> AssistantMessageEventStream {
     let usesTool = call == toolOnCall
     let content: [ContentBlock] = usesTool
         ? [.toolCall(ToolCall(id: "c1b-call", name: "noop", arguments: [:]))]
-        : [.text(TextContent(text: "done"))]
+        : [.text(TextContent(text: text))]
     let message = AssistantMessage(content: content, api: model.api, provider: model.provider,
         model: model.id, usage: Usage(input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2),
         stopReason: usesTool ? .toolUse : .stop)
@@ -66,7 +65,8 @@ private func c1bRunSession(
     requests: LockedState<[TranscriptContext]>,
     tools: [AgentTool] = [],
     toolOnCall: Int? = nil,
-    authenticated: Bool = true
+    authenticated: Bool = true,
+    promptTemplates: [PromptTemplate] = []
 ) -> AgentSession {
     let model = c1bRunModel()
     let manager = SessionManager.inMemory()
@@ -91,7 +91,7 @@ private func c1bRunSession(
     return AgentSession(config: AgentSessionConfig(agent: agent, sessionManager: manager,
         settingsManager: SettingsManager.inMemory(settings), resourceLoader: C1bRunResources(),
         systemPromptOptions: BuildSystemPromptOptions(cwd: manager.getCwd(), contextFiles: [], skills: []),
-        hookRunner: runner, modelRegistry: registry,
+        promptTemplates: promptTemplates, hookRunner: runner, modelRegistry: registry,
         toolRegistry: Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })))
 }
 
@@ -287,7 +287,7 @@ private func c1bNextTurnMessagesFollowStartAndPrecedeHandlerMessages(kind: C1bRu
     #expect(session.pendingMessageCount == 0)
 }
 
-@Test(.timeLimit(.minutes(1))) func c1bInputHandlerReservesRunBeforeItSuspends() async throws {
+@Test(.timeLimit(.minutes(1))) func c1bPendingInputAllowsAnotherPromptAndBlocksNavigation() async throws {
     let entered = C1bRunGate()
     let release = C1bRunGate()
     let api = HookAPI()
@@ -295,29 +295,34 @@ private func c1bNextTurnMessagesFollowStartAndPrecedeHandlerMessages(kind: C1bRu
         if event.text == "starting message" {
             await entered.open()
             await release.wait()
+            return InputEventResult.handled
         }
         return InputEventResult.continue
     }
     let requests = LockedState<[TranscriptContext]>([])
     let session = c1bRunSession(api, requests: requests)
     defer { session.dispose() }
-    let run = Task { try await session.prompt("starting message") }
+    let target = session.sessionManager.appendCustomEntry("point", [:])
+    let verdicts = LockedState<[PromptDisposition]>([])
+    let options = PromptOptions(preflightResult: { verdict in verdicts.withLock { $0.append(verdict) } })
+    let run = Task { try await session.prompt("starting message", options: options) }
     await entered.wait()
-    #expect(session.isStreaming)
-    #expect(!session.isIdle)
+    #expect(!session.isStreaming)
+    #expect(session.isIdle)
     do {
-        try await session.prompt("second start")
-        Issue.record("Expected the concurrent start to fail")
+        _ = try await session.navigateTreeChecked(target)
+        Issue.record("Expected navigation to fail during input")
     } catch let error as AgentSessionError {
-        if case .alreadyProcessingQueue = error {} else { Issue.record("Unexpected error: \(error)") }
-    } catch { Issue.record("Unexpected error: \(error)") }
-    try await session.prompt("queued input", options: PromptOptions(streamingBehavior: .steer))
+        if case .treeNavigationDuringResponse = error {} else { Issue.record("Unexpected error: \(error)") }
+    }
+    try await session.prompt("second start", options: options)
     await release.open()
     try await run.value
     await session.waitForIdle()
     let contexts = requests.withLock { $0 }
     #expect(contexts.count == 1)
-    #expect(contexts.first.map(c1bRunTexts) == ["starting message", "queued input"])
+    #expect(contexts.first.map(c1bRunTexts) == ["second start"])
+    #expect(verdicts.withLock { $0 } == [.started, .handled])
     #expect(session.isIdle)
 }
 
@@ -335,9 +340,9 @@ private func c1bNextTurnMessagesFollowStartAndPrecedeHandlerMessages(kind: C1bRu
     defer { session.dispose() }
     let run = Task { try await session.prompt("missing auth") }
     await entered.wait()
-    #expect(session.isStreaming)
-    #expect(!session.isIdle)
-    let idle = Task { await session.waitForIdle() }
+    #expect(!session.isStreaming)
+    #expect(session.isIdle)
+    await session.waitForIdle()
     await release.open()
     do {
         try await run.value
@@ -346,7 +351,7 @@ private func c1bNextTurnMessagesFollowStartAndPrecedeHandlerMessages(kind: C1bRu
         if case .missingApiKeyForProvider(let provider, _) = error { #expect(provider == "c1b-test") }
         else { Issue.record("Unexpected error: \(error)") }
     } catch { Issue.record("Unexpected error: \(error)") }
-    await idle.value
+    await session.waitForIdle()
     #expect(requests.withLock { $0.isEmpty })
     #expect(!session.isStreaming)
     #expect(session.isIdle)
@@ -434,4 +439,124 @@ private func c1bMcpStartHandlerAcceptsUserAndCustomPayloads(kind: C1bRunStart) a
     #expect(contexts.last.map(c1bRunTexts) == ["starting message", "custom from boundary"])
     #expect(starts.withLock { $0 } == 1)
     #expect(session.isIdle)
+}
+
+private enum OverlappingPromptCase: CaseIterable {
+    case followUp, simultaneousInputs, missingBehavior, steerLiteralTemplate
+}
+
+// v1.8.0 agent-session-prompt.test.ts:505,536,578. Keep the provider open until
+// both submissions report a disposition or an error.
+@Test(.timeLimit(.minutes(1)), arguments: OverlappingPromptCase.allCases)
+private func overlappingPromptPreflights(_ scenario: OverlappingPromptCase) async throws {
+    let firstEntered = C1bRunGate(), secondEntered = C1bRunGate()
+    let firstRelease = C1bRunGate(), secondRelease = C1bRunGate()
+    let responseEntered = C1bRunGate(), responseRelease = C1bRunGate()
+    let api = HookAPI()
+    let beforeStarts = LockedState(0)
+    api.on("before_agent_start") { (_: BeforeAgentStartEvent, _: HookContext) in
+        beforeStarts.withLock { $0 += 1 }
+        return nil
+    }
+    api.on("input") { (event: InputEvent, _: HookContext) in
+        switch event.text {
+        case "first":
+            #expect(event.streamingBehavior == nil)
+            await firstEntered.open()
+            await firstRelease.wait()
+        case "second":
+            #expect(event.streamingBehavior == nil)
+            await secondEntered.open()
+            if scenario == .simultaneousInputs { await firstRelease.wait() }
+            else { await secondRelease.wait() }
+            if scenario == .steerLiteralTemplate { return InputEventResult.transform(text: "/literal") }
+        default:
+            break
+        }
+        return InputEventResult.continue
+    }
+
+    let requests = LockedState<[TranscriptContext]>([])
+    let template = PromptTemplate(name: "literal", description: "", content: "expanded", source: "user", filePath: "/literal.md")
+    let session = c1bRunSession(api, requests: requests, promptTemplates: [template])
+    defer { session.dispose() }
+    session.agent.streamFn = { model, context, _ in
+        let call = requests.withLock { $0.append(context); return $0.count }
+        await responseEntered.open()
+        await responseRelease.wait()
+        return c1bRunResponse(model, call: call, toolOnCall: nil, text: call == 1 ? "one" : "two")
+    }
+    let events = LockedState<[String]>([])
+    let unsubscribe = session.subscribe { event in
+        if event.type == "agent_start" || event.type == "agent_settled" { events.withLock { $0.append(event.type) } }
+    }
+    defer { unsubscribe() }
+    let firstVerdicts = LockedState<[PromptDisposition]>([])
+    let secondVerdicts = LockedState<[PromptDisposition]>([])
+    let behavior: HookInputStreamingBehavior? = switch scenario {
+    case .followUp, .simultaneousInputs: .followUp
+    case .missingBehavior: nil
+    case .steerLiteralTemplate: .steer
+    }
+    let first = Task {
+        try await session.submitPrompt("first", options: PromptOptions(streamingBehavior: behavior,
+            preflightResult: { verdict in firstVerdicts.withLock { $0.append(verdict) } }))
+    }
+    await firstEntered.wait()
+    let second = Task {
+        try await session.submitPrompt("second", options: PromptOptions(expandPromptTemplates: scenario != .steerLiteralTemplate,
+            streamingBehavior: behavior, preflightResult: { verdict in secondVerdicts.withLock { $0.append(verdict) } }))
+    }
+    await secondEntered.wait()
+    #expect(!session.isStreaming)
+    await firstRelease.open()
+    let firstRun = try await first.value
+    await responseEntered.wait()
+
+    // The winning prompt already took its next-turn messages. Only the next
+    // fresh run can take this one, even if a competing preflight is queued.
+    let checkNextTurn = scenario == .followUp || scenario == .missingBehavior
+    if checkNextTurn {
+        await session.sendHookMessage(HookMessageInput(customType: "note", content: .text("saved note"), display: true),
+            options: HookSendMessageOptions(deliverAs: .nextTurn))
+    }
+    await secondRelease.open()
+    let secondResult = await second.result
+    await responseRelease.open()
+    try await firstRun.value
+    switch secondResult {
+    case .success(let run):
+        #expect(scenario != .missingBehavior)
+        try await run.value
+    case .failure(let error):
+        #expect(scenario == .missingBehavior)
+        #expect(error.localizedDescription == "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.")
+    }
+    await session.waitForIdle()
+    #expect(session.isIdle)
+    #expect(events.withLock { $0 } == ["agent_start", "agent_settled"])
+    #expect(beforeStarts.withLock { $0 } == 1)
+    let firstWon = firstVerdicts.withLock { $0 == [.started] }
+    if scenario != .simultaneousInputs { #expect(firstWon) }
+    #expect(firstVerdicts.withLock { $0 } == (firstWon ? [.started] : [.queued]))
+    let expectedSecond: [PromptDisposition] = scenario == .missingBehavior ? [] : (firstWon ? [.queued] : [.started])
+    #expect(secondVerdicts.withLock { $0 } == expectedSecond)
+
+    let transcript = session.messages.compactMap { message -> String? in
+        switch message {
+        case .user(let user): return contentText(user.content, separator: "")
+        case .assistant(let assistant): return contentText(assistant.content, separator: "")
+        default: return nil
+        }
+    }
+    let other = scenario == .steerLiteralTemplate ? "/literal" : "second"
+    let expected = scenario == .missingBehavior ? ["first", "one"]
+        : [firstWon ? "first" : other, "one", firstWon ? other : "first", "two"]
+    #expect(transcript == expected)
+    #expect(requests.withLock { $0.count } == (scenario == .missingBehavior ? 1 : 2))
+    if checkNextTurn {
+        #expect(requests.withLock { !$0.flatMap(c1bRunTexts).contains("saved note") })
+        try await session.prompt("next run")
+        #expect(requests.withLock { $0.last.map(c1bRunTexts)?.suffix(2) } == ["next run", "saved note"])
+    }
 }

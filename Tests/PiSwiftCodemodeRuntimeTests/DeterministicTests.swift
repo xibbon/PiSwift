@@ -119,6 +119,45 @@ private func deterministicWait(
 
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct DeterministicTests {
+    // v1.8.0 packages/codemode/test/sandbox.test.ts:97–121.
+    @Test(arguments: ["const", "let"], ["tools", "console"])
+    func localDeclarationsCanShadowGlobals(declaration: String, name: String) async throws {
+        let code = """
+        \(declaration) \(name) = await globalThis.tools.echo("local");
+        text(\(name));
+        globalThis.console.log("global");
+        return await globalThis.tools.echo("global");
+        """
+        let tools = [CodemodeRuntimeTool(name: "echo")]
+        let calls = LockedState<[DeterministicCall]>([])
+        let ordinary = await JSCCodemodeEngine.execute(code: code, tools: tools, timeoutMs: 5_000) { call in
+            calls.withLock {
+                $0.append(.init(id: call.id, target: call.target.rawValue, name: call.name,
+                                arguments: call.argsJSON.flatMap { try? deterministicJSON($0) }))
+            }
+            return .init(ok: true, payloadJSON: call.argsJSON)
+        }
+        let recorded = try await deterministicStart(code, forceWatchdog: false, tools: tools)
+        let deterministic = await recorded.run.result
+        let expectedCalls = [
+            DeterministicCall(id: 1, target: "tool", name: "echo", arguments: AnyCodable("local")),
+            DeterministicCall(id: 2, target: "tool", name: "echo", arguments: AnyCodable("global")),
+        ]
+        #expect(calls.withLock { $0 } == expectedCalls)
+        #expect(recorded.snapshot.calls == expectedCalls)
+        for result in [ordinary, deterministic] {
+            #expect(result.execution.failure == nil)
+            #expect(result.execution.returnedValue == AnyCodable("global"))
+            let output = result.execution.output
+            try #require(output.count == 2)
+            guard case .text("local", console: false) = output[0],
+                  case .text("global", console: true) = output[1] else {
+                Issue.record("Expected ordinary text 'local' followed by console text 'global'.")
+                continue
+            }
+        }
+    }
+
     @Test(arguments: [false, true])
     func sameInputsGiveSameCallsAndOutput(forceWatchdog: Bool) async throws {
         let code = """

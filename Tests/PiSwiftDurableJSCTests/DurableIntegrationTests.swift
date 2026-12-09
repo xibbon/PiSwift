@@ -25,7 +25,7 @@ private actor DIObservedRun: CodemodeRun {
 }
 
 private actor DIObservedSandbox: CodemodeSandbox {
-    enum Change: Sendable, Equatable { case none, source, seed, fingerprint }
+    enum Change: Sendable, Equatable { case none, source, seed, fingerprint, interruptedAfterRecording(String) }
     struct Start: Sendable {
         let source: String
         let name: String
@@ -39,13 +39,17 @@ private actor DIObservedSandbox: CodemodeSandbox {
     let fixed: (Double, UInt32)?
     let observe: @Sendable (Int, Int) async throws -> Void
     private(set) var starts: [Start] = []
+    let observeCall: @Sendable (CodemodeHostCall) -> Void
+    let interrupted = HarnessChatSignal()
     init(forceWatchdog: Bool, change: Change = .none, fixed: (Double, UInt32)? = nil,
+         observeCall: @escaping @Sendable (CodemodeHostCall) -> Void = { _ in },
          observe: @escaping @Sendable (Int, Int) async throws -> Void = { _, _ in }) {
         base = JSCCodemodeSandbox(forceWatchdog: forceWatchdog)
         #if os(macOS)
         alternate = JSCCodemodeSandbox(forceWatchdog: !forceWatchdog)
         #endif
         self.change = change; self.fixed = fixed; self.observe = observe
+        self.observeCall = observeCall
     }
     func start(source: String, name: String, options: CodemodeRunOptions) async throws -> any CodemodeRun {
         starts.append(Start(source: source, name: name, options: options))
@@ -56,9 +60,15 @@ private actor DIObservedSandbox: CodemodeSandbox {
         if second, change == .seed { altered.seed = options.seed &+ 1 }
         let observe = self.observe
         let change = self.change
-        altered.onStarted = { fingerprint, run in
+        altered.onStarted = { [interrupted] fingerprint, run in
             let wrapped = DIObservedRun(run, observe: observe)
             holder.withLock { $0 = wrapped }
+            if case .interruptedAfterRecording(let savedFingerprint) = change {
+                await options.onStarted(savedFingerprint, wrapped)
+                await run.abort(message: "Sandbox closed")
+                interrupted.signal()
+                return
+            }
             #if os(macOS)
             await options.onStarted(fingerprint, wrapped)
             #else
@@ -66,7 +76,8 @@ private actor DIObservedSandbox: CodemodeSandbox {
             await options.onStarted(second && change == .fingerprint ? fingerprint + "-changed" : fingerprint, wrapped)
             #endif
         }
-        altered.onCall = { call, _ in
+        altered.onCall = { [observeCall] call, _ in
+            observeCall(call)
             if let run = holder.withLock({ $0 }) { await options.onCall(call, run) }
         }
         altered.onIdle = { seq, issued, _ in
@@ -188,7 +199,17 @@ private struct DIRestartResult: Sendable {
     let nested: [TaskRecord]
     let starts: [DIObservedSandbox.Start]
 }
+private func diPendingTool(_ chat: DIChat, _ opened: OpenChatResult) async throws -> TaskID {
+    try await eventually(timeout: .seconds(15)) { chat.held.isSignalled }
+    let task = try await diTask(opened)
+    try await eventually {
+        let journal = try await opened.harness.snapshot(CodemodeJournalDoc, taskId: task, context: .background)
+        return journal?["entries"]?.arrayValue?.last?["issuedAfter"] != nil || journal?["firstIssued"] != nil && journal?["entries"]?.arrayValue?.isEmpty == true
+    }
+    return task
+}
 private func diRestart(_ chat: DIChat, source: String,
+    checkpoint: @Sendable (DIChat, OpenChatResult) async throws -> TaskID = diPendingTool,
     beforeClose: @Sendable (OpenChatResult, TaskID) async throws -> Void = { _, _ in },
     mutate: @Sendable (OpenChatResult, TaskID) async throws -> Void = { _, _ in },
     replacement: DIObservedSandbox? = nil
@@ -201,12 +222,7 @@ private func diRestart(_ chat: DIChat, source: String,
     let first = try await openChat(storage: SqliteStorage.open(path: path), setup: chat.setup)
     let id = try await first.root.submit(.input(content: .text("go")), context: .background).id
     do {
-        try await eventually(timeout: .seconds(15)) { chat.held.isSignalled }
-        let task = try await diTask(first)
-        try await eventually {
-            let journal = try await first.harness.snapshot(CodemodeJournalDoc, taskId: task, context: .background)
-            return journal?["entries"]?.arrayValue?.last?["issuedAfter"] != nil || journal?["firstIssued"] != nil && journal?["entries"]?.arrayValue?.isEmpty == true
-        }
+        let task = try await checkpoint(chat, first)
         try await beforeClose(first, task)
         try await first.harness.close(context: .background)
         if let replacement {
@@ -339,6 +355,31 @@ struct CodemodeDurableIntegrationTests {
             #expect(!chat.state.runs.withLock { $0.contains("changed") || $0.contains("late") })
             #expect(result.nested.count == 3)
         }
+    }
+
+    @Test func oldPreludeFingerprintRefusesResumeBeforeToolDispatch() async throws {
+        let old = "JavaScriptCore, prelude 34c97f19, bindings 1c93b263, scheduler 1, seed mulberry32-v1, interrupt watchdog"
+        let new = "JavaScriptCore, prelude f8e88f55, bindings 1c93b263, scheduler 1, seed mulberry32-v1, interrupt watchdog"
+        let chat = try DIChat(forceWatchdog: true, change: .interruptedAfterRecording(old))
+        let replacement = DIObservedSandbox(forceWatchdog: true, observeCall: { call in
+            Issue.record("The resumed sandbox dispatched \(call.name).")
+        })
+        let result = try await diRestart(chat, source: "await tools.echo({text: 'called'});",
+            checkpoint: { chat, opened in
+                try await eventually { chat.sandbox.interrupted.isSignalled }
+                return try await diTask(opened)
+            }, mutate: { opened, task in
+                let saved = try await opened.harness.snapshot(CodemodeRunDoc, taskId: task, context: .background)
+                #expect(saved?["start"]?["fingerprint"] == .string(old))
+                #expect(saved?["result"] == nil)
+                #expect(try await diNested(opened).isEmpty)
+                #expect(chat.state.runs.withLock { $0.isEmpty })
+            }, replacement: replacement)
+        #expect(await replacement.starts.count == 1)
+        #expect(result.message["isError"] == true)
+        #expect(diText(result.message) == "The script cannot resume: the sandbox changed since it started (\(old) -> \(new)).")
+        #expect(result.nested.isEmpty)
+        #expect(chat.state.runs.withLock { $0.isEmpty })
     }
 
     // :791 and812. Neither failure can admit the call after hold.

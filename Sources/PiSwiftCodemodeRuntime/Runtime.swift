@@ -596,7 +596,7 @@ func runtimeWorker(input: RuntimeInput, mailbox: RuntimeMailbox, stopFlag: Runti
     }
 
     // The wrapper prefix is on the script's first line, as it is upstream.
-    let wrapped = "(async (tools, console) => {\(input.code)\n})"
+    let wrapped = "(async () => {\(input.code)\n})"
     context.exception = nil
     guard let script = context.evaluateScript(wrapped, withSourceURL: sourceURL(input.deterministic?.name ?? "codemode.js")),
           context.exception == nil else {
