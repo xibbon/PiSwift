@@ -72,6 +72,13 @@ struct CSESSRuntimeTests {
             settingsManager: .inMemory())).session
     }
 
+    private func makeRuntime(_ manager: SessionManager) async throws -> AgentSessionRuntime {
+        let initial = try await session(manager.getCwd(), manager: manager)
+        return AgentSessionRuntime(agentDir: manager.getCwd(), factory: { args in
+            try await self.session(args.cwd, manager: args.sessionManager)
+        }, initialSession: initial)
+    }
+
     private func hookedSession(_ manager: SessionManager, _ api: HookAPI) -> AgentSession {
         let model = getModel(provider: .openai, modelId: "gpt-4o-mini")
         let auth = AuthStorage(":memory:")
@@ -898,6 +905,113 @@ struct CSESSRuntimeTests {
         let next = try await agentSession.cycleModel()
         #expect(next?.model.id == first.id)
         #expect(next?.model.provider == first.provider)
+    }
+
+    // v1.8.0, agent-session-runtime.test.ts:217
+    @Test("resume, new session, and fork keep the custom session directory")
+    func replacementsKeepCustomDirectory() async throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let custom = root.appendingPathComponent("custom")
+        let manager = SessionManager.create(root.path, custom.path)
+        let runtime = try await makeRuntime(manager)
+        defer { runtime.dispose() }
+        let entry = try manager.appendMessageChecked(.user(UserMessage(content: .text("hello"))))
+        let original = try #require(manager.getSessionFile())
+        try #require(FileManager.default.fileExists(atPath: original))
+
+        _ = try await runtime.newSessionRebinding()
+        let resumed = try await runtime.switchSessionRebinding(original)
+        #expect(resumed.sessionManager.getCustomSessionDir() == custom.standardizedFileURL.path)
+
+        let fresh = try await runtime.newSessionRebinding()
+        try fresh.sessionManager.appendMessageChecked(.user(UserMessage(content: .text("new"))))
+        let freshFile = try #require(fresh.sessionFile)
+        #expect(fresh.sessionManager.getCustomSessionDir() == custom.standardizedFileURL.path)
+        #expect(FileManager.default.fileExists(atPath: freshFile))
+        #expect(URL(fileURLWithPath: freshFile).deletingLastPathComponent().path == custom.standardizedFileURL.path)
+
+        _ = try await runtime.switchSessionRebinding(original)
+        let fork = try await runtime.forkRebinding(entry, includeEntry: true)
+        let forkFile = try #require(fork.sessionFile)
+        #expect(fork.sessionManager.getCustomSessionDir() == custom.standardizedFileURL.path)
+        #expect(FileManager.default.fileExists(atPath: forkFile))
+        #expect(URL(fileURLWithPath: forkFile).deletingLastPathComponent().path == custom.standardizedFileURL.path)
+        #expect(forkFile != original)
+    }
+
+    // v1.8.0, agent-session-runtime.test.ts:236 and a67fa4f20
+    @Test("fork and clone use the working directory selected at resume", arguments: [false, true])
+    func forkUsesRunningCwd(clone: Bool) async throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let removed = root.appendingPathComponent("removed")
+        try FileManager.default.createDirectory(at: removed, withIntermediateDirectories: true)
+        let source = SessionManager.create(removed.path, root.appendingPathComponent("external").path)
+        try source.appendMessageChecked(.user(UserMessage(content: .text("first"))))
+        let entry = try source.appendMessageChecked(.user(UserMessage(content: .text("second"))))
+        let original = try #require(source.getSessionFile())
+        try FileManager.default.removeItem(at: removed)
+
+        let runtime = try await makeRuntime(.inMemory(root.path))
+        defer { runtime.dispose() }
+        let resumed = try await runtime.switchSessionRebinding(original, cwdOverride: root.path)
+        let destination = URL(fileURLWithPath: SessionManager.create(root.path).getSessionDir())
+        #expect(resumed.sessionManager.getSessionDir() == destination.path)
+        try #require(!FileManager.default.fileExists(atPath: destination.path))
+        defer { try? FileManager.default.removeItem(at: destination) }
+        let fork: AgentSession
+        if clone {
+            fork = try await runtime.cloneAtLeafRebinding()
+        } else {
+            fork = try await runtime.forkRebinding(entry)
+        }
+        let file = try #require(fork.sessionFile)
+        let header = try #require(SessionManager.open(file).getHeader())
+        let cwd = root.resolvingSymlinksInPath().path
+        let runningCwd = try #require(fork.getCurrentSystemPromptOptions().cwd)
+        #expect(URL(fileURLWithPath: runningCwd).resolvingSymlinksInPath().path == cwd)
+        #expect(URL(fileURLWithPath: header.cwd).resolvingSymlinksInPath().path == cwd)
+        #expect(URL(fileURLWithPath: file).deletingLastPathComponent().resolvingSymlinksInPath().path
+                == destination.resolvingSymlinksInPath().path)
+        #expect(header.parentSession == original)
+        #expect(fork.sessionManager.getCustomSessionDir() == nil)
+    }
+
+    @Test("import copies to the current directory and selects storage for the imported cwd", arguments: [false, true])
+    func importUsesEffectiveDirectoryForCopy(hasCustomDir: Bool) async throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let other = root.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let source = SessionManager.create(other.path, root.appendingPathComponent("external").path)
+        try source.appendMessageChecked(.user(UserMessage(content: .text("import"))))
+        let original = URL(fileURLWithPath: try #require(source.getSessionFile()))
+
+        let custom = hasCustomDir ? root.appendingPathComponent("custom").standardizedFileURL.path : nil
+        let manager = SessionManager.create(root.path, custom)
+        let destination = URL(fileURLWithPath: manager.getSessionDir())
+        try #require(!FileManager.default.fileExists(atPath: destination.path))
+        defer { try? FileManager.default.removeItem(at: destination) }
+        let runtime = try await makeRuntime(manager)
+        defer { runtime.dispose() }
+        let result = try await runtime.importFromJsonl(original.path)
+        let imported = try #require(runtime.session?.sessionManager)
+        let copy = destination.appendingPathComponent(original.lastPathComponent)
+        #expect(!result.cancelled)
+        #expect(FileManager.default.fileExists(atPath: copy.path))
+        #expect(imported.getSessionFile() == copy.path)
+        #expect(imported.getSessionId() == source.getSessionId())
+        #expect(imported.getCustomSessionDir() == custom)
+        #expect(imported.getSessionDir() == (custom ?? SessionManager.open(original.path).getSessionDir()))
+        if hasCustomDir {
+            let alias = destination.path + "/./" + copy.lastPathComponent
+            let reopened = try await runtime.importFromJsonl(alias)
+            #expect(!reopened.cancelled)
+            #expect(runtime.session?.sessionFile == copy.path)
+        } else {
+            #expect(imported.getSessionDir() != destination.path)
+        }
     }
 
     // 4ea883792, file-operations.test.ts: fork rollback after a failed replacement.

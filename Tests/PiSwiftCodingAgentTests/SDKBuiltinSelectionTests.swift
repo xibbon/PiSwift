@@ -1,7 +1,39 @@
 import Foundation
 import Testing
+import TestEnvironmentSupport
 import PiSwiftAI
 @testable import PiSwiftCodingAgent
+
+@Test(.processEnvironment, arguments: [true, false])
+func sdkSessionDirectoryUsesSelectedProfile(explicitAgentDir: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let profile = root.appendingPathComponent("profile").path
+    let sdkProfile = root.appendingPathComponent("sdk").path
+    let environment = ProcessInfo.processInfo.environment
+    defer {
+        for key in [ENV_AGENT_DIR, ENV_CODING_AGENT_SESSION_DIR] {
+            if let value = environment[key] { setenv(key, value, 1) } else { unsetenv(key) }
+        }
+    }
+    setenv(ENV_AGENT_DIR, profile, 1)
+    setenv(ENV_CODING_AGENT_SESSION_DIR, root.appendingPathComponent("cli-sessions").path, 1)
+
+    let session = try await createAgentSession(CreateAgentSessionOptions(
+        cwd: root.path, agentDir: explicitAgentDir ? sdkProfile : nil, authStorage: .inMemory(),
+        model: try #require(getModel(provider: .openai, modelId: "gpt-4o-mini")), offline: true,
+        noTools: .all, resourceLoader: TestResourceLoader(), hooks: [], noExtensions: true,
+        settingsManager: .inMemory())).session
+    defer { session.dispose() }
+    let cwdFolder = "--" + root.path.replacingOccurrences(of: "/", with: "-") + "--"
+    let expected = URL(fileURLWithPath: explicitAgentDir ? sdkProfile : profile)
+        .appendingPathComponent("sessions").appendingPathComponent(cwdFolder).path
+    #expect(FileManager.default.fileExists(atPath: expected))
+    #expect(session.sessionManager.getSessionDir() == expected)
+    #expect(session.sessionManager.getCustomSessionDir() == (explicitAgentDir ? expected : nil))
+    #expect(session.sessionManager.usesDefaultSessionDir() == !explicitAgentDir)
+}
 
 private struct SDKBuiltinCase: Sendable {
     let global: [String]

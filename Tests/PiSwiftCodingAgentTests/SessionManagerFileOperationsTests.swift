@@ -1,5 +1,7 @@
 import Foundation
+import PiSwiftAI
 import Testing
+import TestEnvironmentSupport
 @testable import PiSwiftCodingAgent
 
 // MARK: - loadEntriesFromFile tests
@@ -344,4 +346,196 @@ import Testing
     let sm2 = SessionManager.open(corruptedFile.path, tempDir.path)
     #expect(sm2.getSessionId() == sessionId)
     #expect(sm2.getHeader()?.type == "session")
+}
+
+// A private profile keeps each directory test independent of the user's sessions.
+private func withSessionDirectoryProfile(_ test: (URL) throws -> Void) throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let previous = ProcessInfo.processInfo.environment[ENV_AGENT_DIR]
+    setenv(ENV_AGENT_DIR, root.appendingPathComponent("profile").path, 1)
+    defer {
+        if let previous { setenv(ENV_AGENT_DIR, previous, 1) } else { unsetenv(ENV_AGENT_DIR) }
+    }
+    try test(root)
+}
+
+@Test(.processEnvironment) func openedSessionUsesDefaultOfOverriddenCwdForNewFiles() throws {
+    try withSessionDirectoryProfile { root in
+        let a = root.appendingPathComponent("a").path
+        let b = root.appendingPathComponent("b").path
+        let source = SessionManager.create(a)
+        try source.appendMessageChecked(userMsg("original"))
+        let path = try #require(source.getSessionFile())
+
+        let reopened = try SessionManager.openValidated(path, nil, b)
+        #expect(reopened.getSessionFile() == path)
+        let defaultB = SessionManager.create(b).getSessionDir()
+        #expect(reopened.getSessionDir() == defaultB)
+        #expect(reopened.getCustomSessionDir() == nil)
+        #expect(reopened.usesDefaultSessionDir())
+        let next = try #require(reopened.newSession())
+        try reopened.appendMessageChecked(userMsg("new"))
+        #expect(URL(fileURLWithPath: next).deletingLastPathComponent().path == defaultB)
+        #expect(SessionManager.open(next).getHeader()?.cwd == b)
+    }
+}
+
+@Test(.processEnvironment) func explicitCustomSessionDirectorySurvivesOpen() throws {
+    try withSessionDirectoryProfile { root in
+        let custom = root.appendingPathComponent("flat").path
+        let source = SessionManager.create(root.appendingPathComponent("a").path, custom)
+        try source.appendMessageChecked(userMsg("saved"))
+        let reopened = SessionManager.open(try #require(source.getSessionFile()), custom, root.path)
+        #expect(reopened.getSessionDir() == custom)
+        #expect(reopened.getCustomSessionDir() == custom)
+        #expect(!reopened.usesDefaultSessionDir())
+    }
+}
+
+@Test(.processEnvironment) func explicitDefaultAndSymlinkUseDefaultStorage() throws {
+    try withSessionDirectoryProfile { root in
+        let cwd = root.appendingPathComponent("project").path
+        let dir = SessionManager.create(cwd).getSessionDir()
+        let parent = URL(fileURLWithPath: dir).deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        let storeAlias = root.appendingPathComponent("store-alias")
+        try FileManager.default.createSymbolicLink(at: storeAlias, withDestinationURL: parent)
+        let missing = storeAlias.appendingPathComponent(URL(fileURLWithPath: dir).lastPathComponent)
+        #expect(SessionManager.create(cwd, missing.path).getCustomSessionDir() == nil)
+        #expect(!FileManager.default.fileExists(atPath: dir))
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let alias = root.appendingPathComponent("alias")
+        try FileManager.default.createSymbolicLink(atPath: alias.path, withDestinationPath: dir)
+        for candidate in [dir, dir + "/./", alias.path, ""] {
+            let session = SessionManager.create(cwd, candidate)
+            #expect(session.getSessionDir() == dir)
+            #expect(session.usesDefaultSessionDir())
+            #expect(session.getCustomSessionDir() == nil)
+        }
+        let memory = SessionManager.inMemory(cwd)
+        #expect(memory.usesDefaultSessionDir())
+        #expect(memory.getCustomSessionDir() == nil)
+        #expect(memory.getSessionDir().isEmpty)
+        #expect(memory.getResumeTarget() == nil)
+    }
+}
+
+@Test(.processEnvironment) func openingExternalSessionDefersDirectoryCreation() throws {
+    try withSessionDirectoryProfile { root in
+        let cwd = root.appendingPathComponent("missing").path
+        let source = SessionManager.create(cwd, root.path)
+        try source.appendMessageChecked(userMsg("saved"))
+        let path = try #require(source.getSessionFile())
+        let opened = try SessionManager.openValidated(path)
+        let destination = opened.getSessionDir()
+        #expect(!FileManager.default.fileExists(atPath: destination))
+        try opened.appendMessageChecked(userMsg("continued"))
+        #expect(SessionManager.open(path).getEntryCount() == 2)
+        #expect(!FileManager.default.fileExists(atPath: destination))
+        let next = try #require(opened.newSession())
+        try opened.appendMessageChecked(userMsg("new"))
+        #expect(URL(fileURLWithPath: next).deletingLastPathComponent().path == destination)
+        #expect(FileManager.default.fileExists(atPath: next))
+    }
+}
+
+@Test(.processEnvironment) func externalSessionResumesByFullPath() throws {
+    try withSessionDirectoryProfile { root in
+        let source = SessionManager.create(root.path, root.path, sessionId: "resume-me")
+        #expect(source.getResumeTarget() == nil)
+        try source.appendMessageChecked(userMsg("saved"))
+        let path = try #require(source.getSessionFile())
+        #expect(source.getResumeTarget() == "resume-me")
+        let opened = SessionManager.open(path)
+        #expect(opened.isPersisted())
+        #expect(opened.getCustomSessionDir() == nil)
+        #expect(opened.getResumeTarget() == path)
+        let custom = root.appendingPathComponent("other").path
+        let outsideCustom = SessionManager.open(path, custom)
+        #expect(outsideCustom.getCustomSessionDir() == custom)
+        #expect(outsideCustom.getResumeTarget() == path)
+        try FileManager.default.removeItem(atPath: path)
+        #expect(opened.getResumeTarget() == nil)
+    }
+}
+
+@Test(.processEnvironment) func continuesExistingSwiftProfileWithEncodedLeadingSlash() throws {
+    try withSessionDirectoryProfile { root in
+        let folder = root.appendingPathComponent("profile/sessions/---work-acme--")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let path = folder.appendingPathComponent("saved.jsonl").path
+        let header = #"{"type":"session","version":3,"id":"saved","cwd":"/work/acme","timestamp":"2025-01-01T00:00:00Z"}"#
+        try (header + "\n").write(toFile: path, atomically: true, encoding: .utf8)
+
+        let manager = SessionManager.continueRecent("/work/acme")
+        #expect(manager.getSessionId() == "saved")
+        #expect(manager.getSessionDir() == folder.path)
+        #expect(manager.getSessionFile() == path)
+        #expect(manager.getCustomSessionDir() == nil)
+    }
+}
+
+@Test func listAllCustomDirectoryPublishesEveryCwdAndHonorsCancellation() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let custom = root.appendingPathComponent("flat").path
+    for (index, cwd) in ["a", "b", "a"].enumerated() {
+        let session = SessionManager.create(root.appendingPathComponent(cwd).path, custom, sessionId: "s\(index)")
+        try session.appendMessageChecked(userMsg("saved"))
+    }
+    let nested = SessionManager.create(root.path, root.appendingPathComponent("flat/nested").path)
+    try nested.appendMessageChecked(userMsg("nested"))
+    let snapshots = LockedState<[[String]]>([])
+    let result = try await SessionManager.listAll(customSessionDir: custom, onPartial: { loaded, total, partial in
+        #expect(total == 3)
+        #expect(loaded == partial.count)
+        #expect(partial.map(\.modified) == partial.map(\.modified).sorted(by: >))
+        snapshots.withLock { $0.append(partial.map(\.id)) }
+    })
+    #expect(Set(result.map(\.id)) == ["s0", "s1", "s2"])
+    #expect(snapshots.withLock { $0.first?.count } == 1)
+    #expect(snapshots.withLock { $0.last } == result.map(\.id))
+    let current = await SessionManager.list(root.appendingPathComponent("a").path, custom)
+    #expect(Set(current.map(\.id)) == ["s0", "s2"])
+
+    let batches = LockedState(0)
+    let cancelled = Task {
+        try await SessionManager.listAll(customSessionDir: custom, onPartial: { _, _, _ in
+            batches.withLock { $0 += 1 }
+            withUnsafeCurrentTask { $0?.cancel() }
+        })
+    }
+    await #expect(throws: CancellationError.self) { try await cancelled.value }
+    #expect(batches.withLock { $0 } == 1)
+}
+
+@Test(.processEnvironment) func emptyAndMissingExternalFilesUseTheirActualParent() throws {
+    try withSessionDirectoryProfile { root in
+        let cwd = root.appendingPathComponent("project").path
+        let empty = root.appendingPathComponent("empty.jsonl")
+        try Data().write(to: empty)
+        let recovered = try SessionManager.openValidated(empty.path, nil, cwd)
+        #expect(isValidSessionFile(empty.path))
+        #expect(recovered.getSessionFile() == empty.path)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["empty.jsonl"])
+        let target = root.appendingPathComponent("new-parent/external.jsonl")
+        let opened = try SessionManager.openValidated(target.path, nil, cwd)
+        #expect(!FileManager.default.fileExists(atPath: target.deletingLastPathComponent().path))
+        try opened.appendMessageChecked(userMsg("first"))
+        #expect(isValidSessionFile(target.path))
+        #expect(SessionManager.open(target.path).getHeader()?.cwd == cwd)
+        #expect(!FileManager.default.fileExists(atPath: opened.getSessionDir()))
+    }
+}
+
+@Test func invalidSessionIdCannotCreateADirectoryOnFirstWrite() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let manager = SessionManager.create(root.path, root.path, sessionId: "invalid/id")
+    #expect(throws: SessionManagerError.self) { try manager.appendMessageChecked(userMsg("first")) }
+    #expect(manager.getSessionFile() == nil)
+    #expect(manager.getEntryCount() == 0)
+    #expect(!FileManager.default.fileExists(atPath: root.path))
 }

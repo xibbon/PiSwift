@@ -119,12 +119,11 @@ public final class AgentSessionRuntime: Sendable {
         guard let current = session else { throw AgentSessionRuntimeError.switchCancelled }
         try await checkBeforeSwitch(reason: .new)
         let cwd = current.sessionManager.getCwd()
-        let sessionDir = current.sessionManager.getSessionDir()
         let manager: SessionManager
-        if sessionDir.isEmpty {
+        if !current.sessionManager.isPersisted() {
             manager = SessionManager.inMemory(cwd, options: options)
         } else {
-            manager = SessionManager.create(cwd, sessionDir)
+            manager = SessionManager.create(cwd, current.sessionManager.getCustomSessionDir())
             if let options, manager.newSession(options) == nil {
                 throw SessionCreationError(message: manager.getLastWriteError() ?? "Could not create session.")
             }
@@ -146,7 +145,7 @@ public final class AgentSessionRuntime: Sendable {
     /// the current session and its provider state live.
     @discardableResult
     public func switchSessionRebinding(_ sessionPath: String, cwdOverride: String? = nil) async throws -> AgentSession {
-        let manager = try SessionManager.openValidated(sessionPath, nil, cwdOverride)
+        let manager = try SessionManager.openValidated(sessionPath, session?.sessionManager.getCustomSessionDir(), cwdOverride)
         if let issue = getMissingSessionCwdIssue(manager, fallbackCwd: session?.sessionManager.getCwd() ?? manager.getCwd()) {
             throw AgentSessionRuntimeError.missingSessionCwd(issue)
         }
@@ -160,7 +159,7 @@ public final class AgentSessionRuntime: Sendable {
     /// removes the new file and keeps the old session active.
     @discardableResult
     public func forkAndSwitch(_ sourcePath: String, into cwd: String, sessionDir: String? = nil) async throws -> AgentSession {
-        let manager = try SessionManager.forkFrom(sourcePath, cwd, sessionDir)
+        let manager = try SessionManager.forkFrom(sourcePath, cwd, sessionDir ?? session?.sessionManager.getCustomSessionDir())
         guard let path = manager.getSessionFile() else { throw SessionManagerError.invalidSessionFile(sourcePath) }
         do {
             try await checkBeforeSwitch(path)
@@ -204,7 +203,8 @@ public final class AgentSessionRuntime: Sendable {
                 throw AgentSessionRuntimeError.switchCancelled
             }
         }
-        let manager = try SessionManager.openValidated(sourcePath, current.sessionManager.getSessionDir())
+        let manager = try SessionManager.openValidated(
+            sourcePath, current.sessionManager.getCustomSessionDir(), current.sessionManager.getCwd())
         let branchPoint = includeEntry ? entryId : entry.parentId
         let path: String?
         if let branchPoint {
@@ -253,10 +253,15 @@ public final class AgentSessionRuntime: Sendable {
                 suffix += 1
             }
         }
+        var copied = false
         do {
             try await checkBeforeSwitch(destination.path)
-            if !stored { try FileManager.default.copyItem(at: source, to: destination) }
-            let manager = try SessionManager.openValidated(destination.path, directory.path, fallbackCwd)
+            if !stored {
+                try FileManager.default.copyItem(at: source, to: destination)
+                copied = true
+            }
+            let manager = try SessionManager.openValidated(
+                destination.path, session.sessionManager.getCustomSessionDir(), fallbackCwd)
             if let issue = getMissingSessionCwdIssue(manager, fallbackCwd: session.sessionManager.getCwd()) {
                 throw AgentSessionRuntimeError.missingSessionCwd(issue)
             }
@@ -265,7 +270,7 @@ public final class AgentSessionRuntime: Sendable {
                 sessionStartEvent: AgentSessionStartEvent(reason: .resume, previousSessionFile: session.sessionFile)))
             return HookCommandResult(cancelled: false)
         } catch {
-            if !stored { try? FileManager.default.removeItem(at: destination) }
+            if copied { try? FileManager.default.removeItem(at: destination) }
             if case AgentSessionRuntimeError.switchCancelled = error { return HookCommandResult(cancelled: true) }
             throw error
         }
@@ -319,7 +324,7 @@ public final class AgentSessionRuntime: Sendable {
     /// The session header stays unchanged, so resume asks again next time.
     @discardableResult
     public func continueMissingCwd(_ sourcePath: String, in fallbackCwd: String) async throws -> AgentSession {
-        let manager = try SessionManager.openValidated(sourcePath, nil, fallbackCwd)
+        let manager = try SessionManager.openValidated(sourcePath, session?.sessionManager.getCustomSessionDir(), fallbackCwd)
         guard getMissingSessionCwdIssue(SessionManager.open(sourcePath), fallbackCwd: fallbackCwd) != nil else {
             throw AgentSessionRuntimeError.sessionCwdExists
         }

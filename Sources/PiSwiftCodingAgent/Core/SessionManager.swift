@@ -896,10 +896,34 @@ public typealias SessionListProgress = @Sendable (_ loaded: Int, _ total: Int) -
 /// Sorted snapshots are published after the first file, at periodic intervals, and at completion.
 public typealias SessionListSnapshotProgress = @Sendable (_ loaded: Int, _ total: Int, _ sessions: [SessionInfo]) -> Void
 
+private struct SessionDirectories: Sendable {
+    let effective: String
+    let custom: String?
+
+    init(cwd: String, candidate: String?, persist: Bool = true) {
+        let defaultDir = getDefaultSessionDirPath(cwd: cwd)
+        if persist, let candidate, !candidate.isEmpty {
+            let path = normalizedSessionPath(candidate)
+            custom = sessionPathsEqual(path, defaultDir) ? nil : path
+        } else {
+            custom = nil
+        }
+        effective = persist ? (custom ?? defaultDir) : ""
+    }
+
+    static func forDiscovery(cwd: String, candidate: String?) -> Self {
+        let directories = Self(cwd: cwd, candidate: candidate)
+        if candidate == nil || candidate == "" {
+            _ = getDefaultSessionDir(cwd: cwd, sessionDir: directories.effective)
+        }
+        return directories
+    }
+}
+
 public final class SessionManager: Sendable {
     private struct State: Sendable {
         var cwd: String
-        var sessionDir: String
+        var directories: SessionDirectories
         var sessionFile: String?
         var header: SessionHeader?
         var entries: [SessionEntry]
@@ -918,10 +942,7 @@ public final class SessionManager: Sendable {
         set { state.withLock { $0.cwd = newValue } }
     }
 
-    private var sessionDir: String {
-        get { state.withLock { $0.sessionDir } }
-        set { state.withLock { $0.sessionDir = newValue } }
-    }
+    private var sessionDir: String { state.withLock { $0.directories.effective } }
 
     private var sessionFile: String? {
         get { state.withLock { $0.sessionFile } }
@@ -958,11 +979,13 @@ public final class SessionManager: Sendable {
         set { state.withLock { $0.sessionId = newValue } }
     }
 
-    private init(_ cwd: String, _ sessionDir: String, _ sessionFile: String?, _ persist: Bool, _ sessionId: String? = nil) {
+    private init(_ cwd: String, _ sessionDir: String?, _ sessionFile: String?, _ persist: Bool, _ sessionId: String? = nil,
+                 entries: [FileEntry]? = nil) {
+        let cwd = normalizedSessionPath(cwd)
         self.persist = persist
         self.state = LockedState(State(
             cwd: cwd,
-            sessionDir: sessionDir,
+            directories: SessionDirectories(cwd: cwd, candidate: sessionDir, persist: persist),
             sessionFile: sessionFile,
             header: nil,
             entries: [],
@@ -973,13 +996,12 @@ public final class SessionManager: Sendable {
             lastWriteError: nil
         ))
         if let sessionFile {
-            loadFromFile(sessionFile)
+            loadFromFile(sessionFile, entries: entries)
         }
     }
 
     public static func create(_ cwd: String, _ sessionDir: String? = nil, sessionId: String? = nil) -> SessionManager {
-        let dir = sessionDir ?? defaultSessionDir(cwd: cwd)
-        return SessionManager(cwd, dir, nil, true, sessionId)
+        SessionManager(cwd, sessionDir, nil, true, sessionId)
     }
 
     /// Copy a complete session into a new session in `targetCwd`.
@@ -988,23 +1010,17 @@ public final class SessionManager: Sendable {
         _ sourcePath: String, _ targetCwd: String, _ sessionDir: String? = nil,
         options: NewSessionOptions? = nil
     ) throws -> SessionManager {
-        let source = URL(fileURLWithPath: (sourcePath as NSString).expandingTildeInPath).standardizedFileURL.path
-        let target = URL(fileURLWithPath: targetCwd).standardizedFileURL.path
+        let source = normalizedSessionPath(sourcePath)
+        let target = normalizedSessionPath(targetCwd)
         let sourceEntries = loadEntriesFromFile(source)
         guard !sourceEntries.isEmpty else { throw SessionManagerError.invalidSessionFile(source) }
         guard sourceEntries.contains(where: { if case .session = $0 { return true }; return false }) else {
             throw SessionManagerError.invalidSessionFile(source)
         }
-        let dir = sessionDir ?? defaultSessionDir(cwd: target)
-        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        if let requested = options?.id {
-            let valid = requested.range(of: "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$", options: .regularExpression) != nil
-            guard valid else { throw SessionManagerError.invalidSessionId }
-        }
+        let dir = SessionDirectories(cwd: target, candidate: sessionDir).effective
         let id = options?.id ?? UUID().uuidString
         let timestamp = isoNow()
-        let fileTimestamp = timestamp.replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: ".", with: "-")
-        let path = URL(fileURLWithPath: dir).appendingPathComponent("\(fileTimestamp)_\(id).jsonl").path
+        let path = try newSessionFilePath(in: dir, timestamp: timestamp, id: id)
         let header = SessionHeader(version: CURRENT_SESSION_VERSION, id: id, timestamp: timestamp,
                                    cwd: target, parentSession: source)
         var lines = [encodeSessionHeader(header)]
@@ -1027,76 +1043,81 @@ public final class SessionManager: Sendable {
             lines.append(contentsOf: knownEntries.map(encodeSessionEntry))
         }
         try writeSessionLines(lines, to: path, createExclusive: true)
-        return SessionManager(target, dir, path, true)
+        return SessionManager(target, sessionDir, path, true)
     }
 
     /// Open a specific session file.
     /// - Parameters:
     ///   - path: Path to session file.
-    ///   - sessionDir: Optional session directory for /new or /branch. If omitted, derives from file's parent.
+    ///   - sessionDir: Directory for new sessions and branches. The default belongs to the effective cwd.
     ///   - cwdOverride: Optional cwd override instead of the session header cwd.
     public static func open(_ path: String, _ sessionDir: String? = nil, _ cwdOverride: String? = nil) -> SessionManager {
+        do {
+            return try openFile(path, sessionDir, cwdOverride, recoverInvalid: true)
+        } catch {
+            let manager = SessionManager(cwdOverride ?? FileManager.default.currentDirectoryPath, sessionDir, nil, true)
+            manager.state.withLock { $0.lastWriteError = String(describing: error) }
+            return manager
+        }
+    }
+
+    private static func openFile(_ path: String, _ sessionDir: String?, _ cwdOverride: String?,
+                                 recoverInvalid: Bool, persist: Bool = true) throws -> SessionManager {
+        let path = normalizedSessionPath(path)
         let entries = loadEntriesFromFile(path)
-        let header = entries.compactMap { entry -> SessionHeader? in
-            if case .session(let header) = entry { return header }
-            return nil
-        }.first
-        let cwd = cwdOverride ?? header?.cwd ?? FileManager.default.currentDirectoryPath
-        let dir = sessionDir ?? URL(fileURLWithPath: path).deletingLastPathComponent().path
+        let cwd: String
+        if let cwdOverride {
+            cwd = cwdOverride
+        } else if case .session(let header)? = entries.first {
+            cwd = header.cwd
+        } else {
+            cwd = FileManager.default.currentDirectoryPath
+        }
 
         // If the file exists but produced no valid entries (empty, or a torn/garbled header
         // line — the most likely casualty of a crash mid-write), recover it. Crucially, do NOT
         // truncate it in place: a single corrupt header line otherwise destroys every intact
         // message below it. Move the suspect file aside first so the history is recoverable.
-        if FileManager.default.fileExists(atPath: path) && entries.isEmpty {
-            let fileSize = ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int) ?? 0
+        var isDirectory: ObjCBool = false
+        if entries.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) {
+            guard !isDirectory.boolValue else { throw SessionManagerError.invalidSessionFile(path) }
+            let attributes = try FileManager.default.attributesOfItem(atPath: path)
+            let fileSize = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
             if fileSize > 0 {
+                guard recoverInvalid else { throw SessionManagerError.invalidSessionFile(path) }
                 let backupPath = "\(path).corrupt-\(Int(Date().timeIntervalSince1970))"
-                try? FileManager.default.moveItem(atPath: path, toPath: backupPath)
+                try FileManager.default.moveItem(atPath: path, toPath: backupPath)
             }
-            let sm = SessionManager(cwd, dir, nil, true)
-            _ = sm.newSession()
-            sm.sessionFile = path
-            sm.rewriteFile()
+            let sm = SessionManager(cwd, sessionDir, path, persist, entries: entries)
+            try sm.rewriteFile()
             return sm
         }
 
-        return SessionManager(cwd, dir, path, true)
+        return SessionManager(cwd, sessionDir, path, persist, entries: entries)
     }
 
     /// Open a session without changing a nonempty file that is not a session.
     public static func openValidated(
         _ path: String, _ sessionDir: String? = nil, _ cwdOverride: String? = nil
     ) throws -> SessionManager {
-        let resolvedPath = (path as NSString).expandingTildeInPath
-        if FileManager.default.fileExists(atPath: resolvedPath) {
-            let attributes = try FileManager.default.attributesOfItem(atPath: resolvedPath)
-            let size = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
-            if size > 0, loadEntriesFromFile(resolvedPath).isEmpty {
-                throw SessionManagerError.invalidSessionFile(resolvedPath)
-            }
-        }
-        return open(resolvedPath, sessionDir, cwdOverride)
+        try openFile(path, sessionDir, cwdOverride, recoverInvalid: false)
     }
 
     public static func continueRecent(_ cwd: String, _ sessionDir: String? = nil) -> SessionManager {
-        let dir = sessionDir ?? defaultSessionDir(cwd: cwd)
-        let defaultDir = getDefaultSessionDir(cwd: cwd)
-        if let mostRecent = findMostRecentSession(dir, cwd: sessionDir != nil && dir != defaultDir ? cwd : nil) {
-            return SessionManager(cwd, dir, mostRecent, true)
-        }
-        return SessionManager(cwd, dir, nil, true)
+        let directories = SessionDirectories.forDiscovery(cwd: cwd, candidate: sessionDir)
+        let mostRecent = findMostRecentSession(directories.effective, cwd: directories.custom == nil ? nil : cwd)
+        return SessionManager(cwd, sessionDir, mostRecent, true)
     }
 
     public static func findById(_ cwd: String, _ id: String, _ sessionDir: String? = nil) -> String? {
-        let dir = sessionDir ?? defaultSessionDir(cwd: cwd)
+        let directories = SessionDirectories.forDiscovery(cwd: cwd, candidate: sessionDir)
+        let dir = directories.effective
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return nil }
         let resolvedCwd = URL(fileURLWithPath: cwd).standardizedFileURL.path
-        let customDir = sessionDir != nil && dir != defaultSessionDir(cwd: cwd)
         for file in files where file.hasSuffix(".jsonl") {
             let path = URL(fileURLWithPath: dir).appendingPathComponent(file).path
             guard let header = readSessionHeaderForDiscovery(path), header.id == id else { continue }
-            if customDir && (header.cwd.isEmpty || URL(fileURLWithPath: header.cwd).standardizedFileURL.path != resolvedCwd) { continue }
+            if directories.custom != nil && (header.cwd.isEmpty || URL(fileURLWithPath: header.cwd).standardizedFileURL.path != resolvedCwd) { continue }
             return path
         }
         return nil
@@ -1107,7 +1128,7 @@ public final class SessionManager: Sendable {
         options: NewSessionOptions? = nil,
         entries: [FileEntry]? = nil
     ) -> SessionManager {
-        let session = SessionManager(cwd, "", nil, false, options?.id)
+        let session = SessionManager(cwd, nil, nil, false, options?.id)
         session.loadEntries(entries ?? [], options: options)
         return session
     }
@@ -1190,6 +1211,19 @@ public final class SessionManager: Sendable {
         return sortedSessions(results)
     }
 
+    private static func listSessionFiles(
+        in directory: String, onProgress: SessionListProgress?,
+        onPartial: @escaping SessionListSnapshotProgress
+    ) async throws -> [SessionInfo] {
+        try Task.checkCancellation()
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return [] }
+        let url = URL(fileURLWithPath: directory)
+        let files = entries.filter { $0.hasSuffix(".jsonl") }.sorted(by: >)
+            .map { url.appendingPathComponent($0).path }
+        return try await loadSessionCandidates(files, interval: 10, prioritizeFirst: false,
+                                               onProgress: onProgress, onPartial: onPartial)
+    }
+
     /// List current-project sessions and publish partial sorted snapshots.
     /// Cancel the calling task to stop scheduling transcript reads. Cancellation throws.
     public static func list(
@@ -1197,17 +1231,14 @@ public final class SessionManager: Sendable {
         onPartial: @escaping SessionListSnapshotProgress
     ) async throws -> [SessionInfo] {
         try Task.checkCancellation()
-        let dir = sessionDir ?? defaultSessionDir(cwd: cwd)
-        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return [] }
-        let files = entries.filter { $0.hasSuffix(".jsonl") }.sorted(by: >)
-            .map { URL(fileURLWithPath: dir).appendingPathComponent($0).path }
-        let filterCwd = sessionDir != nil && dir != defaultSessionDir(cwd: cwd)
+        let directories = SessionDirectories.forDiscovery(cwd: cwd, candidate: sessionDir)
+        let dir = directories.effective
+        let filterCwd = directories.custom != nil
         let resolvedCwd = URL(fileURLWithPath: cwd).standardizedFileURL.path
         let include: @Sendable (SessionInfo) -> Bool = { info in
             !filterCwd || URL(fileURLWithPath: info.cwd).standardizedFileURL.path == resolvedCwd
         }
-        return try await loadSessionCandidates(files, interval: 10, prioritizeFirst: false,
-                                               onProgress: onProgress) { loaded, total, partial in
+        return try await listSessionFiles(in: dir, onProgress: onProgress) { loaded, total, partial in
             onPartial(loaded, total, partial.filter(include))
         }.filter(include)
     }
@@ -1222,15 +1253,30 @@ public final class SessionManager: Sendable {
         _ onProgress: SessionListProgress? = nil,
         onPartial: @escaping SessionListSnapshotProgress
     ) async throws -> [SessionInfo] {
-        try Task.checkCancellation()
-        if let sessionDir = getSessionDirEnvironmentOverride() {
-            return try await list(FileManager.default.currentDirectoryPath, sessionDir, onProgress, onPartial: onPartial)
+        try await listAll(customSessionDir: getSessionDirEnvironmentOverride(), onProgress, onPartial: onPartial)
+    }
+
+    /// List every cwd in a flat custom directory, or every cwd folder in the active profile.
+    /// Cancel the calling task to stop the scan.
+    public static func listAll(
+        customSessionDir: String?, _ onProgress: SessionListProgress? = nil,
+        onPartial: @escaping SessionListSnapshotProgress
+    ) async throws -> [SessionInfo] {
+        if let customSessionDir, !customSessionDir.isEmpty {
+            return try await listSessionFiles(in: normalizedSessionPath(customSessionDir),
+                                              onProgress: onProgress, onPartial: onPartial)
         }
         return try await listAll(inAgentDir: getAgentDir(), onProgress, onPartial: onPartial)
     }
 
     public static func listAll(_ onProgress: SessionListProgress? = nil) async -> [SessionInfo] {
         (try? await listAll(onProgress, onPartial: { _, _, _ in })) ?? []
+    }
+
+    public static func listAll(
+        customSessionDir: String?, _ onProgress: SessionListProgress? = nil
+    ) async -> [SessionInfo] {
+        (try? await listAll(customSessionDir: customSessionDir, onProgress, onPartial: { _, _, _ in })) ?? []
     }
 
     /// List all project folders. Files are scheduled by modification time, newest first.
@@ -1273,17 +1319,22 @@ public final class SessionManager: Sendable {
     public func getCwd() -> String { cwd }
     public func isPersisted() -> Bool { persist }
     public func getSessionDir() -> String { sessionDir }
+    /// The supplied directory when it differs from the default for the effective cwd.
+    public func getCustomSessionDir() -> String? { state.withLock { $0.directories.custom } }
     /// True when this session uses the profile's normal directory for its working directory.
-    public func usesDefaultSessionDir() -> Bool {
-        let safePath = "--" + cwd.replacingOccurrences(of: "\\", with: "-")
-            .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: ":", with: "-") + "--"
-        let expected = URL(fileURLWithPath: getAgentDir()).appendingPathComponent("sessions")
-            .appendingPathComponent(safePath).standardizedFileURL
-        return URL(fileURLWithPath: sessionDir).standardizedFileURL.path == expected.path
-    }
+    public func usesDefaultSessionDir() -> Bool { getCustomSessionDir() == nil }
     public func getSessionId() -> String { sessionId }
     public func getSessionFile() -> String? { sessionFile }
+    /// Return the ID for a file in the effective directory, or the full path for an external file.
+    /// A session without a file on disk has no resume target.
+    public func getResumeTarget() -> String? {
+        state.withLock { st in
+            guard persist, let file = st.sessionFile, FileManager.default.fileExists(atPath: file) else { return nil }
+            let parent = URL(fileURLWithPath: file).deletingLastPathComponent().path
+            return sessionPathsEqual(parent, st.directories.effective) ? st.sessionId : file
+        }
+    }
+
     /// The latest disk write error from a source-compatible append method. Cleared by a successful append.
     public func getLastWriteError() -> String? { state.withLock { $0.lastWriteError } }
     public func getEntryCount() -> Int { state.withLock { $0.byId.count } }
@@ -1311,12 +1362,12 @@ public final class SessionManager: Sendable {
     }
 
     public func setSessionFile(_ path: String, cwdOverride: String? = nil) {
-        sessionDir = URL(fileURLWithPath: path).deletingLastPathComponent().path
-        loadFromFile(path)
-        state.withLock { st in
-            if let header = st.header {
-                st.cwd = cwdOverride ?? header.cwd
-            }
+        do {
+            let opened = try Self.openFile(path, getCustomSessionDir(), cwdOverride, recoverInvalid: false, persist: persist)
+            let replacement = opened.state.withLock { $0 }
+            state.withLock { $0 = replacement }
+        } catch {
+            state.withLock { $0.lastWriteError = String(describing: error) }
         }
     }
 
@@ -1408,12 +1459,10 @@ public final class SessionManager: Sendable {
             st.leafId = nil
 
             if persist {
-                let dir = defaultSessionDir(cwd: st.cwd, sessionDir: st.sessionDir.isEmpty ? nil : st.sessionDir)
-                let fileTimestamp = timestamp.replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: ".", with: "-")
-                let file = URL(fileURLWithPath: dir).appendingPathComponent("\(fileTimestamp)_\(newSessionId).jsonl").path
-                st.sessionFile = file
                 do {
+                    let file = try newSessionFilePath(in: st.directories.effective, timestamp: timestamp, id: newSessionId)
                     try writeSessionLines([encodeSessionHeader(header)], to: file, createExclusive: true)
+                    st.sessionFile = file
                     st.lastWriteError = nil
                     return file
                 } catch {
@@ -1436,16 +1485,16 @@ public final class SessionManager: Sendable {
             let header = SessionHeader(type: "session", version: CURRENT_SESSION_VERSION, id: st.sessionId, timestamp: timestamp, cwd: st.cwd, parentSession: nil)
             st.header = header
             if persist {
-                ensureSessionFileLocked(&st)
-                if let file = st.sessionFile {
-                    do {
+                do {
+                    try ensureSessionFileLocked(&st)
+                    if let file = st.sessionFile {
                         try writeSessionLines([encodeSessionHeader(header)], to: file,
                                               createExclusive: !FileManager.default.fileExists(atPath: file))
                         st.lastWriteError = nil
-                    } catch {
-                        st = previous
-                        st.lastWriteError = String(describing: error)
                     }
+                } catch {
+                    st = previous
+                    st.lastWriteError = String(describing: error)
                 }
             }
         }
@@ -1740,7 +1789,6 @@ public final class SessionManager: Sendable {
     @discardableResult
     private func commitEntryLocked(_ st: inout State, _ entry: SessionEntry, parent: ParentResolution) throws -> SessionEntry {
         let previous = st
-        ensureSessionFileLocked(&st)
 
         var committed = entry
         committed.id = generateId(existing: Set(st.byId.keys))
@@ -1763,6 +1811,7 @@ public final class SessionManager: Sendable {
         }
 
         do {
+            try ensureSessionFileLocked(&st)
             if persist, let sessionFile = st.sessionFile {
                 try writeEntryLocked(&st, committed, sessionFile)
             }
@@ -1802,20 +1851,17 @@ public final class SessionManager: Sendable {
     }
 
     /// Assign a deferred session file (not yet written to disk). Caller holds the state lock.
-    private func ensureSessionFileLocked(_ st: inout State) {
+    private func ensureSessionFileLocked(_ st: inout State) throws {
         guard persist else { return }
         if st.sessionFile == nil {
-            let dir = defaultSessionDir(cwd: st.cwd, sessionDir: st.sessionDir.isEmpty ? nil : st.sessionDir)
             let timestamp = isoNow()
-            let fileTimestamp = timestamp.replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: ".", with: "-")
-            let newSessionFile = URL(fileURLWithPath: dir).appendingPathComponent("\(fileTimestamp)_\(st.sessionId).jsonl").path
-            st.sessionFile = newSessionFile
+            st.sessionFile = try newSessionFilePath(in: st.directories.effective, timestamp: timestamp, id: st.sessionId)
             st.header = SessionHeader(type: "session", version: CURRENT_SESSION_VERSION, id: st.sessionId, timestamp: timestamp, cwd: st.cwd, parentSession: nil)
-            // Don't write to disk yet — deferred until the first assistant message arrives.
+            // The first user or assistant message flushes the buffered entries.
         }
     }
 
-    private func rewriteFile() {
+    private func rewriteFile() throws {
         guard persist else { return }
         // Snapshot header + entries atomically, then write outside the lock (atomic replace).
         let snapshot: (file: String, header: SessionHeader?, entries: [SessionEntry])? = state.withLock { st in
@@ -1831,26 +1877,37 @@ public final class SessionManager: Sendable {
             lines.append(encodeSessionEntry(entry))
         }
         let content = lines.joined(separator: "\n") + "\n"
-        try? content.write(toFile: snapshot.file, atomically: true, encoding: .utf8)
+        try createSessionFileParent(snapshot.file)
+        try content.write(toFile: snapshot.file, atomically: true, encoding: .utf8)
     }
 
-    private func loadFromFile(_ path: String) {
-        var fileEntries = loadEntriesFromFile(path)
+    private func loadFromFile(_ path: String, entries: [FileEntry]? = nil) {
+        var fileEntries = entries ?? loadEntriesFromFile(path)
         let migrated = migrateSessionEntries(&fileEntries)
         state.withLock { st in
+            let header: SessionHeader?
+            if case .session(let stored)? = fileEntries.first {
+                header = stored
+            } else {
+                header = nil
+            }
             st.entries = fileEntries.compactMap { entry -> SessionEntry? in
                 if case .entry(let entry) = entry { return entry }
                 return nil
             }
-            if let headerEntry = fileEntries.first, case .session(let header) = headerEntry {
-                st.header = header
-                st.sessionId = header.id
-            }
+            let loadedHeader = header ?? SessionHeader(version: CURRENT_SESSION_VERSION, id: UUID().uuidString,
+                                                       timestamp: isoNow(), cwd: st.cwd)
+            st.header = loadedHeader
+            st.sessionId = loadedHeader.id
             st.sessionFile = path
             rebuildIndexLocked(&st)
         }
         if migrated {
-            rewriteFile()
+            do {
+                try rewriteFile()
+            } catch {
+                state.withLock { $0.lastWriteError = String(describing: error) }
+            }
         }
     }
 
@@ -1915,6 +1972,32 @@ public func getSessionDirEnvironmentOverride(_ environment: [String: String] = P
     return (value as NSString).expandingTildeInPath
 }
 
+private func normalizedSessionPath(_ path: String) -> String {
+    if path.isEmpty { return FileManager.default.currentDirectoryPath }
+    if path.hasPrefix("file://"), let url = URL(string: path), url.isFileURL {
+        return url.standardized.path
+    }
+    let expanded = (path as NSString).expandingTildeInPath
+    return URL(fileURLWithPath: expanded).standardized.path
+}
+
+private func sessionPathsEqual(_ lhs: String, _ rhs: String) -> Bool {
+    if lhs == rhs { return true }
+    // The cwd directory can still be absent under a symlink to the profile.
+    func resolvedPath(_ path: String) -> String {
+        var url = URL(fileURLWithPath: path).standardized
+        var suffix: [String] = []
+        while url.path != "/", !FileManager.default.fileExists(atPath: url.path) {
+            suffix.append(url.lastPathComponent)
+            url.deleteLastPathComponent()
+        }
+        url = url.resolvingSymlinksInPath()
+        for component in suffix.reversed() { url.appendPathComponent(component) }
+        return url.path
+    }
+    return resolvedPath(lhs) == resolvedPath(rhs)
+}
+
 public func getDefaultSessionDir(cwd: String, sessionDir: String? = nil, agentDir: String? = nil) -> String {
     if let sessionDir, !sessionDir.isEmpty {
         // v0.68.1: expand `~` in `sessionDir` so portable settings.json values
@@ -1927,20 +2010,38 @@ public func getDefaultSessionDir(cwd: String, sessionDir: String? = nil, agentDi
         try? FileManager.default.createDirectory(atPath: sessionDir, withIntermediateDirectories: true)
         return sessionDir
     }
-    let resolvedAgentDir = agentDir ?? getAgentDir()
+    return getProfileSessionDir(cwd: cwd, agentDir: agentDir ?? getAgentDir())
+}
+
+private func getDefaultSessionDirPath(cwd: String, agentDir: String? = nil) -> String {
+    let resolvedAgentDir = normalizedSessionPath(agentDir ?? getAgentDir())
+    let cwd = normalizedSessionPath(cwd)
     let safePath = "--" + cwd.replacingOccurrences(of: "\\", with: "-").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + "--"
-    let dir = URL(fileURLWithPath: resolvedAgentDir).appendingPathComponent("sessions").appendingPathComponent(safePath).path
+    return URL(fileURLWithPath: resolvedAgentDir).appendingPathComponent("sessions").appendingPathComponent(safePath).path
+}
+
+func getProfileSessionDir(cwd: String, agentDir: String) -> String {
+    let dir = getDefaultSessionDirPath(cwd: cwd, agentDir: agentDir)
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     return dir
 }
 
-private func defaultSessionDir(cwd: String, sessionDir: String? = nil) -> String {
-    getDefaultSessionDir(cwd: cwd, sessionDir: sessionDir)
+private func createSessionFileParent(_ path: String) throws {
+    let parent = URL(fileURLWithPath: path).deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+}
+
+private func newSessionFilePath(in directory: String, timestamp: String, id: String) throws -> String {
+    let pattern = #"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\z"#
+    guard id.range(of: pattern, options: .regularExpression) != nil else { throw SessionManagerError.invalidSessionId }
+    let fileTimestamp = timestamp.replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: ".", with: "-")
+    return URL(fileURLWithPath: directory).appendingPathComponent("\(fileTimestamp)_\(id).jsonl").path
 }
 
 /// Write through one descriptor. If an append fails after a partial write, trim back to the
 /// previous byte offset before the next entry can be committed.
 private func writeSessionLines(_ lines: [String], to path: String, createExclusive: Bool) throws {
+    if createExclusive { try createSessionFileParent(path) }
     let data = Data((lines.joined(separator: "\n") + "\n").utf8)
     let flags: Int32 = createExclusive ? (O_WRONLY | O_CREAT | O_EXCL) : O_WRONLY
     let descriptor = Darwin.open(path, flags, 0o600)

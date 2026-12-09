@@ -599,7 +599,8 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
         mergeClientIdentity(getCodingAgentClientIdentity(settingsManager),
                             modelRegistry.clientIdentityProvider?(), hostIdentityProvider?())
     }
-    let sessionManager = options.sessionManager ?? SessionManager.create(cwd, nil, sessionId: options.sessionId)
+    let sessionManager = options.sessionManager ?? SessionManager.create(
+        cwd, getProfileSessionDir(cwd: cwd, agentDir: agentDir), sessionId: options.sessionId)
     time("sessionManager")
 
     if resourceLoader == nil {
