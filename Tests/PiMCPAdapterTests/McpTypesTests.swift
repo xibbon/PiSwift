@@ -113,6 +113,31 @@ struct DirectToolsConfigTests {
 
 @Suite("McpConfig Codable")
 struct McpConfigTests {
+    @Test("Server entries preserve omitted, auto, and pinned protocol modes",
+          arguments: [nil, .auto, .stateless20260728] as [McpProtocolMode?])
+    func protocolModeRoundTrip(mode: McpProtocolMode?) throws {
+        let data = try JSONEncoder().encode(ServerEntry(command: "echo", protocolMode: mode))
+        let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])
+        #expect(fields["protocol"] == mode?.rawValue)
+        #expect(fields["protocolMode"] == nil)
+        let entry = try JSONDecoder().decode(ServerEntry.self, from: data)
+        #expect(entry.protocolMode == mode)
+        #expect(entry.command == "echo")
+    }
+
+    @Test("Invalid protocol values give the same diagnostic at the protocol key",
+          arguments: ["null", "false", "123", "[]", "{}", #""legacy""#])
+    func invalidProtocol(value: String) throws {
+        let json = Data(#"{"mcpServers":{"demo":{"protocol":\#(value)}}}"#.utf8)
+        do {
+            _ = try JSONDecoder().decode(McpConfig.self, from: json)
+            Issue.record("Accepted invalid protocol value \(value)")
+        } catch DecodingError.dataCorrupted(let context) {
+            #expect(context.debugDescription == #"protocol must be "auto" or "2026-07-28""#)
+            #expect(context.codingPath.map(\.stringValue) == ["mcpServers", "demo", "protocol"])
+        }
+    }
+
     @Test("Decode with mcpServers")
     func decodeMcpServers() throws {
         let json = """

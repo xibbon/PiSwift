@@ -162,7 +162,16 @@ public func computeServerHash(_ definition: ServerEntry) -> String {
     if let c = definition.cwd { components["cwd"] = c }
     if let u = definition.url { components["url"] = u }
     if let h = definition.headers { components["headers"] = h }
-    if let a = definition.auth { components["auth"] = a }
+    if let auth = definition.auth {
+        switch auth {
+        case .oauth: components["auth"] = "oauth"
+        case .bearer: components["auth"] = "bearer"
+        case .none: components["auth"] = false
+        }
+    }
+    if definition.protocolMode == .stateless20260728 {
+        components["protocol"] = STATELESS_PROTOCOL_VERSION
+    }
     if let b = definition.bearerToken { components["bearerToken"] = b }
     if let b = definition.bearerTokenEnv { components["bearerTokenEnv"] = b }
     if let e = definition.exposeResources { components["exposeResources"] = e }

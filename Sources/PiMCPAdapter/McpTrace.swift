@@ -40,6 +40,7 @@ public protocol McpTraceSink: Sendable {
 
 actor McpTracingTransport: McpTransport {
     private let base: any McpTransport
+    nonisolated var sendsHeaders: Bool { base.sendsHeaders }
     private let serverName: String
     private let transportName: String
     private let sink: any McpTraceSink
@@ -60,7 +61,11 @@ actor McpTracingTransport: McpTransport {
     }
 
     func send(_ data: Data) async throws {
-        try await base.send(data)
+        try await send(data, options: .init())
+    }
+
+    func send(_ data: Data, options: McpTransportSendOptions) async throws {
+        try await base.send(data, options: options)
         await sink.record(traceEvent(data: data, direction: "outbound"))
     }
 

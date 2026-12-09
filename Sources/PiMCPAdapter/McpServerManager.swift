@@ -70,6 +70,9 @@ public actor McpServerManager {
     private var connections: [String: ServerConnection] = [:]
     private var failures: [String: McpConnectionFailure] = [:]
     private var connectionAttempts: [String: ConnectionAttempt] = [:]
+    private var watches: [String: Task<Void, Never>] = [:]
+    private var pendingRefreshes: [UUID: Set<McpMetadataList>] = [:]
+    private var watchClock = McpMetadataWatchClock.continuous
     private let authorizationProvider: (any McpAuthorizationProvider)?
     private let serverRequestHandler: McpServerRequestHandler?
     private let defaultRequestTimeoutMs: Int?
@@ -78,6 +81,7 @@ public actor McpServerManager {
     private let traceSink: (any McpTraceSink)?
     private let transportFactory: (@Sendable (_ name: String, _ definition: ServerEntry) async throws -> any McpTransport)?
     private var metadataChangedHandler: (@Sendable (_ serverName: String, _ connection: ServerConnection) async -> Void)?
+    private var publishMetadata: (@Sendable (String, ServerConnection) -> Void)?
 
     public init(
         authorizationProvider: (any McpAuthorizationProvider)? = nil,
@@ -105,47 +109,58 @@ public actor McpServerManager {
             return try await attempt.task.value
         }
 
-        connections[name] = ServerConnection(
-            client: McpClient(),
-            status: .connecting
-        )
-
-        let attemptID = UUID()
+        let client = makeClient(name: name, definition: definition)
+        connections[name] = ServerConnection(client: client, status: .connecting)
         let attempt = Task { [weak self] () throws -> ServerConnection in
             guard let self else { throw McpError.transportClosed }
-            return try await self.createConnection(name: name, definition: definition)
+            return try await self.openConnection(name: name, definition: definition, client: client)
         }
-        connectionAttempts[name] = ConnectionAttempt(id: attemptID, task: attempt)
+        connectionAttempts[name] = ConnectionAttempt(id: client.connectionID, task: attempt)
+        return try await attempt.value
+    }
 
+    private func openConnection(name: String, definition: ServerEntry, client: McpClient) async throws -> ServerConnection {
         do {
-            let conn = try await attempt.value
-            guard connectionAttempts[name]?.id == attemptID else {
-                await conn.client.close()
-                throw McpError.transportClosed
-            }
+            let conn = try await createConnection(name: name, definition: definition, client: client)
+            let stateless = await client.negotiatedProtocolVersion() == STATELESS_PROTOCOL_VERSION
+            let lists = stateless ? await McpMetadataList.advertisedChanges(client: client, definition: definition) : []
+            guard await client.isConnected(), connections[name]?.status == .connecting,
+                  connectionAttempts[name]?.id == client.connectionID else { throw McpError.transportClosed }
             connections[name] = conn
+            publishMetadata?(name, conn)
             failures.removeValue(forKey: name)
             connectionAttempts.removeValue(forKey: name)
+            if !lists.isEmpty {
+                watches[name] = Task { [weak self, watchClock] in
+                    await watchMcpMetadata(lists, client: client, clock: watchClock) { [weak self] in
+                        await self?.isCurrent(name: name, clientID: client.connectionID) == true
+                    } refresh: { [weak self] lists in
+                        await self?.queueRefresh(name: name, clientID: client.connectionID, lists: lists)
+                    }
+                }
+            }
             return conn
         } catch {
-            if connectionAttempts[name]?.id == attemptID {
+            if connectionAttempts[name]?.id == client.connectionID {
                 connectionAttempts.removeValue(forKey: name)
                 connections.removeValue(forKey: name)
+                let message = String(describing: error)
+                failures[name] = McpConnectionFailure(
+                    message: message,
+                    needsAuthorization: definition.auth == .oauth && message.contains("authorization provider")
+                )
             }
-            let message = String(describing: error)
-            failures[name] = McpConnectionFailure(
-                message: message,
-                needsAuthorization: definition.auth == .oauth && message.contains("authorization provider")
-            )
+            await client.close()
             throw error
         }
     }
 
     public func close(name: String) async {
         connectionAttempts.removeValue(forKey: name)?.task.cancel()
-        guard let conn = connections[name] else { return }
+        watches.removeValue(forKey: name)?.cancel()
+        guard let conn = connections.removeValue(forKey: name) else { return }
+        pendingRefreshes.removeValue(forKey: conn.client.connectionID)
         await conn.client.close()
-        connections.removeValue(forKey: name)
     }
 
     public func closeAll() async {
@@ -153,10 +168,20 @@ public actor McpServerManager {
             attempt.task.cancel()
         }
         connectionAttempts.removeAll()
-        for (_, conn) in connections {
-            await conn.client.close()
-        }
+        for watch in watches.values { watch.cancel() }
+        watches.removeAll()
+        pendingRefreshes.removeAll()
+        let closing = connections.values
         connections.removeAll()
+        for conn in closing { await conn.client.close() }
+    }
+
+    func setMetadataWatchClock(_ clock: McpMetadataWatchClock) {
+        watchClock = clock
+    }
+
+    deinit {
+        for watch in watches.values { watch.cancel() }
     }
 
     public func getConnection(name: String) -> ServerConnection? {
@@ -187,7 +212,8 @@ public actor McpServerManager {
         do {
             return try await operation(connection.client)
         } catch {
-            guard connection.hasSessionIdentifier, isTerminatedHttpSession(error) else { throw error }
+            guard connection.hasSessionIdentifier, isTerminatedHttpSession(error),
+                  isCurrent(name: name, clientID: connection.client.connectionID) else { throw error }
             let fresh = try await reconnect(name: name, definition: definition)
             return try await operation(fresh.client)
         }
@@ -232,57 +258,84 @@ public actor McpServerManager {
         metadataChangedHandler = handler
     }
 
-    private func refreshMetadata(name: String) async {
-        guard var connection = connections[name],
-              connection.status == .connected,
-              let definition = connection.definition else { return }
-        do {
-            connection.tools = try await connection.client.listAllTools()
-            connection.resources = await fetchResources(connection.client, definition: definition)
-            if await connection.client.supportsServerCapability("prompts") {
-                do {
-                    connection.prompts = try await connection.client.listAllPrompts()
-                    connection.promptDiscoveryFailed = false
-                } catch {
-                    connection.promptDiscoveryFailed = true
-                }
-            } else {
-                connection.prompts = []
-                connection.promptDiscoveryFailed = false
+    // Publish the cache in connection order, before the actor can accept a new refresh.
+    func setMetadataPublisher(_ publisher: @escaping @Sendable (String, ServerConnection) -> Void) {
+        publishMetadata = publisher
+    }
+
+    private func isCurrent(name: String, clientID: UUID) -> Bool {
+        connections[name]?.client.connectionID == clientID && connections[name]?.status == .connected
+    }
+
+    private func notification(_ list: McpMetadataList, name: String, clientID: UUID) async {
+        guard isCurrent(name: name, clientID: clientID), let client = connections[name]?.client else { return }
+        let stateless = await client.negotiatedProtocolVersion() == STATELESS_PROTOCOL_VERSION
+        queueRefresh(name: name, clientID: clientID, lists: stateless ? [list] : Set(McpMetadataList.allCases))
+    }
+
+    private func queueRefresh(name: String, clientID: UUID, lists: Set<McpMetadataList>) {
+        guard isCurrent(name: name, clientID: clientID) else { return }
+        if pendingRefreshes[clientID] != nil {
+            pendingRefreshes[clientID]?.formUnion(lists)
+            return
+        }
+        pendingRefreshes[clientID] = lists
+        // Let the receive loop read the list responses while this task waits for them.
+        Task { await refreshMetadata(name: name, clientID: clientID) }
+    }
+
+    private func refreshMetadata(name: String, clientID: UUID) async {
+        defer { pendingRefreshes.removeValue(forKey: clientID) }
+        while isCurrent(name: name, clientID: clientID),
+              let lists = pendingRefreshes[clientID], !lists.isEmpty,
+              var snapshot = connections[name], let definition = snapshot.definition {
+            pendingRefreshes[clientID] = []
+            do {
+                try await loadMetadata(lists, into: &snapshot, definition: definition)
+                guard isCurrent(name: name, clientID: clientID), var current = connections[name] else { return }
+                current.tools = snapshot.tools
+                current.resources = snapshot.resources
+                current.prompts = snapshot.prompts
+                current.promptDiscoveryFailed = snapshot.promptDiscoveryFailed
+                connections[name] = current
+                publishMetadata?(name, current)
+                await metadataChangedHandler?(name, current)
+            } catch {
+                guard isCurrent(name: name, clientID: clientID) else { return }
+                failures[name] = McpConnectionFailure(message: String(describing: error))
             }
-            connections[name] = connection
-            await metadataChangedHandler?(name, connection)
-        } catch {
-            failures[name] = McpConnectionFailure(message: String(describing: error))
         }
     }
 
     private func markConnectionClosed(name: String, connectionID: UUID) {
         guard var connection = connections[name], connection.client.connectionID == connectionID else { return }
+        watches.removeValue(forKey: name)?.cancel()
+        pendingRefreshes.removeValue(forKey: connectionID)
         connection.status = .disconnected
         connections[name] = connection
     }
 
-    private func createConnection(name: String, definition: ServerEntry) async throws -> ServerConnection {
-        try Task.checkCancellation()
-        let baseTransport = try await createTransport(name: name, definition: definition)
+    private func makeClient(name: String, definition: ServerEntry) -> McpClient {
         let connectionID = UUID()
-        let client = McpClient(
+        return McpClient(
             connectionID: connectionID,
             requestTimeoutMs: resolvedRequestTimeoutMs(definition),
             serverRequestHandler: serverRequestHandler,
             serverNotificationHandler: { [weak self] method, _ in
-                guard method == "notifications/tools/list_changed"
-                    || method == "notifications/resources/list_changed"
-                    || method == "notifications/prompts/list_changed" else { return }
-                await self?.refreshMetadata(name: name)
+                guard let list = McpMetadataList(notification: method) else { return }
+                await self?.notification(list, name: name, clientID: connectionID)
             },
             connectionClosedHandler: { [weak self] in
                 await self?.markConnectionClosed(name: name, connectionID: connectionID)
             },
-            capabilities: clientCapabilities
+            capabilities: clientCapabilities,
+            protocolMode: definition.protocolMode ?? .auto
         )
+    }
 
+    private func createConnection(name: String, definition: ServerEntry, client: McpClient) async throws -> ServerConnection {
+        try Task.checkCancellation()
+        let baseTransport = try await createTransport(name: name, definition: definition)
         let transport: any McpTransport
         if definition.trace ?? traceSettings?.enabled == true, let traceSink {
             transport = McpTracingTransport(
@@ -297,46 +350,38 @@ public actor McpServerManager {
         try await client.connect(transport: transport)
         try Task.checkCancellation()
 
-        let tools = try await client.listAllTools()
-        let resources = await fetchResources(client, definition: definition)
-        // Prompt support is optional. A server that does not advertise it
-        // must remain usable for tools and resources. An advertised prompt
-        // list failure is retained so the metadata cache is not erased.
-        let prompts: [McpPrompt]
-        let promptDiscoveryFailed: Bool
-        if await client.supportsServerCapability("prompts") {
-            do {
-                prompts = try await client.listAllPrompts()
-                promptDiscoveryFailed = false
-            } catch {
-                prompts = []
-                promptDiscoveryFailed = true
-            }
-        } else {
-            prompts = []
-            promptDiscoveryFailed = false
-        }
-        let instructions = await client.serverInstructions()
-        let hasSessionIdentifier: Bool
-        if let sessionTransport = baseTransport as? any McpSessionAwareTransport {
-            hasSessionIdentifier = await sessionTransport.hasSessionIdentifier()
-        } else {
-            hasSessionIdentifier = false
+        var connection = ServerConnection(client: client, definition: definition)
+        try await loadMetadata(Set(McpMetadataList.allCases), into: &connection, definition: definition)
+        connection.instructions = await client.serverInstructions()
+        if await client.negotiatedProtocolVersion() != STATELESS_PROTOCOL_VERSION,
+           let sessionTransport = baseTransport as? any McpSessionAwareTransport {
+            connection.hasSessionIdentifier = await sessionTransport.hasSessionIdentifier()
         }
         try Task.checkCancellation()
+        connection.lastUsedAt = Date()
+        return connection
+    }
 
-        return ServerConnection(
-            client: client,
-            definition: definition,
-            tools: tools,
-            resources: resources,
-            prompts: prompts,
-            promptDiscoveryFailed: promptDiscoveryFailed,
-            instructions: instructions,
-            hasSessionIdentifier: hasSessionIdentifier,
-            lastUsedAt: Date(),
-            status: .connected
-        )
+    private func loadMetadata(_ lists: Set<McpMetadataList>, into connection: inout ServerConnection,
+                              definition: ServerEntry) async throws {
+        let client = connection.client
+        if lists.contains(.tools) {
+            let stateless = await client.negotiatedProtocolVersion() == STATELESS_PROTOCOL_VERSION
+            let hasTools = await client.supportsServerCapability("tools")
+            connection.tools = !stateless || hasTools ? try await client.listAllTools() : []
+        }
+        if lists.contains(.resources) {
+            connection.resources = await fetchResources(client, definition: definition)
+        }
+        if lists.contains(.prompts), await client.supportsServerCapability("prompts") {
+            do {
+                connection.prompts = try await client.listAllPrompts()
+                connection.promptDiscoveryFailed = false
+            } catch {
+                // Keep the last prompt list until discovery succeeds.
+                connection.promptDiscoveryFailed = true
+            }
+        }
     }
 
     public func allConnectionNames() -> [String] {
@@ -462,12 +507,19 @@ public actor McpServerManager {
 }
 
 private func isTerminatedHttpSession(_ error: any Error) -> Bool {
+    if error is McpSessionExpiredError { return true }
+    func sessionEnded(code: Double, message: String) -> Bool {
+        code == -32_000 && (message == "Server not initialized" || message == "Bad Request: Server not initialized")
+    }
+    if let response = error as? McpRPCResponseError {
+        return sessionEnded(code: response.code, message: response.message)
+    }
     guard let error = error as? McpError else { return false }
     switch error {
     case .protocolError(let message):
         return message.hasPrefix("HTTP 404:")
     case .rpcError(let code, let message):
-        return code == -32_000 && (message == "Server not initialized" || message == "Bad Request: Server not initialized")
+        return sessionEnded(code: Double(code), message: message)
     default:
         return false
     }

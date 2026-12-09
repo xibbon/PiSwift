@@ -7,9 +7,9 @@ protocol McpSessionAwareTransport: McpTransport {
     func hasSessionIdentifier() async -> Bool
 }
 
-/// Uses the shared Streamable HTTP transport, then falls back to the older
-/// HTTP+SSE endpoint protocol when the server rejects the initial POST.
+/// Uses legacy HTTP+SSE if a server without a session rejects initialize with 404 or 405.
 public actor HttpTransport: McpSessionAwareTransport {
+    public nonisolated var sendsHeaders: Bool { streamable.sendsHeaders }
     private let url: URL
     private let headers: [String: String]
     private let session: URLSession
@@ -17,6 +17,7 @@ public actor HttpTransport: McpSessionAwareTransport {
     private var started = false
     private var isClosed = false
     private var usingLegacy = false
+    private var protocolVersion: String?
     private var receiveError: (any Error)?
     private var pendingResponses: [CheckedContinuation<Data, any Error>] = []
     private var receivedMessages: [Data] = []
@@ -41,25 +42,38 @@ public actor HttpTransport: McpSessionAwareTransport {
     }
 
     public func setProtocolVersion(_ version: String) async {
+        protocolVersion = version
+        if usingLegacy && version == STATELESS_PROTOCOL_VERSION {
+            usingLegacy = false
+            legacySSETask?.cancel()
+            failLegacyEndpoint(McpError.aborted)
+        }
         await streamable.setProtocolVersion(version)
     }
 
     public func send(_ data: Data) async throws {
+        try await send(data, options: .init())
+    }
+
+    public func send(_ data: Data, options: McpTransportSendOptions) async throws {
         guard !isClosed else { throw McpError.transportClosed }
         if !started { try await start() }
         if usingLegacy {
-            try await sendLegacySSEMessage(data)
+            try await sendLegacySSEMessage(data, signal: options.signal)
             return
         }
         do {
-            try await streamable.send(data)
+            try await streamable.send(data, options: options)
         } catch let error as McpHTTPError {
             guard (error.status == 404 || error.status == 405),
-                  !(await streamable.hasSessionIdentifier()) else { throw error }
+                  !(await streamable.hasSessionIdentifier()),
+                  protocolVersion == nil, !usingLegacy, !isClosed,
+                  (try? JSONDecoder().decode(JsonRpcRequest.self, from: data))?.method == "initialize"
+            else { throw error }
+            guard options.signal?.isCancelled != true else { throw McpError.aborted }
             usingLegacy = true
-            await streamable.close()
             try await establishLegacySSEEndpoint()
-            try await sendLegacySSEMessage(data)
+            try await sendLegacySSEMessage(data, signal: options.signal, initializing: true)
         }
     }
 
@@ -193,8 +207,9 @@ public actor HttpTransport: McpSessionAwareTransport {
         }
     }
 
-    private func sendLegacySSEMessage(_ data: Data) async throws {
-        guard let legacyMessageURL else { throw McpError.transportClosed }
+    private func sendLegacySSEMessage(_ data: Data, signal: CancellationToken?, initializing: Bool = false) async throws {
+        guard !isClosed, usingLegacy, let legacyMessageURL else { throw McpError.transportClosed }
+        guard signal?.isCancelled != true else { throw McpError.aborted }
         var request = URLRequest(url: legacyMessageURL)
         request.httpMethod = "POST"
         request.httpBody = data
@@ -209,6 +224,9 @@ public actor HttpTransport: McpSessionAwareTransport {
         }
         guard (200..<300).contains(response.statusCode) else {
             let body = String(data: responseData, encoding: .utf8) ?? ""
+            if initializing && response.statusCode == 400 {
+                throw McpHTTPError(status: 400, body: body, message: "HTTP 400: \(body)")
+            }
             throw McpError.protocolError("HTTP \(response.statusCode): \(body)")
         }
         guard !responseData.isEmpty else { return }
@@ -221,6 +239,7 @@ public actor HttpTransport: McpSessionAwareTransport {
     }
 
     private func handleSSEEvent(name: String?, data: String) {
+        guard usingLegacy && !isClosed else { return }
         if name == "endpoint" {
             guard let endpoint = URL(string: data, relativeTo: url)?.absoluteURL else {
                 failLegacyEndpoint(McpError.protocolError("Legacy MCP SSE server returned an invalid message endpoint"))

@@ -26,6 +26,14 @@ public struct ServerEntry: Codable, Sendable {
     public var debug: Bool?
     public var trace: Bool?
     public var disabled: Bool?
+    public var protocolMode: McpProtocolMode?
+
+    private enum CodingKeys: String, CodingKey {
+        case command, args, socket, env, cwd, url, headers, auth, bearerToken, bearerTokenEnv
+        case oauth, lifecycle, idleTimeout, requestTimeoutMs, exposeResources, directTools
+        case includeTools, excludeTools, debug, trace, disabled
+        case protocolMode = "protocol"
+    }
 
     public init(
         command: String? = nil, args: [String]? = nil, socket: String? = nil,
@@ -45,6 +53,62 @@ public struct ServerEntry: Codable, Sendable {
         self.requestTimeoutMs = requestTimeoutMs; self.exposeResources = exposeResources
         self.directTools = directTools; self.includeTools = includeTools; self.excludeTools = excludeTools
         self.debug = debug; self.trace = trace; self.disabled = disabled
+    }
+
+    public init(
+        command: String? = nil, args: [String]? = nil, socket: String? = nil,
+        env: [String: String]? = nil, cwd: String? = nil,
+        url: String? = nil, headers: [String: String]? = nil, auth: McpAuthMode? = nil,
+        bearerToken: String? = nil, bearerTokenEnv: String? = nil,
+        oauth: OAuthConfiguration? = nil, lifecycle: String? = nil, idleTimeout: Int? = nil,
+        requestTimeoutMs: Int? = nil, exposeResources: Bool? = nil,
+        directTools: DirectToolsConfig? = nil, includeTools: [String]? = nil,
+        excludeTools: [String]? = nil, debug: Bool? = nil, trace: Bool? = nil,
+        disabled: Bool? = nil, protocolMode: McpProtocolMode?
+    ) {
+        self.init(
+            command: command, args: args, socket: socket, env: env, cwd: cwd,
+            url: url, headers: headers, auth: auth, bearerToken: bearerToken,
+            bearerTokenEnv: bearerTokenEnv, oauth: oauth, lifecycle: lifecycle,
+            idleTimeout: idleTimeout, requestTimeoutMs: requestTimeoutMs, exposeResources: exposeResources,
+            directTools: directTools, includeTools: includeTools, excludeTools: excludeTools,
+            debug: debug, trace: trace, disabled: disabled
+        )
+        self.protocolMode = protocolMode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if container.contains(.protocolMode) {
+            guard let mode = try? container.decode(McpProtocolMode.self, forKey: .protocolMode) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .protocolMode, in: container,
+                    debugDescription: "protocol must be \"auto\" or \"\(STATELESS_PROTOCOL_VERSION)\""
+                )
+            }
+            protocolMode = mode
+        }
+        command = try container.decodeIfPresent(String.self, forKey: .command)
+        args = try container.decodeIfPresent([String].self, forKey: .args)
+        socket = try container.decodeIfPresent(String.self, forKey: .socket)
+        env = try container.decodeIfPresent([String: String].self, forKey: .env)
+        cwd = try container.decodeIfPresent(String.self, forKey: .cwd)
+        url = try container.decodeIfPresent(String.self, forKey: .url)
+        headers = try container.decodeIfPresent([String: String].self, forKey: .headers)
+        auth = try container.decodeIfPresent(McpAuthMode.self, forKey: .auth)
+        bearerToken = try container.decodeIfPresent(String.self, forKey: .bearerToken)
+        bearerTokenEnv = try container.decodeIfPresent(String.self, forKey: .bearerTokenEnv)
+        oauth = try container.decodeIfPresent(OAuthConfiguration.self, forKey: .oauth)
+        lifecycle = try container.decodeIfPresent(String.self, forKey: .lifecycle)
+        idleTimeout = try container.decodeIfPresent(Int.self, forKey: .idleTimeout)
+        requestTimeoutMs = try container.decodeIfPresent(Int.self, forKey: .requestTimeoutMs)
+        exposeResources = try container.decodeIfPresent(Bool.self, forKey: .exposeResources)
+        directTools = try container.decodeIfPresent(DirectToolsConfig.self, forKey: .directTools)
+        includeTools = try container.decodeIfPresent([String].self, forKey: .includeTools)
+        excludeTools = try container.decodeIfPresent([String].self, forKey: .excludeTools)
+        debug = try container.decodeIfPresent(Bool.self, forKey: .debug)
+        trace = try container.decodeIfPresent(Bool.self, forKey: .trace)
+        disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled)
     }
 }
 

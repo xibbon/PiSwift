@@ -13,6 +13,7 @@ final class McpExtensionState: Sendable {
     let promptMetadata: LockedState<[String: [PromptMetadata]]>
     let metadataCache: LockedState<MetadataCache>
     let metadataStore: any McpMetadataStore
+    let pendingSave = LockedState<Task<Void, Never>?>(nil)
     let outputStore: any McpOutputStore
     let config: McpConfig
     let failureTracker: LockedState<[String: Date]>
@@ -387,10 +388,6 @@ private func executeToolCall(
             if definition.lifecycle == "lazy-keep-alive" {
                 await state.lifecycle.markKeepAlive(name: serverName, definition: definition)
             }
-            // Update metadata
-            if let conn = await state.manager.getConnection(name: serverName) {
-                updateToolMetadata(state: state, serverName: serverName, connection: conn, definition: definition)
-            }
         }
 
         await state.manager.touch(name: serverName)
@@ -461,8 +458,6 @@ private func executeConnect(serverName: String, state: McpExtensionState) async 
         if definition.lifecycle == "lazy-keep-alive" {
             await state.lifecycle.markKeepAlive(name: serverName, definition: definition)
         }
-        updateToolMetadata(state: state, serverName: serverName, connection: conn, definition: definition)
-
         // Clear failure tracker
         state.failureTracker.withLock { $0.removeValue(forKey: serverName) }
 
@@ -816,8 +811,8 @@ func initializeMcp(
         toolSurfaceChangedHandler: toolSurfaceChangedHandler
     )
 
-    await manager.setMetadataChangedHandler { serverName, connection in
-        guard let definition = config.mcpServers[serverName] else { return }
+    await manager.setMetadataPublisher { [weak state] serverName, connection in
+        guard let state, let definition = connection.definition else { return }
         updateToolMetadata(state: state, serverName: serverName, connection: connection, definition: definition)
     }
 
@@ -868,8 +863,7 @@ func initializeMcp(
             group.addTask {
                 guard let definition = config.mcpServers[name] else { return }
                 do {
-                    let conn = try await manager.connect(name: name, definition: definition)
-                    updateToolMetadata(state: state, serverName: name, connection: conn, definition: definition)
+                    _ = try await manager.connect(name: name, definition: definition)
                 } catch {
                     fputs("[mcp] Failed to connect to \"\(name)\": \(error)\n", stderr)
                 }
@@ -879,17 +873,9 @@ func initializeMcp(
     }
 
     // Set lifecycle callbacks
-    await lifecycle.setCallbacks(
-        onReconnect: { name in
-            guard let definition = config.mcpServers[name] else { return }
-            if let conn = await manager.getConnection(name: name) {
-                updateToolMetadata(state: state, serverName: name, connection: conn, definition: definition)
-            }
-        },
-        onIdleShutdown: { name in
-            fputs("[mcp] Idle shutdown: \(name)\n", stderr)
-        }
-    )
+    await lifecycle.setIdleShutdownHandler { name in
+        fputs("[mcp] Idle shutdown: \(name)\n", stderr)
+    }
 
     await lifecycle.startHealthChecks()
 
@@ -1001,7 +987,13 @@ func updateToolMetadata(state: McpExtensionState, serverName: String, connection
         cache.servers[serverName] = entry
         return cache
     }
-    Task { await state.metadataStore.save(cache) }
+    state.pendingSave.withLock { pending in
+        let previous = pending
+        pending = Task { [store = state.metadataStore] in
+            await previous?.value
+            await store.save(cache)
+        }
+    }
     if let notify = state.toolSurfaceChangedHandler.withLock({ $0 }) {
         Task { await notify() }
     }
@@ -1020,6 +1012,7 @@ func resolveCachedPrompts(config: McpConfig, cache: MetadataCache?, prefix: Stri
 }
 
 func flushMetadataCache(_ state: McpExtensionState) async {
+    await state.pendingSave.withLock { $0 }?.value
     await state.metadataStore.save(state.metadataCache.withLock { $0 })
 }
 
@@ -1184,11 +1177,7 @@ private func buildPromptsText(state: McpExtensionState, serverName: String?) -> 
 // MARK: - Lifecycle Manager callback setter
 
 extension McpLifecycleManager {
-    func setCallbacks(
-        onReconnect: @escaping @Sendable (String) async -> Void,
-        onIdleShutdown: @escaping @Sendable (String) async -> Void
-    ) {
-        self.onReconnect = onReconnect
-        self.onIdleShutdown = onIdleShutdown
+    func setIdleShutdownHandler(_ handler: @escaping @Sendable (String) async -> Void) {
+        onIdleShutdown = handler
     }
 }

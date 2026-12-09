@@ -21,6 +21,17 @@ struct MetadataCacheTests {
         #expect(computeServerHash(e1) != computeServerHash(e2))
     }
 
+    @Test("Pinning the protocol invalidates cached metadata", arguments: [nil, .bearer] as [McpAuthMode?])
+    func protocolChangesHash(auth: McpAuthMode?) {
+        var server = ServerEntry(url: "https://mcp.test", auth: auth)
+        let original = computeServerHash(server)
+        #expect(!original.isEmpty)
+        server.protocolMode = .auto
+        #expect(computeServerHash(server) == original)
+        server.protocolMode = .stateless20260728
+        #expect(computeServerHash(server) != original)
+    }
+
     @Test("Runtime-only fields don't affect hash")
     func hashIgnoresRuntimeFields() {
         let e1 = ServerEntry(command: "npx", args: ["-y", "test"], lifecycle: "lazy", idleTimeout: 5, debug: true)

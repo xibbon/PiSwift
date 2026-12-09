@@ -145,8 +145,8 @@ public actor McpAdapterRuntime {
         startTask?.cancel()
         startTask = nil
         guard let state else { return }
-        await flushMetadataCache(state)
         await state.lifecycle.gracefulShutdown()
+        await flushMetadataCache(state)
         self.state = nil
     }
 
@@ -232,7 +232,6 @@ public actor McpAdapterRuntime {
         if definition.lifecycle == "lazy-keep-alive" {
             await state.lifecycle.markKeepAlive(name: serverName, definition: definition)
         }
-        updateToolMetadata(state: state, serverName: serverName, connection: connection, definition: definition)
         return McpServerStatusSnapshot(
             name: serverName,
             status: .connected,
@@ -258,7 +257,6 @@ public actor McpAdapterRuntime {
         if definition.lifecycle == "lazy-keep-alive" {
             await state.lifecycle.markKeepAlive(name: serverName, definition: definition)
         }
-        updateToolMetadata(state: state, serverName: serverName, connection: connection, definition: definition)
         return McpServerStatusSnapshot(
             name: serverName,
             status: .connected,
