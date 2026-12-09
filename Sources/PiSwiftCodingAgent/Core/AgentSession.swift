@@ -737,14 +737,21 @@ public final class AgentSession: Sendable {
         set { state.withLock { $0.eventListeners = newValue } }
     }
 
-    private var steeringMessages: [String] {
-        get { state.withLock { $0.steeringMessages } }
-        set { state.withLock { $0.steeringMessages = newValue } }
+    private func appendSteering(_ text: String) {
+        state.withLock { $0.steeringMessages.append(text) }
     }
 
-    private var followUpMessages: [String] {
-        get { state.withLock { $0.followUpMessages } }
-        set { state.withLock { $0.followUpMessages = newValue } }
+    private func appendFollowUp(_ text: String) {
+        state.withLock { $0.followUpMessages.append(text) }
+    }
+
+    private func takeQueuedMessages() -> (steering: [String], followUp: [String]) {
+        state.withLock { current in
+            let messages = (current.steeringMessages, current.followUpMessages)
+            current.steeringMessages.removeAll()
+            current.followUpMessages.removeAll()
+            return messages
+        }
     }
 
     private var pendingNextTurnMessages: [HookMessage] {
@@ -2260,7 +2267,7 @@ public final class AgentSession: Sendable {
     }
 
     public var pendingMessageCount: Int {
-        steeringMessages.count + followUpMessages.count
+        state.withLock { $0.steeringMessages.count + $0.followUpMessages.count }
     }
 
     public var scopedModels: [ScopedModel] {
@@ -3144,13 +3151,13 @@ public final class AgentSession: Sendable {
     /// Compatibility entry point for callers that queue synchronously.
     public func steer(_ text: String, images: [ImageContent]? = nil) {
         let expandedText = expandPromptText(text)
-        steeringMessages.append(expandedText)
+        appendSteering(expandedText)
         agent.steer(buildQueuedUserMessage(text: expandedText, images: images))
     }
 
     public func followUp(_ text: String) {
         let expandedText = expandPromptText(text)
-        followUpMessages.append(expandedText)
+        appendFollowUp(expandedText)
         agent.followUp(buildUserMessage(text: expandedText, images: nil))
     }
 
@@ -3159,7 +3166,7 @@ public final class AgentSession: Sendable {
     public func steer(_ text: String, images: [ImageContent]? = nil, source: HookInputSource) async -> QueuedInputDisposition {
         guard let input = await processInput(text, images: images, source: source, behavior: .steer) else { return .handled }
         let expandedText = expandPromptText(input.text)
-        steeringMessages.append(expandedText)
+        appendSteering(expandedText)
         agent.steer(buildQueuedUserMessage(text: expandedText, images: input.images))
         return .queued
     }
@@ -3169,7 +3176,7 @@ public final class AgentSession: Sendable {
     public func followUp(_ text: String, images: [ImageContent]? = nil, source: HookInputSource) async -> QueuedInputDisposition {
         guard let input = await processInput(text, images: images, source: source, behavior: .followUp) else { return .handled }
         let expandedText = expandPromptText(input.text)
-        followUpMessages.append(expandedText)
+        appendFollowUp(expandedText)
         agent.followUp(buildQueuedUserMessage(text: expandedText, images: input.images))
         return .queued
     }
@@ -3263,10 +3270,10 @@ public final class AgentSession: Sendable {
             }
             let text = expand ? expandPromptText(content) : content
             if options?.deliverAs == .followUp {
-                followUpMessages.append(text)
+                appendFollowUp(text)
                 agent.followUp(buildUserMessage(text: text, images: nil))
             } else {
-                steeringMessages.append(text)
+                appendSteering(text)
                 agent.steer(buildUserMessage(text: text, images: nil))
             }
         } else {
@@ -3275,12 +3282,9 @@ public final class AgentSession: Sendable {
     }
 
     public func clearQueue() -> (steering: [String], followUp: [String]) {
-        let steering = steeringMessages
-        let follow = followUpMessages
-        steeringMessages.removeAll()
-        followUpMessages.removeAll()
+        let messages = takeQueuedMessages()
         agent.clearAllQueues()
-        return (steering, follow)
+        return messages
     }
 
     public func abort() async {
@@ -3414,6 +3418,9 @@ public final class AgentSession: Sendable {
     }
 
     public func newSession(_ options: NewSessionOptions? = nil) async -> Bool {
+        if let id = options?.id {
+            do { try SessionManager.validateSessionId(id) } catch { return false }
+        }
         let previousSession = sessionFile
         if let hookRunner = _hookRunner, hookRunner.hasHandlers("session_before_switch") {
             if let result = await hookRunner.emit(SessionBeforeSwitchEvent(reason: .new)) as? SessionBeforeSwitchResult,
@@ -3428,10 +3435,13 @@ public final class AgentSession: Sendable {
             return false
         }
         await cleanupOutgoingSession(sessionId)
-        _ = sessionManager.newSession(options)
+        do {
+            try sessionManager.newSessionChecked(options)
+        } catch {
+            return false
+        }
         agent.sessionId = sessionManager.getSessionId()
-        steeringMessages.removeAll()
-        followUpMessages.removeAll()
+        _ = takeQueuedMessages()
         pendingNextTurnMessages.removeAll()
         await refreshCreationDiagnostics()
         if let hookRunner = _hookRunner {
@@ -3457,8 +3467,7 @@ public final class AgentSession: Sendable {
             return false
         }
         await cleanupOutgoingSession(sessionId)
-        steeringMessages.removeAll()
-        followUpMessages.removeAll()
+        _ = takeQueuedMessages()
         pendingNextTurnMessages.removeAll()
         sessionManager.setSessionFile(sessionPath, cwdOverride: cwdOverride)
         agent.sessionId = sessionManager.getSessionId()
@@ -4276,7 +4285,7 @@ public final class AgentSession: Sendable {
         for prompt in prompts {
             if isStreaming {
                 let text = expandPromptText(prompt.text, expandSlashCommands: prompt.options?.expandSlashCommands ?? prompt.options?.expandPromptTemplates ?? true, expandPromptTemplates: prompt.options?.expandPromptTemplates ?? true)
-                steeringMessages.append(text)
+                appendSteering(text)
                 agent.steer(buildQueuedUserMessage(text: text, images: prompt.options?.images))
                 await prompt.completion.succeed()
                 continue

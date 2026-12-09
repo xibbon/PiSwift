@@ -216,6 +216,23 @@ struct StatelessConnectionTests {
         #expect(await peer.closes == 1)
     }
 
+    @Test(arguments: [Int?.none, 0, -1])
+    func nonpositiveTimeoutStillBoundsInitialize(connectTimeout: Int?) async {
+        let peer = ConnectionPeer(initialize: .silent)
+        let client = McpClient.$defaultOpeningTimeoutMs.withValue(25) {
+            McpClient(requestTimeoutMs: 0, connectTimeoutMs: connectTimeout)
+        }
+        // Close the silent peer if the client fails to set a timer.
+        let watchdog = Task {
+            try await Task.sleep(for: .milliseconds(350))
+            await peer.close()
+        }
+        defer { watchdog.cancel() }
+        let error: McpError = connectTimeout == nil ? .timeout : .requestTimeout(25)
+        await #expect(throws: error) { try await client.connect(transport: peer) }
+        #expect(await peer.requests.map(\.method) == ["initialize"])
+    }
+
     @Test func unansweredInitialize() async throws {
         let peer = ConnectionPeer(initialize: .silent)
         let client = McpClient(requestTimeoutMs: 20)
@@ -327,13 +344,12 @@ struct StatelessConnectionTests {
     }
 
     @Test(arguments: [0, -1])
-    func nonpositiveOpeningTimeoutDisablesTimer(timeout: Int) async throws {
+    func nonpositiveConnectTimeoutUsesRequestTimeoutForDiscovery(timeout: Int) async {
         let value = AnyCodable(["supportedVersions": [STATELESS_PROTOCOL_VERSION], "capabilities": [:]] as [String: Any])
         let peer = ConnectionPeer(discovery: [.delayed(value, .milliseconds(100))])
         let client = McpClient(requestTimeoutMs: 20, protocolMode: .stateless20260728, connectTimeoutMs: timeout)
-        try await client.connect(transport: peer)
-        #expect(await client.isConnected())
-        await client.close()
+        await #expect(throws: McpError.requestTimeout(20)) { try await client.connect(transport: peer) }
+        #expect(await peer.requests.map(\.method) == ["server/discover"])
     }
 
     @Test(arguments: McpProtocolVersion.allCases)

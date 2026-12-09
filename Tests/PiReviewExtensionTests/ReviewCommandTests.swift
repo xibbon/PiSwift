@@ -281,7 +281,7 @@ struct ReviewCommandTests {
 
         let reopened = try await startReviewSession(
             in: repository,
-            sessionManager: SessionManager.open(sessionFile, repository)
+            sessionManager: try SessionManager.open(sessionFile, repository)
         )
         defer { reopened.session.dispose() }
         try await reopened.session.prompt("/review uncommitted")

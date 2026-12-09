@@ -66,6 +66,27 @@ import Testing
         #expect(added["mcpServers"]?["docs"]?["enabled"]?.serialized() == "true")
     }
 
+    @Test func autoConfigUsesDynamicRegistration() async throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let agent = root.appendingPathComponent("agent")
+        let path = agent.appendingPathComponent("mcp.json")
+        try #"{"mcpServers":{"docs":{"url":"http://127.0.0.1:45454/mcp","oauth":{"clientRegistration":"auto"}}}}"#
+            .write(to: path, atomically: true, encoding: .utf8)
+        let loaded = loadMcpConfig(agentDir: agent, cwd: root, projectTrusted: false)
+        #expect(loaded.errors.isEmpty)
+        let config = try #require(loaded.servers.first?.config)
+        let settings = try #require(config.oauth)
+        #expect(settings.clientRegistration?.rawValue == "auto")
+        let fixture = McpAuthFixture(issSupported: true, cimd: true)
+        let presenter = McpAuthPresenterFixture(iss: "http://127.0.0.1:45454")
+        let url = try #require(config.url.flatMap(URL.init(string:)))
+        try await signInMcpServer(name: "docs", serverURL: url,
+            credentials: McpOAuthCredentialStore(backend: InMemoryAuthStorageBackend()),
+            settings: settings, presenter: presenter, http: fixture)
+        #expect(await fixture.registeredClientNames() == ["pi"])
+    }
+
     @Test func cimdValidationMatchesUpstreamAndRejectsIPv6() throws {
         func error(_ oauth: [String: Any]) -> String? {
             validateMcpServerConfig(name: "docs", value: ["url": "https://example.com/mcp", "oauth": oauth])
@@ -73,7 +94,7 @@ import Testing
         #expect(error(["clientRegistration": "dcr", "clientName": "pi"]) == nil)
         #expect(error(["clientRegistration": "cimd"]) == nil)
         #expect(error(["clientRegistration": "cimd", "callbackUrl": "http://localhost:6000/callback"]) == nil)
-        #expect(error(["clientRegistration": "other"]) == "server \"docs\": oauth.clientRegistration must be \"dcr\" or \"cimd\"")
+        #expect(error(["clientRegistration": "other"]) == "server \"docs\": oauth.clientRegistration must be \"auto\", \"dcr\", or \"cimd\"")
         for key in ["clientId", "clientName"] {
             #expect(error(["clientRegistration": "cimd", key: "client"]) == "server \"docs\": oauth.clientRegistration \"cimd\" cannot be combined with oauth.clientId or oauth.clientName")
         }

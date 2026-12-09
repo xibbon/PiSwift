@@ -56,7 +56,7 @@ struct M3HelperParityTests {
             (["clientId": 1], "oauth.clientId must be a string"),
             (["clientSecret": 1], "oauth.clientSecret must be a string"),
             (["scope": 1], "oauth.scope must be a string"),
-            (["clientRegistration": "x"], "oauth.clientRegistration must be \"dcr\" or \"cimd\""),
+            (["clientRegistration": "x"], "oauth.clientRegistration must be \"auto\", \"dcr\", or \"cimd\""),
             (["callbackUrl": "http://localhost:8080/cb", "callbackPort": 9090], "oauth.callbackUrl and oauth.callbackPort name different ports")
         ]
         for (settings, expected) in cases {

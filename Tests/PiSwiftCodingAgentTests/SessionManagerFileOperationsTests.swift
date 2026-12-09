@@ -199,7 +199,7 @@ import TestEnvironmentSupport
 
 // MARK: - SessionManager.open with corrupted files
 
-@Test func openTruncatesEmptyFile() throws {
+@Test func openInitializesEmptyFile() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("session-test-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
@@ -207,7 +207,7 @@ import TestEnvironmentSupport
     let emptyFile = tempDir.appendingPathComponent("empty.jsonl")
     try "".write(to: emptyFile, atomically: true, encoding: .utf8)
 
-    let sm = SessionManager.open(emptyFile.path, tempDir.path)
+    let sm = try SessionManager.open(emptyFile.path, tempDir.path)
 
     #expect(!sm.getSessionId().isEmpty)
     #expect(sm.getHeader() != nil)
@@ -221,26 +221,22 @@ import TestEnvironmentSupport
     #expect(header?["id"] as? String == sm.getSessionId())
 }
 
-@Test func openTruncatesFileWithoutHeader() throws {
-    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("session-test-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: tempDir) }
+@Test func openRejectsFileWithoutHeader() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appendingPathComponent("no-header.jsonl")
+    let contents = Data(#"{"type":"message","id":"orphaned"}"#.utf8)
+    try contents.write(to: file)
 
-    let noHeaderFile = tempDir.appendingPathComponent("no-header.jsonl")
-    try "{\"type\":\"message\",\"id\":\"abc\",\"parentId\":\"orphaned\",\"timestamp\":\"2025-01-01T00:00:00Z\",\"message\":{\"role\":\"assistant\",\"content\":\"test\"}}\n".write(to: noHeaderFile, atomically: true, encoding: .utf8)
-
-    let sm = SessionManager.open(noHeaderFile.path, tempDir.path)
-
-    #expect(!sm.getSessionId().isEmpty)
-    #expect(sm.getHeader() != nil)
-    #expect(sm.getHeader()?.type == "session")
-
-    let content = try String(contentsOf: noHeaderFile, encoding: .utf8)
-    let lines = content.split(separator: "\n", omittingEmptySubsequences: true)
-    #expect(lines.count == 1)
-    let header = try JSONSerialization.jsonObject(with: Data(lines[0].utf8)) as? [String: Any]
-    #expect(header?["type"] as? String == "session")
-    #expect(header?["id"] as? String == sm.getSessionId())
+    do {
+        _ = try SessionManager.open(file.path, root.path)
+        Issue.record("Expected an invalid session file error")
+    } catch SessionManagerError.invalidSessionFile(let path) {
+        #expect(path == file.path)
+    }
+    #expect(try Data(contentsOf: file) == contents)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == [file.lastPathComponent])
 }
 
 @Test func openPreservesExplicitPath() throws {
@@ -249,11 +245,12 @@ import TestEnvironmentSupport
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
     let explicitPath = tempDir.appendingPathComponent("my-session.jsonl")
-    try "".write(to: explicitPath, atomically: true, encoding: .utf8)
-
-    let sm = SessionManager.open(explicitPath.path, tempDir.path)
+    let sm = try SessionManager.open(explicitPath.path, tempDir.path)
 
     #expect(sm.getSessionFile() == explicitPath.path)
+    #expect(!FileManager.default.fileExists(atPath: explicitPath.path))
+    try sm.appendMessageChecked(userMsg("first"))
+    #expect(try SessionManager.open(explicitPath.path).getEntryCount() == 1)
 }
 
 @Test func openUsesCwdOverrideInsteadOfHeaderCwd() throws {
@@ -268,7 +265,7 @@ import TestEnvironmentSupport
     try (header + "\n").write(to: file, atomically: true, encoding: .utf8)
 
     for cwdOverride in [nil, overrideCwd] {
-        let opened = SessionManager.open(file.path, tempDir.path, cwdOverride)
+        let opened = try SessionManager.open(file.path, tempDir.path, cwdOverride)
         #expect(opened.getSessionId() == "abc")
         #expect(opened.getCwd() == (cwdOverride ?? storedCwd))
         // The override does not change the header of the file.
@@ -291,7 +288,7 @@ import TestEnvironmentSupport
     let header = #"{"type":"session","version":3,"id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"\#(staleCwd)"}"#
     try (header + "\n").write(to: file, atomically: true, encoding: .utf8)
 
-    let sm = SessionManager.open(file.path, tempDir.path, currentCwd)
+    let sm = try SessionManager.open(file.path, tempDir.path, currentCwd)
     guard let newFile = sm.newSession() else {
         Issue.record("expected persisted session file")
         return
@@ -308,7 +305,7 @@ import TestEnvironmentSupport
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let sm = SessionManager.create(tempDir.path, tempDir.path, sessionId: "fixed-session-id")
+    let sm = try SessionManager.create(tempDir.path, tempDir.path, sessionId: "fixed-session-id")
     sm.appendMessage(userMsg("hello"))
     sm.appendMessage(assistantMsg("hi"))
 
@@ -330,22 +327,12 @@ import TestEnvironmentSupport
     #expect(resolved == URL(fileURLWithPath: getHomeDir()).appendingPathComponent("pi-sessions").path)
 }
 
-@Test func openRecoveredFileLoadsCorrectly() throws {
-    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("session-test-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: tempDir) }
-
-    let corruptedFile = tempDir.appendingPathComponent("corrupted.jsonl")
-    try "garbage content\n".write(to: corruptedFile, atomically: true, encoding: .utf8)
-
-    // First open recovers the file
-    let sm1 = SessionManager.open(corruptedFile.path, tempDir.path)
-    let sessionId = sm1.getSessionId()
-
-    // Second open should load the recovered file successfully
-    let sm2 = SessionManager.open(corruptedFile.path, tempDir.path)
-    #expect(sm2.getSessionId() == sessionId)
-    #expect(sm2.getHeader()?.type == "session")
+@Test func openRejectsDirectory() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    #expect(throws: SessionManagerError.self) { try SessionManager.open(directory.path) }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
 }
 
 // A private profile keeps each directory test independent of the user's sessions.
@@ -378,7 +365,7 @@ private func withSessionDirectoryProfile(_ test: (URL) throws -> Void) throws {
         let next = try #require(reopened.newSession())
         try reopened.appendMessageChecked(userMsg("new"))
         #expect(URL(fileURLWithPath: next).deletingLastPathComponent().path == defaultB)
-        #expect(SessionManager.open(next).getHeader()?.cwd == b)
+        #expect(try SessionManager.open(next).getHeader()?.cwd == b)
     }
 }
 
@@ -387,7 +374,7 @@ private func withSessionDirectoryProfile(_ test: (URL) throws -> Void) throws {
         let custom = root.appendingPathComponent("flat").path
         let source = SessionManager.create(root.appendingPathComponent("a").path, custom)
         try source.appendMessageChecked(userMsg("saved"))
-        let reopened = SessionManager.open(try #require(source.getSessionFile()), custom, root.path)
+        let reopened = try SessionManager.open(try #require(source.getSessionFile()), custom, root.path)
         #expect(reopened.getSessionDir() == custom)
         #expect(reopened.getCustomSessionDir() == custom)
         #expect(!reopened.usesDefaultSessionDir())
@@ -432,7 +419,7 @@ private func withSessionDirectoryProfile(_ test: (URL) throws -> Void) throws {
         let destination = opened.getSessionDir()
         #expect(!FileManager.default.fileExists(atPath: destination))
         try opened.appendMessageChecked(userMsg("continued"))
-        #expect(SessionManager.open(path).getEntryCount() == 2)
+        #expect(try SessionManager.open(path).getEntryCount() == 2)
         #expect(!FileManager.default.fileExists(atPath: destination))
         let next = try #require(opened.newSession())
         try opened.appendMessageChecked(userMsg("new"))
@@ -443,17 +430,17 @@ private func withSessionDirectoryProfile(_ test: (URL) throws -> Void) throws {
 
 @Test(.processEnvironment) func externalSessionResumesByFullPath() throws {
     try withSessionDirectoryProfile { root in
-        let source = SessionManager.create(root.path, root.path, sessionId: "resume-me")
+        let source = try SessionManager.create(root.path, root.path, sessionId: "resume-me")
         #expect(source.getResumeTarget() == nil)
         try source.appendMessageChecked(userMsg("saved"))
         let path = try #require(source.getSessionFile())
         #expect(source.getResumeTarget() == "resume-me")
-        let opened = SessionManager.open(path)
+        let opened = try SessionManager.open(path)
         #expect(opened.isPersisted())
         #expect(opened.getCustomSessionDir() == nil)
         #expect(opened.getResumeTarget() == path)
         let custom = root.appendingPathComponent("other").path
-        let outsideCustom = SessionManager.open(path, custom)
+        let outsideCustom = try SessionManager.open(path, custom)
         #expect(outsideCustom.getCustomSessionDir() == custom)
         #expect(outsideCustom.getResumeTarget() == path)
         try FileManager.default.removeItem(atPath: path)
@@ -482,7 +469,7 @@ private func withSessionDirectoryProfile(_ test: (URL) throws -> Void) throws {
     defer { try? FileManager.default.removeItem(at: root) }
     let custom = root.appendingPathComponent("flat").path
     for (index, cwd) in ["a", "b", "a"].enumerated() {
-        let session = SessionManager.create(root.appendingPathComponent(cwd).path, custom, sessionId: "s\(index)")
+        let session = try SessionManager.create(root.appendingPathComponent(cwd).path, custom, sessionId: "s\(index)")
         try session.appendMessageChecked(userMsg("saved"))
     }
     let nested = SessionManager.create(root.path, root.appendingPathComponent("flat/nested").path)
@@ -525,17 +512,74 @@ private func withSessionDirectoryProfile(_ test: (URL) throws -> Void) throws {
         #expect(!FileManager.default.fileExists(atPath: target.deletingLastPathComponent().path))
         try opened.appendMessageChecked(userMsg("first"))
         #expect(isValidSessionFile(target.path))
-        #expect(SessionManager.open(target.path).getHeader()?.cwd == cwd)
+        #expect(try SessionManager.open(target.path).getHeader()?.cwd == cwd)
         #expect(!FileManager.default.fileExists(atPath: opened.getSessionDir()))
     }
 }
 
-@Test func invalidSessionIdCannotCreateADirectoryOnFirstWrite() throws {
+@Test(arguments: ["user@x", "my id", "", "invalid/id", ".first", "last-", "last\n"])
+func createRejectsInvalidSessionId(_ id: String) throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let manager = SessionManager.create(root.path, root.path, sessionId: "invalid/id")
-    #expect(throws: SessionManagerError.self) { try manager.appendMessageChecked(userMsg("first")) }
+    do {
+        _ = try SessionManager.create(root.path, root.path, sessionId: id)
+        Issue.record("Expected an invalid session ID error")
+    } catch SessionManagerError.invalidSessionId {
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+    }
+}
+
+@Test func sdkChecksSessionIdBeforeOtherOptions() async throws {
+    let options = CreateAgentSessionOptions(sessionId: "my id", toolNames: ["read", "+edit"], sessionManager: .inMemory())
+    do {
+        _ = try await createAgentSession(options)
+        Issue.record("Expected an invalid session ID error")
+    } catch SessionManagerError.invalidSessionId {
+        // The session ID check also applies when the caller supplies a manager.
+    }
+}
+
+@Test func invalidNewSessionKeepsActiveSession() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let manager = try SessionManager.create(root.path, root.path, sessionId: "A-1_b.2")
+    let first = try manager.appendMessageChecked(userMsg("first"))
+    let path = try #require(manager.getSessionFile())
+    let contents = try Data(contentsOf: URL(fileURLWithPath: path))
+    let options = NewSessionOptions(id: "my id")
+    #expect(manager.newSession(options) == nil)
+    #expect(manager.getLastWriteError() == SessionManagerError.invalidSessionId.errorDescription)
+    #expect(throws: SessionManagerError.self) { try manager.newSessionChecked(options) }
+    #expect(manager.getSessionId() == "A-1_b.2")
+    #expect(manager.getHeader()?.id == "A-1_b.2")
+    #expect(manager.getSessionFile() == path)
+    #expect(manager.getLeafId() == first)
+    #expect(manager.getEntries().map(\.id) == [first])
+    #expect(try Data(contentsOf: URL(fileURLWithPath: path)) == contents)
+}
+
+@Test func invalidForkIdLeavesBothDirectoriesAlone() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let source = root.appendingPathComponent("source.jsonl")
+    // A normal read would append a newline to this header.
+    let contents = Data(#"{"type":"session","version":3,"id":"source","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}"#.utf8)
+    try contents.write(to: source)
+    let target = root.appendingPathComponent("target")
+    do {
+        _ = try SessionManager.forkFrom(source.path, root.path, target.path, options: .init(id: "my id"))
+        Issue.record("Expected an invalid session ID error")
+    } catch SessionManagerError.invalidSessionId {
+        #expect(try Data(contentsOf: source) == contents)
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
+}
+
+@Test func inMemoryAcceptsArbitraryInitialId() {
+    let manager = SessionManager.inMemory(options: .init(id: "my id"))
+    #expect(manager.getHeader()?.id == "my id")
+    #expect(manager.getSessionId() == "my id")
+    #expect(!manager.appendMessage(userMsg("first")).isEmpty)
     #expect(manager.getSessionFile() == nil)
-    #expect(manager.getEntryCount() == 0)
-    #expect(!FileManager.default.fileExists(atPath: root.path))
 }

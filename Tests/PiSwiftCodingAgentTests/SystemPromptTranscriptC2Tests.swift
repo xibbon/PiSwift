@@ -56,7 +56,7 @@ private func c2Tool() -> AgentTool {
     #expect(system.sections?.entries.map(\.name) == ["preamble", "tools", "rules", "docs", "cwd"])
     #expect(system.toolsAdded?.map(\.name) == ["read"])
     #expect(requests.withLock { $0.first?.messages.first?.role } == "system")
-    let reopened = SessionManager.open(file)
+    let reopened = try SessionManager.open(file)
     #expect(getCurrentSystemPrompt(reopened.buildSessionProjection().messages) == getSystemMessageText(system))
 }
 
@@ -262,7 +262,7 @@ private func c2Tool() -> AgentTool {
     first.dispose()
     let firstHead = try #require(manager.buildSessionProjection().messages.first?.transcriptSystemMessage)
 
-    let reopened = SessionManager.open(file)
+    let reopened = try SessionManager.open(file)
     let nextRequests = LockedState<[TranscriptContext]>([])
     let resumed = c2Session(reopened, requests: nextRequests, tools: [c2Tool()])
     defer { resumed.dispose() }

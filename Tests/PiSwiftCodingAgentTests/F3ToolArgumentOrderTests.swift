@@ -31,7 +31,7 @@ private func f3CodingMessage(_ call: ToolCall) -> AssistantMessage {
     let text = try String(contentsOfFile: file, encoding: .utf8)
     #expect(!text.contains("argumentsJSON"))
     #expect(text.contains(#""arguments":{"z":{"last":1,"first":2},"a":3}"#))
-    let reopened = SessionManager.open(file)
+    let reopened = try SessionManager.open(file)
     let messages = reopened.buildSessionProjection().messages
     let assistant = try #require(messages.compactMap { message -> AssistantMessage? in
         if case .assistant(let value) = message { return value }; return nil
@@ -50,7 +50,7 @@ private func f3CodingMessage(_ call: ToolCall) -> AssistantMessage {
     // Old upstream-shaped lines carry their order in the argument object itself.
     let oldFile = directory.appendingPathComponent("old.jsonl")
     try text.write(to: oldFile, atomically: true, encoding: .utf8)
-    let oldMessages = SessionManager.open(oldFile.path).buildSessionProjection().messages
+    let oldMessages = try SessionManager.open(oldFile.path).buildSessionProjection().messages
     for message in oldMessages {
         if case .assistant(let assistant) = message, case .toolCall(let old) = assistant.content.first {
             #expect(orderedToolArguments(old).map(\.key) == ["z", "a"])

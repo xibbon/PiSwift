@@ -325,7 +325,7 @@ public final class AgentSessionRuntime: Sendable {
     @discardableResult
     public func continueMissingCwd(_ sourcePath: String, in fallbackCwd: String) async throws -> AgentSession {
         let manager = try SessionManager.openValidated(sourcePath, session?.sessionManager.getCustomSessionDir(), fallbackCwd)
-        guard getMissingSessionCwdIssue(SessionManager.open(sourcePath), fallbackCwd: fallbackCwd) != nil else {
+        guard getMissingSessionCwdIssue(try SessionManager.open(sourcePath), fallbackCwd: fallbackCwd) != nil else {
             throw AgentSessionRuntimeError.sessionCwdExists
         }
         try await checkBeforeSwitch(sourcePath)

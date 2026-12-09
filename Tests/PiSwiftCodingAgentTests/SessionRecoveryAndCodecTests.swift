@@ -125,20 +125,8 @@ private func roundTripThroughJson(_ block: ContentBlock) throws -> ContentBlock?
     """
     try corruptContent.write(to: file, atomically: true, encoding: .utf8)
 
-    // parseSessionEntries yields nothing (first decodable line isn't a session header),
-    // so open() takes the recovery path.
     #expect(loadEntriesFromFile(file.path).isEmpty)
-
-    _ = SessionManager.open(file.path)
-
-    // The original content must be preserved in a sibling `.corrupt-*` file, never truncated.
-    let siblings = try FileManager.default.contentsOfDirectory(atPath: tempDir.path)
-    let backup = siblings.first { $0.hasPrefix("2025-01-01_broken.jsonl.corrupt-") }
-    let backupName = try #require(backup, "expected a .corrupt-* backup of the original file")
-
-    let backupContent = try String(contentsOfFile: tempDir.appendingPathComponent(backupName).path, encoding: .utf8)
-    #expect(backupContent.contains("important history"))
-
-    // And the original path is now a fresh, valid session (recovered, not destroyed-in-place).
-    #expect(isValidSessionFile(file.path))
+    #expect(throws: SessionManagerError.self) { try SessionManager.open(file.path) }
+    #expect(try Data(contentsOf: file) == Data(corruptContent.utf8))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: tempDir.path) == [file.lastPathComponent])
 }

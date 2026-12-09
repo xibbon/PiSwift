@@ -273,6 +273,51 @@ private func waitForStreaming(_ session: AgentSession, timeoutNanoseconds: UInt6
     _ = try? await firstPrompt.value
 }
 
+@Test func concurrentQueueAppendsAndClearsAccountForEveryMessage() async {
+    let session = AgentSession(config: AgentSessionConfig(
+        agent: Agent(),
+        sessionManager: SessionManager.inMemory(),
+        settingsManager: SettingsManager.inMemory(),
+        resourceLoader: TestResourceLoader(),
+        modelRegistry: ModelRegistry(AuthStorage(":memory:"))
+    ))
+    defer { session.dispose() }
+
+    let writers = 16
+    let messagesPerWriter = 100
+    session.steer("initial steering message")
+    session.followUp("initial follow-up message")
+    let reader = Task {
+        var steering: [String] = []
+        var followUp: [String] = []
+        repeat {
+            let removed = session.clearQueue()
+            steering.append(contentsOf: removed.steering)
+            followUp.append(contentsOf: removed.followUp)
+            await Task.yield()
+        } while !Task.isCancelled
+        return (steering: steering, followUp: followUp)
+    }
+    await withTaskGroup(of: Void.self) { group in
+        for writer in 0..<writers {
+            group.addTask {
+                for index in 0..<messagesPerWriter {
+                    session.steer("steer-\(writer)-\(index)")
+                    session.followUp("follow-\(writer)-\(index)")
+                }
+            }
+        }
+    }
+    reader.cancel()
+    let removed = await reader.value
+    let appendsPerQueue = 1 + writers * messagesPerWriter
+    let removedCount = removed.steering.count + removed.followUp.count
+    #expect(session.pendingMessageCount == 2 * appendsPerQueue - removedCount)
+    let remaining = session.clearQueue()
+    #expect(Set(remaining.steering + removed.steering).count == appendsPerQueue)
+    #expect(Set(remaining.followUp + removed.followUp).count == appendsPerQueue)
+}
+
 @Test(.timeLimit(.minutes(1))) func followUpWhileStreaming() async throws {
     let model = sonnet45TestModel
     let agent = Agent(AgentOptions(

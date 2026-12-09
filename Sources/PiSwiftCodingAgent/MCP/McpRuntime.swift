@@ -100,6 +100,8 @@ public actor McpServerConnection {
     private let onTools: (@Sendable (McpServerConnection) async -> Void)?
     private let onChange: (@Sendable (McpServerConnection) async -> Void)?
     private(set) var client: McpClient?
+    private var inFlightRequests: [ObjectIdentifier: Int] = [:]
+    private var retiredClients: [ObjectIdentifier: McpClient] = [:]
     private var transport: (any McpTransport)?
     private var opening: Task<McpClient, any Error>?
     private var connectingClient: McpClient?
@@ -393,14 +395,41 @@ public actor McpServerConnection {
         await changed()
     }
 
+    private func acquireClientForRequest() async throws -> McpClient {
+        while true {
+            let current = try await getClient()
+            // A request can retire the client while getClient() is suspended.
+            guard client === current else { continue }
+            inFlightRequests[ObjectIdentifier(current), default: 0] += 1
+            return current
+        }
+    }
+
+    private func finishRequest(on current: McpClient, expired: Bool = false) async {
+        let id = ObjectIdentifier(current)
+        if expired, client === current {
+            detachClient()
+            retiredClients[id] = current
+        }
+        inFlightRequests[id, default: 0] -= 1
+        guard inFlightRequests[id] == 0 else { return }
+        inFlightRequests[id] = nil
+        if let retired = retiredClients.removeValue(forKey: id) {
+            await retired.close()
+        }
+    }
+
     private func withClient<T: Sendable>(readOnly: Bool = false,
         _ body: @Sendable (McpClient) async throws -> T) async throws -> T {
         for attempt in 0..<2 {
-            let current = try await getClient()
-            do { return try await body(current) }
-            catch {
+            let current = try await acquireClientForRequest()
+            do {
+                let result = try await body(current)
+                await finishRequest(on: current)
+                return result
+            } catch {
+                await finishRequest(on: current, expired: error is McpSessionExpiredError)
                 if error is McpSessionExpiredError, attempt == 0 {
-                    if client === current { detachClient() }
                     continue
                 }
                 if readOnly, attempt == 0, isTransient(error) {
@@ -471,6 +500,9 @@ public actor McpServerConnection {
         opening?.cancel()
         if let opening { _ = await opening.result }
         if let client { detachClient(); await client.close() }
+        let retired = retiredClients.values
+        retiredClients.removeAll()
+        for client in retired { await client.close() }
         // A refresh can rotate the token. Wait until its response is saved before shutdown returns.
         await (authProvider as? McpServerAuthProvider)?.settled()
     }

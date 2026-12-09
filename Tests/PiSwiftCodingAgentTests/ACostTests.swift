@@ -36,7 +36,7 @@ private func billedUsage(_ billed: Bool?) -> Usage {
     let file = try #require(manager.getSessionFile())
     let contents = try String(contentsOfFile: file, encoding: .utf8)
     #expect(contents.contains(#""totalFromProvider":true"#))
-    let reloaded = SessionManager.open(file)
+    let reloaded = try SessionManager.open(file)
     let restored = reloaded.getEntries().compactMap { entry -> Usage? in
         if case .usage(let value) = entry { return value.usage }
         return nil
@@ -56,7 +56,7 @@ private func billedUsage(_ billed: Bool?) -> Usage {
     try contents.replacingOccurrences(of: #","totalFromProvider":true"#, with: "")
         .replacingOccurrences(of: #""totalFromProvider":true,"#, with: "")
         .write(to: oldFile, atomically: true, encoding: .utf8)
-    let old = SessionManager.open(oldFile.path)
+    let old = try SessionManager.open(oldFile.path)
     let oldUsage = old.getEntries().compactMap { entry -> Usage? in
         if case .usage(let value) = entry { return value.usage }
         return nil

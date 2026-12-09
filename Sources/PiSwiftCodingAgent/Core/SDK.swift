@@ -579,6 +579,7 @@ private func extensionLoadDiagnostic(_ failure: ExtensionLoadError) -> ResourceD
 }
 
 public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgentSessionOptions()) async throws -> CreateAgentSessionResult {
+    if let sessionId = options.sessionId { try SessionManager.validateSessionId(sessionId) }
     if let names = options.toolNames, let problem = getToolListError(names) {
         throw ToolSelectionError.invalidToolsOption(problem)
     }
@@ -599,7 +600,7 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
         mergeClientIdentity(getCodingAgentClientIdentity(settingsManager),
                             modelRegistry.clientIdentityProvider?(), hostIdentityProvider?())
     }
-    let sessionManager = options.sessionManager ?? SessionManager.create(
+    let sessionManager = try options.sessionManager ?? SessionManager.create(
         cwd, getProfileSessionDir(cwd: cwd, agentDir: agentDir), sessionId: options.sessionId)
     time("sessionManager")
 

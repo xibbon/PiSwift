@@ -1000,8 +1000,21 @@ public final class SessionManager: Sendable {
         }
     }
 
-    public static func create(_ cwd: String, _ sessionDir: String? = nil, sessionId: String? = nil) -> SessionManager {
-        SessionManager(cwd, sessionDir, nil, true, sessionId)
+    private static let sessionIdPattern = #"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\z"#
+
+    public static func validateSessionId(_ id: String) throws {
+        guard id.range(of: sessionIdPattern, options: .regularExpression) != nil else {
+            throw SessionManagerError.invalidSessionId
+        }
+    }
+
+    public static func create(_ cwd: String, _ sessionDir: String? = nil) -> SessionManager {
+        SessionManager(cwd, sessionDir, nil, true)
+    }
+
+    public static func create(_ cwd: String, _ sessionDir: String? = nil, sessionId: String?) throws -> SessionManager {
+        if let sessionId { try validateSessionId(sessionId) }
+        return SessionManager(cwd, sessionDir, nil, true, sessionId)
     }
 
     /// Copy a complete session into a new session in `targetCwd`.
@@ -1010,6 +1023,7 @@ public final class SessionManager: Sendable {
         _ sourcePath: String, _ targetCwd: String, _ sessionDir: String? = nil,
         options: NewSessionOptions? = nil
     ) throws -> SessionManager {
+        if let id = options?.id { try validateSessionId(id) }
         let source = normalizedSessionPath(sourcePath)
         let target = normalizedSessionPath(targetCwd)
         let sourceEntries = loadEntriesFromFile(source)
@@ -1051,18 +1065,12 @@ public final class SessionManager: Sendable {
     ///   - path: Path to session file.
     ///   - sessionDir: Directory for new sessions and branches. The default belongs to the effective cwd.
     ///   - cwdOverride: Optional cwd override instead of the session header cwd.
-    public static func open(_ path: String, _ sessionDir: String? = nil, _ cwdOverride: String? = nil) -> SessionManager {
-        do {
-            return try openFile(path, sessionDir, cwdOverride, recoverInvalid: true)
-        } catch {
-            let manager = SessionManager(cwdOverride ?? FileManager.default.currentDirectoryPath, sessionDir, nil, true)
-            manager.state.withLock { $0.lastWriteError = String(describing: error) }
-            return manager
-        }
+    public static func open(_ path: String, _ sessionDir: String? = nil, _ cwdOverride: String? = nil) throws -> SessionManager {
+        try openFile(path, sessionDir, cwdOverride)
     }
 
     private static func openFile(_ path: String, _ sessionDir: String?, _ cwdOverride: String?,
-                                 recoverInvalid: Bool, persist: Bool = true) throws -> SessionManager {
+                                 persist: Bool = true) throws -> SessionManager {
         let path = normalizedSessionPath(path)
         let entries = loadEntriesFromFile(path)
         let cwd: String
@@ -1074,19 +1082,12 @@ public final class SessionManager: Sendable {
             cwd = FileManager.default.currentDirectoryPath
         }
 
-        // If the file exists but produced no valid entries (empty, or a torn/garbled header
-        // line — the most likely casualty of a crash mid-write), recover it. Crucially, do NOT
-        // truncate it in place: a single corrupt header line otherwise destroys every intact
-        // message below it. Move the suspect file aside first so the history is recoverable.
         var isDirectory: ObjCBool = false
         if entries.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) {
             guard !isDirectory.boolValue else { throw SessionManagerError.invalidSessionFile(path) }
             let attributes = try FileManager.default.attributesOfItem(atPath: path)
-            let fileSize = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
-            if fileSize > 0 {
-                guard recoverInvalid else { throw SessionManagerError.invalidSessionFile(path) }
-                let backupPath = "\(path).corrupt-\(Int(Date().timeIntervalSince1970))"
-                try FileManager.default.moveItem(atPath: path, toPath: backupPath)
+            guard (attributes[.size] as? NSNumber)?.uint64Value == 0 else {
+                throw SessionManagerError.invalidSessionFile(path)
             }
             let sm = SessionManager(cwd, sessionDir, path, persist, entries: entries)
             try sm.rewriteFile()
@@ -1100,7 +1101,7 @@ public final class SessionManager: Sendable {
     public static func openValidated(
         _ path: String, _ sessionDir: String? = nil, _ cwdOverride: String? = nil
     ) throws -> SessionManager {
-        try openFile(path, sessionDir, cwdOverride, recoverInvalid: false)
+        try open(path, sessionDir, cwdOverride)
     }
 
     public static func continueRecent(_ cwd: String, _ sessionDir: String? = nil) -> SessionManager {
@@ -1139,7 +1140,9 @@ public final class SessionManager: Sendable {
         if hasHeader {
             _ = migrateSessionEntries(&loaded)
         } else {
-            _ = newSession(options)
+            let header = SessionHeader(version: CURRENT_SESSION_VERSION, id: sessionId, timestamp: isoNow(),
+                                       cwd: cwd, parentSession: options?.parentSession, metadata: options?.metadata)
+            loaded.insert(.session(header), at: 0)
         }
         state.withLock { st in
             if let loadedHeader = loaded.compactMap({ entry -> SessionHeader? in
@@ -1363,7 +1366,7 @@ public final class SessionManager: Sendable {
 
     public func setSessionFile(_ path: String, cwdOverride: String? = nil) {
         do {
-            let opened = try Self.openFile(path, getCustomSessionDir(), cwdOverride, recoverInvalid: false, persist: persist)
+            let opened = try Self.openFile(path, getCustomSessionDir(), cwdOverride, persist: persist)
             let replacement = opened.state.withLock { $0 }
             state.withLock { $0 = replacement }
         } catch {
@@ -1436,44 +1439,41 @@ public final class SessionManager: Sendable {
         }
     }
 
+    /// If the ID is invalid, keep the current session, set the last write error, and return nil.
     @discardableResult
     public func newSession(_ options: NewSessionOptions? = nil) -> String? {
-        let newSessionId = options?.id ?? UUID().uuidString
-        let timestamp = isoNow()
-        return state.withLock { st in
-            let previous = st
-            st.sessionId = newSessionId
-            let header = SessionHeader(
-                type: "session",
-                version: CURRENT_SESSION_VERSION,
-                id: newSessionId,
-                timestamp: timestamp,
-                cwd: st.cwd,
-                parentSession: options?.parentSession,
-                metadata: options?.metadata
-            )
-            st.header = header
-            st.entries = []
-            st.byId = [:]
-            st.labelsById = [:]
-            st.leafId = nil
+        try? newSessionChecked(options)
+    }
 
-            if persist {
-                do {
-                    let file = try newSessionFilePath(in: st.directories.effective, timestamp: timestamp, id: newSessionId)
-                    try writeSessionLines([encodeSessionHeader(header)], to: file, createExclusive: true)
-                    st.sessionFile = file
-                    st.lastWriteError = nil
-                    return file
-                } catch {
-                    st = previous
-                    st.lastWriteError = String(describing: error)
-                    return nil
+    /// Start a session, or throw if the ID is invalid or the header cannot be written.
+    @discardableResult
+    public func newSessionChecked(_ options: NewSessionOptions? = nil) throws -> String? {
+        try state.withLock { st in
+            do {
+                if let id = options?.id { try Self.validateSessionId(id) }
+                let id = options?.id ?? UUID().uuidString
+                let timestamp = isoNow()
+                let header = SessionHeader(version: CURRENT_SESSION_VERSION, id: id, timestamp: timestamp,
+                                           cwd: st.cwd, parentSession: options?.parentSession, metadata: options?.metadata)
+                var file: String?
+                if persist {
+                    let path = try newSessionFilePath(in: st.directories.effective, timestamp: timestamp, id: id)
+                    try writeSessionLines([encodeSessionHeader(header)], to: path, createExclusive: true)
+                    file = path
                 }
+                st.sessionId = id
+                st.sessionFile = file
+                st.header = header
+                st.entries = []
+                st.byId = [:]
+                st.labelsById = [:]
+                st.leafId = nil
+                st.lastWriteError = nil
+                return file
+            } catch {
+                st.lastWriteError = error.localizedDescription
+                throw error
             }
-
-            st.sessionFile = nil
-            return nil
         }
     }
 
@@ -2032,8 +2032,7 @@ private func createSessionFileParent(_ path: String) throws {
 }
 
 private func newSessionFilePath(in directory: String, timestamp: String, id: String) throws -> String {
-    let pattern = #"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\z"#
-    guard id.range(of: pattern, options: .regularExpression) != nil else { throw SessionManagerError.invalidSessionId }
+    try SessionManager.validateSessionId(id)
     let fileTimestamp = timestamp.replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: ".", with: "-")
     return URL(fileURLWithPath: directory).appendingPathComponent("\(fileTimestamp)_\(id).jsonl").path
 }

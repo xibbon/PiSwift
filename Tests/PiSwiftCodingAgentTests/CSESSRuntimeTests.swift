@@ -97,6 +97,26 @@ struct CSESSRuntimeTests {
         return agentSession
     }
 
+    @Test func invalidNewSessionIdPreservesAgentAndQueue() async {
+        let manager = SessionManager.inMemory(options: .init(id: "active"))
+        let beforeSwitch = LockedState(0)
+        let api = HookAPI()
+        api.on("session_before_switch") { (_: SessionBeforeSwitchEvent, _: HookContext) in
+            beforeSwitch.withLock { $0 += 1 }
+            return SessionBeforeSwitchResult(cancel: false)
+        }
+        let session = hookedSession(manager, api)
+        defer { session.dispose() }
+        session.agent.appendMessage(userMsg("first"))
+        session.followUp("pending")
+
+        #expect(await session.newSession(.init(id: "my id")) == false)
+        #expect(beforeSwitch.withLock { $0 } == 0)
+        #expect(manager.getSessionId() == "active")
+        #expect(session.agent.state.messages.contains { if case .user = $0 { return true }; return false })
+        #expect(session.clearQueue().followUp == ["pending"])
+    }
+
     // d0fe21308, branch-summarization.test.ts:135
     @Test("applies context edits to branch entries")
     func appliesContextEditsToBranchEntries() throws {
@@ -547,7 +567,7 @@ struct CSESSRuntimeTests {
         try await prompt.value
         #expect(contextStayedActive.withLock { $0 })
         let file = try #require(manager.getSessionFile())
-        #expect(SessionManager.open(file).getEntries().contains { entry in
+        #expect(try SessionManager.open(file).getEntries().contains { entry in
             guard case .message(let message) = entry,
                   case .toolResult(let result) = message.message else { return false }
             return result.content.contains { block in
@@ -853,7 +873,7 @@ struct CSESSRuntimeTests {
         #expect(await waitUntil { started.withLock { $0 } })
         await runtime.disposeAndWait()
         let file = try #require(manager.getSessionFile())
-        let messages = SessionManager.open(file).getEntries().compactMap { entry -> AgentMessage? in
+        let messages = try SessionManager.open(file).getEntries().compactMap { entry -> AgentMessage? in
             if case .message(let value) = entry, value.message.role != "system" { return value.message }
             return nil
         }
@@ -967,7 +987,7 @@ struct CSESSRuntimeTests {
             fork = try await runtime.forkRebinding(entry)
         }
         let file = try #require(fork.sessionFile)
-        let header = try #require(SessionManager.open(file).getHeader())
+        let header = try #require(try SessionManager.open(file).getHeader())
         let cwd = root.resolvingSymlinksInPath().path
         let runningCwd = try #require(fork.getCurrentSystemPromptOptions().cwd)
         #expect(URL(fileURLWithPath: runningCwd).resolvingSymlinksInPath().path == cwd)
@@ -1003,7 +1023,8 @@ struct CSESSRuntimeTests {
         #expect(imported.getSessionFile() == copy.path)
         #expect(imported.getSessionId() == source.getSessionId())
         #expect(imported.getCustomSessionDir() == custom)
-        #expect(imported.getSessionDir() == (custom ?? SessionManager.open(original.path).getSessionDir()))
+        let expectedDir = try custom ?? SessionManager.open(original.path).getSessionDir()
+        #expect(imported.getSessionDir() == expectedDir)
         if hasCustomDir {
             let alias = destination.path + "/./" + copy.lastPathComponent
             let reopened = try await runtime.importFromJsonl(alias)

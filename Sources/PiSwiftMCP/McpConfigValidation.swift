@@ -97,10 +97,9 @@ public func validateMcpServerConfig(
                 return invalid(prefix + "oauth.clientName must be a non-empty string")
             }
             if let registration = oauth["clientRegistration"] {
-                // Unlike upstream config.ts:204-220, this port has no per-server Client ID Metadata Documents.
-                // Its "auto" mode therefore has no document to select.
-                guard let registration = registration as? String, ["dcr", "cimd"].contains(registration) else {
-                    return invalid(prefix + "oauth.clientRegistration must be \"dcr\" or \"cimd\"")
+                // Without per-server Client ID Metadata Documents, "auto" uses dynamic registration.
+                guard let registration = registration as? String, ["auto", "dcr", "cimd"].contains(registration) else {
+                    return invalid(prefix + "oauth.clientRegistration must be \"auto\", \"dcr\", or \"cimd\"")
                 }
                 if registration == "cimd" {
                     if oauth["clientId"] != nil || oauth["clientName"] != nil {

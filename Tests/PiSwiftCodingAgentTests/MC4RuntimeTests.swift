@@ -35,6 +35,8 @@ private actor MC4Peer: McpTransport {
     private let listChanged: Bool
     private var listenPlan: [MC4Listen]
     private var toolName: String
+    private var expired = false
+    private var nextToolCallGate: MC4Gate?
     private var requests: [JsonRpcRequest] = []
     private var serverResponses: [JsonRpcResponse] = []
     private var listenID: JsonRpcId?
@@ -56,6 +58,8 @@ private actor MC4Peer: McpTransport {
     var listenCancelled: Bool { listenSignal?.isCancelled == true }
     func params(_ method: String) -> AnyCodable? { requests.first { $0.method == method }?.params }
     func setTool(_ name: String) { toolName = name }
+    func expireSession() { expired = true }
+    func holdNextToolCall(until gate: MC4Gate) { nextToolCallGate = gate }
     func receive() async throws -> Data { try await client.receive() }
     func close() async {
         closed = true
@@ -118,6 +122,12 @@ private actor MC4Peer: McpTransport {
         case "tools/list":
             try await reply(request.id, result: AnyCodable(["tools": [["name": toolName, "inputSchema": ["type": "object"]]]]))
         case "tools/call":
+            let expiredAtArrival = expired
+            if let gate = nextToolCallGate {
+                nextToolCallGate = nil
+                await gate.wait()
+            }
+            if expiredAtArrival { throw McpSessionExpiredError(body: "Unknown session") }
             try await reply(request.id, result: AnyCodable(["resultType": "complete",
                 "content": [["type": "text", "text": "ok"]]] as [String: Any]))
         case "resources/templates/list":
@@ -238,6 +248,60 @@ private func mc4CheckRestart(_ behavior: MC4Handshake) async throws {
 }
 
 @Test func mc4RestartsAfterPeerExits() async throws { try await mc4CheckRestart(.exitAfterInitialize) }
+
+@Test func expiredHTTPSessionClosesOldTransportForSingleRequest() async throws {
+    let first = MC4Peer(.legacy)
+    let second = MC4Peer(.legacy)
+    let fixture = MC4Connection([first, second], http: true)
+    try await fixture.connection.connect()
+    await first.expireSession()
+
+    let result = try await fixture.connection.callTool(name: "echo", arguments: [:])
+    #expect(result.content.map(\.text) == ["ok"])
+    #expect(fixture.opens == 2)
+    #expect(await first.closed)
+    #expect(await second.closed == false)
+    await fixture.connection.close()
+}
+
+private enum PendingToolCall: CaseIterable {
+    case completes, expires, cancelled
+}
+
+@Test(arguments: PendingToolCall.allCases)
+private func expiredHTTPSessionClosesAfterLastRequest(_ pending: PendingToolCall) async throws {
+    let first = MC4Peer(.legacy)
+    let second = MC4Peer(.legacy)
+    let fixture = MC4Connection([first, second], http: true)
+    let gate = MC4Gate()
+    try await fixture.connection.connect()
+    if pending == .expires { await first.expireSession() }
+    await first.holdNextToolCall(until: gate)
+    let held = Task { try await fixture.connection.callTool(name: "echo", arguments: [:]) }
+    try #require(await mc4Eventually { await gate.waiting })
+    await first.expireSession()
+
+    let retried = try await fixture.connection.callTool(name: "echo", arguments: [:])
+    #expect(retried.content.map(\.text) == ["ok"])
+    #expect(await first.closed == false)
+    #expect(await second.methods.filter { $0 == "tools/call" }.count == 1)
+
+    if pending == .cancelled {
+        held.cancel()
+        await #expect(throws: McpError.aborted) { try await held.value }
+        await gate.release()
+    } else {
+        await gate.release()
+        let result = try await held.value
+        #expect(result.content.map(\.text) == ["ok"])
+    }
+    #expect(await first.closed)
+    #expect(await second.closed == false)
+    #expect(await second.methods.filter { $0 == "tools/call" }.count == (pending == .expires ? 2 : 1))
+    #expect(fixture.opens == 2)
+    await fixture.connection.close()
+}
+
 @Test func mc4RestartsAfterPeerRefusesDiscovery() async throws { try await mc4CheckRestart(.refuseDiscovery) }
 
 @Test func mc4FailedRestartReportsFirstComposite() async {

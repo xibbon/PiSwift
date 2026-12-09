@@ -34,7 +34,7 @@ private func storedMalformedCall(_ message: AssistantMessage) throws -> ToolCall
         manager.appendMessage(.user(UserMessage(content: .text("Run the tool"))))
         let id = manager.appendMessage(.assistant(message))
         let file = try #require(manager.getSessionFile())
-        let restored = SessionManager.open(file)
+        let restored = try SessionManager.open(file)
         guard case .message(let entry) = restored.getEntry(id), case .assistant(let decoded) = entry.message else {
             Issue.record("The saved assistant message is absent")
             return

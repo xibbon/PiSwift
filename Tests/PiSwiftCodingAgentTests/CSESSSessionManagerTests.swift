@@ -41,7 +41,7 @@ import Testing
     #expect(chmod(path, 0o644) == 0)
     let second = try session.appendMessageChecked(assistantMsg("second answer"))
     #expect(session.getEntry(second)?.parentId == first)
-    #expect(SessionManager.open(path).getBranch().map(\.id) == [first, second])
+    #expect(try SessionManager.open(path).getBranch().map(\.id) == [first, second])
 }
 
 // v1.5.2 C-SESS, upstream 807a5c051 test/session-manager/file-operations.test.ts:495.

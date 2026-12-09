@@ -66,7 +66,7 @@ func shellTimeoutRejectsNonPositiveAndNonFiniteValues(_ timeout: Double) async {
     #expect(Set(ids).count == ids.count)
     #expect(ids.allSatisfy { $0.count == 8 })
 
-    let reopened = SessionManager.open(file)
+    let reopened = try SessionManager.open(file)
     let metadata = try #require(reopened.getHeader()?.metadata)
     #expect(metadata["profile"]?.value as? String == "reviewer")
     #expect(metadata["attempt"]?.value as? Int == 2)

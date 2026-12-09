@@ -101,6 +101,7 @@ public actor McpClient {
     private let requestedProtocolVersion: McpProtocolVersion
     private let protocolMode: McpProtocolMode
     private let logLevel: McpLoggingLevel?
+    @TaskLocal static var defaultOpeningTimeoutMs = 30_000
     private let openingTimeoutMs: Int
     private let usesLegacyOpeningTimeoutError: Bool
     private var stateless = false
@@ -131,8 +132,10 @@ public actor McpClient {
     ) {
         self.onError = onError
         self.connectionID = connectionID
-        self.requestTimeoutMs = requestTimeoutMs.flatMap { $0 > 0 ? $0 : nil }
-        self.openingTimeoutMs = connectTimeoutMs ?? requestTimeoutMs ?? 30_000
+        let positiveRequestTimeout = requestTimeoutMs.flatMap { $0 > 0 ? $0 : nil }
+        self.requestTimeoutMs = positiveRequestTimeout
+        self.openingTimeoutMs = connectTimeoutMs.flatMap { $0 > 0 ? $0 : nil }
+            ?? positiveRequestTimeout ?? Self.defaultOpeningTimeoutMs
         self.usesLegacyOpeningTimeoutError = connectTimeoutMs == nil
         self.serverRequestHandler = serverRequestHandler
         self.serverNotificationHandler = serverNotificationHandler

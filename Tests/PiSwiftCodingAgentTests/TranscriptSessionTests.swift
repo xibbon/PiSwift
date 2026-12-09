@@ -24,7 +24,7 @@ import PiSwiftAgent
         usage: Usage(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0), stopReason: .stop)))
     let content = try String(contentsOfFile: file, encoding: .utf8)
     #expect(content.contains(exactMessage))
-    let reopened = SessionManager.open(file)
+    let reopened = try SessionManager.open(file)
     let first = try #require(reopened.getEntries().first)
     guard case .message(let entry) = first, case .system(let restored) = entry.message else {
         Issue.record("Expected system message")

@@ -134,11 +134,10 @@ struct M3HelpersTests {
         #expect(oauth(["authServerMetadataUrl": "http://127.0.0.1/.well-known/x"]) == nil)
     }
 
-    @Test("rejects auto client registration without per-server documents")
-    func rejectsAutoClientRegistrationWithoutPerServerDocuments() {
+    @Test("accepts auto client registration without per-server documents")
+    func acceptsAutoClientRegistrationWithoutPerServerDocuments() {
         let entry: [String: Any] = ["url": "https://a.example", "oauth": ["clientRegistration": "auto"]]
-        #expect(error(validateMcpServerConfig(name: "s", value: entry)) ==
-            "server \"s\": oauth.clientRegistration must be \"dcr\" or \"cimd\"")
+        #expect(error(validateMcpServerConfig(name: "s", value: entry)) == nil)
     }
 
     @Test("allows cimd only with the application's check of the callback")

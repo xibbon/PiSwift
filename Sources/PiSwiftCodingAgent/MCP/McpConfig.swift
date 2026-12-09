@@ -35,6 +35,8 @@ public struct McpServerAuthConfig: Codable, Sendable, Equatable {
 }
 
 public enum McpOAuthClientRegistration: String, Codable, Sendable {
+    /// Use dynamic registration when the host has no per-server metadata documents.
+    case auto
     case dcr, cimd
 }
 

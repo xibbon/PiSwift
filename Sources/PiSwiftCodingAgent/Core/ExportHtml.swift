@@ -77,7 +77,7 @@ public func exportFromFile(_ inputPath: String, _ options: ExportOptions? = nil)
     }
 
     let opts = options ?? ExportOptions()
-    let sessionManager = SessionManager.open(inputPath)
+    let sessionManager = try SessionManager.open(inputPath)
     let sessionData = buildSessionData(
         header: sessionManager.getHeader(),
         entries: sessionManager.getEntries(),

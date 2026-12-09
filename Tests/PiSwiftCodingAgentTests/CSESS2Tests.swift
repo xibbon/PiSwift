@@ -59,7 +59,7 @@ struct CSESS2Tests {
         #expect(try Data(contentsOf: URL(fileURLWithPath: sourcePath)) == originalBytes)
         next.sessionManager.appendMessage(.user(UserMessage(content: .text("next"))))
         #expect(next.sessionManager.getEntries().count >= 2)
-        #expect(SessionManager.open(sourcePath).getHeader()?.cwd == old.path)
+        #expect(try SessionManager.open(sourcePath).getHeader()?.cwd == old.path)
         runtime.dispose()
     }
 
@@ -92,7 +92,7 @@ struct CSESS2Tests {
         #expect(!result.cancelled)
         let imported = try #require(runtime.session)
         #expect(imported.sessionManager.getCwd() == current.path)
-        #expect(SessionManager.open(try #require(imported.sessionFile)).getHeader()?.cwd == old.path)
+        #expect(try SessionManager.open(try #require(imported.sessionFile)).getHeader()?.cwd == old.path)
         runtime.dispose()
     }
 
@@ -116,9 +116,9 @@ struct CSESS2Tests {
         #expect(!result.cancelled)
         #expect(session.sessionManager.getCwd() == current.path)
         let copy = try #require(session.sessionFile)
-        #expect(SessionManager.open(copy).getHeader()?.cwd == old.path)
+        #expect(try SessionManager.open(copy).getHeader()?.cwd == old.path)
         session.sessionManager.appendMessage(.user(UserMessage(content: .text("after import"))))
-        #expect(SessionManager.open(copy).getEntries().count >= 2)
+        #expect(try SessionManager.open(copy).getEntries().count >= 2)
     }
 
     @Test("import removes a copied file when replacement construction fails")

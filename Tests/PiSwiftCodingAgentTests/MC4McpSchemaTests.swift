@@ -91,6 +91,7 @@ import Testing
             ["type": "stdio", "command": "server", "description": "Local tools", "enabled": false],
             ["command": "server", "exposure": "codemode-deferred"],
             ["url": url, "headers": ["Authorization": "Bearer x"]],
+            ["url": url, "oauth": ["clientRegistration": "auto"]],
             ["type": "streamable-http", "url": url, "auth": ["provider": "anthropic"]],
             ["url": url, "oauth": [
                 "clientId": "client", "clientSecret": "${SECRET}", "callbackUrl": "http://127.0.0.1:8080/cb",
