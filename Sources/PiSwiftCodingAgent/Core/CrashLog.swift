@@ -1,7 +1,11 @@
 import Foundation
 
 public struct CrashRecord: Codable, Sendable, Equatable {
-    public enum Kind: String, Codable, Sendable { case uncaughtException = "uncaught_exception", fatalError = "fatal_error" }
+    public enum Kind: String, Codable, Sendable {
+        case uncaughtException = "uncaught_exception"
+        case fatalError = "fatal_error"
+        case terminalLost = "terminal_lost"
+    }
     public var timestamp: String
     public var version: String
     public var kind: Kind

@@ -38,6 +38,26 @@ private enum TestError: LocalizedError { case broken
     var errorDescription: String? { "broken" }
 }
 
+@Test func terminalLossKeepsItsKindInMixedCrashHistory() throws {
+    struct PipeClosed: LocalizedError {
+        var errorDescription: String? { "write EPIPE" }
+    }
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let log = CrashLog(path: directory.appendingPathComponent("crashes.json").path)
+    for kind in [CrashRecord.Kind.uncaughtException, .fatalError] {
+        try #require(log.append(kind: kind, error: TestError.broken, cwd: directory.path, version: "test"))
+    }
+    try #require(log.append(kind: .terminalLost, error: PipeClosed(), cwd: directory.path, version: "test"))
+
+    let reopened = CrashLog(path: log.path)
+    #expect(reopened.read().map { $0.kind.rawValue } == ["uncaught_exception", "fatal_error", "terminal_lost"])
+    let notice = try #require(reopened.takeUnannounced())
+    #expect(notice.kind == .terminalLost)
+    #expect(notice.message == "write EPIPE")
+    #expect(reopened.takeUnannounced() == nil)
+}
+
 @Test func bugReportRedactionAndFiles() throws {
     #expect(redactBugReportURL("https://user:pass@proxy.example.com:8080/") == "https://proxy.example.com:8080/")
     #expect(redactBugReportURL("git:https://pat@github.com/org/repo") == "git:https://github.com/org/repo")
