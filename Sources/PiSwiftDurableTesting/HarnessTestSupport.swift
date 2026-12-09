@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 import PiSwiftChord
 import PiSwiftDurable
@@ -63,17 +64,100 @@ public func completed<Result: Codable & Sendable>(_ result: Result) throws -> Ta
 /// Creates an aborted terminal task state with the supplied reason.
 public func abortedWith(_ reason: String) -> TaskState { .terminal(outcome: .aborted(reason: reason)) }
 /// A test condition did not complete before its deadline.
-public struct TestDeadlineError: Error, Sendable {
+public struct TestDeadlineError: Error, Sendable, CustomStringConvertible {
+    public let description: String
+
     /// Creates the error for an expired test condition deadline.
-    public init() {}
+    public init() { description = "Test deadline expired" }
+
+    fileprivate init(waits: [String]) {
+        description = waits.isEmpty ? "Test deadline expired" :
+            "waits under way when the case failed:\n" + waits.joined(separator: "\n")
+    }
+}
+
+private final class PendingWaits: Sendable {
+    @TaskLocal static var current: PendingWaits?
+    private let waits = Mutex<[UUID: String]>([:])
+    let finished = Mutex(false)
+
+    func register(_ name: String) -> UUID {
+        let id = UUID()
+        waits.withLock { $0[id] = name }
+        return id
+    }
+
+    func remove(_ id: UUID) { _ = waits.withLock { $0.removeValue(forKey: id) } }
+    var snapshot: [String] { waits.withLock { $0.values.sorted() } }
+}
+
+/// Run one case with a deadline. Report the waits before cancellation can remove them.
+package func withDurableHangGuard(
+    waitForDeadline: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(120)) },
+    report: @escaping @Sendable (TestDeadlineError) -> Void,
+    operation: @escaping @Sendable () async throws -> Void
+) async throws {
+    let waits = PendingWaits()
+    try await withThrowingTaskGroup(of: Void.self) { group in
+        group.addTask {
+            try await PendingWaits.$current.withValue(waits) {
+                do { try await operation() }
+                catch {
+                    let pending = waits.snapshot
+                    if !Task.isCancelled && !pending.isEmpty {
+                        report(TestDeadlineError(waits: pending))
+                    }
+                    throw error
+                }
+            }
+        }
+        group.addTask {
+            try await waitForDeadline()
+            let error = TestDeadlineError(waits: waits.snapshot)
+            report(error)
+            throw error
+        }
+        defer {
+            group.cancelAll()
+            waits.finished.withLock { $0 = true }
+        }
+        try await group.next()
+    }
 }
 /// Recheck until the condition is true or the deadline expires. No fixed delay controls correctness.
 public func eventually(timeout: Duration = .seconds(5),
+                       fileID: String = #fileID, line: Int = #line,
                        _ check: @escaping @Sendable () async throws -> Bool) async throws {
-    let deadline = ContinuousClock.now.advanced(by: timeout)
-    while try await !check() {
-        guard ContinuousClock.now < deadline else { throw TestDeadlineError() }
+    try await pollCondition(timeout: timeout, name: "eventually (\(fileID):\(line))", check)
+}
+
+/// Keep the original function type for clients that store a reference to eventually(timeout:_:).
+@_disfavoredOverload
+public func eventually(timeout: Duration = .seconds(5),
+                       _ check: @escaping @Sendable () async throws -> Bool) async throws {
+    try await pollCondition(timeout: timeout, name: "eventually (function reference)", check)
+}
+
+/// A harness poll uses the case deadline when present. Other callers keep the five-second bound.
+package func pollHarnessCondition(fileID: String, line: Int,
+                                  _ check: @Sendable () async throws -> Bool) async throws {
+    let timeout: Duration? = PendingWaits.current == nil ? .seconds(5) : nil
+    try await pollCondition(timeout: timeout, name: "harnessEventually (\(fileID):\(line))", check)
+}
+
+private func pollCondition(timeout: Duration?, name: String,
+                           _ check: @Sendable () async throws -> Bool) async throws {
+    let deadline = timeout.map { ContinuousClock.now.advanced(by: $0) }
+    let waits = PendingWaits.current
+    let id = waits?.register(name)
+    defer { if let id { waits?.remove(id) } }
+    while true {
         try Task.checkCancellation()
+        if waits?.finished.withLock({ $0 }) == true { throw CancellationError() }
+        if try await check() { return }
+        if let deadline, ContinuousClock.now >= deadline {
+            throw TestDeadlineError(waits: waits?.snapshot ?? [name])
+        }
         await Task.yield()
     }
 }

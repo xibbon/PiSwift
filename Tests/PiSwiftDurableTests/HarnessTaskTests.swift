@@ -29,12 +29,9 @@ func harnessStart(_ conversation: Conversation, _ definition: HarnessTestTask,
         try await tx.createTask(definition, input: input, options: .init(ownership: .conversation(), background: background))
     }, context: .background)
 }
-func harnessEventually(_ condition: @escaping @Sendable () async throws -> Bool) async throws {
-    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-    while try await !condition() {
-        guard ContinuousClock.now < deadline else { throw TaskDefinitionError("Condition was not reached before the deadline") }
-        await Task.yield()
-    }
+func harnessEventually(fileID: String = #fileID, line: Int = #line,
+                       _ condition: @escaping @Sendable () async throws -> Bool) async throws {
+    try await pollHarnessCondition(fileID: fileID, line: line, condition)
 }
 func harnessOpen(_ tasks: [AnyTaskDefinition], storage: any DurableStorage = MemoryStorage(),
                  registry: Registry = Registry(), clock: any DurableClock = SystemDurableClock()) async throws -> Harness {
@@ -42,7 +39,66 @@ func harnessOpen(_ tasks: [AnyTaskDefinition], storage: any DurableStorage = Mem
     return try await Harness.open(storage: storage, options: .init(models: FakeDurableModels(), registry: registry, clock: clock), context: .background)
 }
 
-@Suite struct HarnessTaskTests {
+struct DurableHangGuard: SuiteTrait, TestTrait, TestScoping {
+    var isRecursive: Bool { true }
+
+    func scopeProvider(for test: Test, testCase: Test.Case?) -> Self? {
+        testCase == nil ? nil : self
+    }
+
+    func provideScope(for test: Test, testCase: Test.Case?,
+                      performing function: @Sendable () async throws -> Void) async throws {
+        // The task group joins both children before this scope returns.
+        try await withoutActuallyEscaping(function) { body in
+            try await withDurableHangGuard(report: { error in
+                FileHandle.standardError.write(Data("\(test.name): \(error)\n".utf8))
+            }, operation: body)
+        }
+    }
+}
+
+@Suite(DurableHangGuard()) struct HarnessTaskTests {
+    @Test func explicitPollDeadlineAppliesInsideGuard() async throws {
+        let storedHelper = eventually(timeout:_:)
+        try await storedHelper(.zero, { true })
+        do {
+            try await eventually(timeout: .zero) { false }
+            Issue.record("Expected the explicit poll deadline to expire")
+        } catch let error as TestDeadlineError {
+            #expect(error.description.contains("eventually (\(#fileID):"))
+        }
+    }
+
+    @Test func hangGuardReportsOnlyPendingWaitsBeforeCancellation() async throws {
+        let clock = TestClock()
+        let reports = Mutex<[String]>([])
+        let sites = Mutex<[String]>([])
+        let cancelled = Mutex(false)
+        do {
+            try await withDurableHangGuard(waitForDeadline: { try await clock.sleep(until: 1) },
+                report: { error in reports.withLock { $0.append(error.description) } }) {
+                try await eventually { true }
+                defer { cancelled.withLock { $0 = Task.isCancelled } }
+                sites.withLock { $0.append("harnessEventually (\(#fileID):\(#line + 1))") }
+                try await harnessEventually {
+                    sites.withLock { $0.append("eventually (\(#fileID):\(#line + 1))") }
+                    try await eventually {
+                        if clock.now() == 0 { clock.advance(by: 1) }
+                        return false
+                    }
+                    return true
+                }
+            }
+            Issue.record("Expected the case deadline to expire")
+        } catch let error as TestDeadlineError {
+            let expected = "waits under way when the case failed:\n" + sites.withLock { $0.sorted().joined(separator: "\n") }
+            #expect(sites.withLock { $0.count } == 2)
+            #expect(error.description == expected)
+            #expect(reports.withLock { $0 } == [expected])
+            #expect(cancelled.withLock { $0 })
+        }
+    }
+
     // upstream harness-tasks.test.ts:87,161
     @Test func checkpointProgressUsesOneRuntimeAndValueEquality() async throws {
         let seen = SessionTestLog<Int>()

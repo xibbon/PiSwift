@@ -31,7 +31,7 @@ func harnessHoldingTask(clock: TestClock, slowAbort: SessionTestGate? = nil) -> 
     })
 }
 
-@Suite struct HarnessTaskOwnershipTests {
+@Suite(DurableHangGuard()) struct HarnessTaskOwnershipTests {
     // upstream ownership:173,188,224,239; structured:575,626,1355
     @Test(arguments: ["completed", "failed", "aborted", "background"])
     func ownedConversationControlsHoldCascadeAndIdle(mode: String) async throws {

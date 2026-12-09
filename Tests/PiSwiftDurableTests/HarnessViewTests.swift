@@ -39,7 +39,7 @@ private func viewNote(_ conversation: Conversation, _ kind: String, head: EntryI
     try await conversation.commit({ try await $0.appendEntry(conversation.id, value: .init(kind: kind, head: head.map(EntryDraftHead.entry))) }, context: .background)
 }
 
-@Suite struct HarnessViewTests {
+@Suite(DurableHangGuard()) struct HarnessViewTests {
     @Test func hydratesActiveEntriesAndBuiltinDocuments() async throws {
         let setup = HarnessChatSetup(); setup.models.setResponses([.message(chatAssistant("hello"))])
         let chat = try await openChat(setup: setup)
@@ -231,7 +231,7 @@ private func viewNote(_ conversation: Conversation, _ kind: String, head: EntryI
     }
 }
 
-@Suite struct HarnessViewDeferredTests {
+@Suite(DurableHangGuard()) struct HarnessViewDeferredTests {
     // H8 harness-compaction.test.ts:1359.
     @Test func forkCompactionViewKeepsParentEntriesAndLeavesParentUnchanged() async throws {
         let chat = try await compactionOpen(); try await compactionHistory(chat)

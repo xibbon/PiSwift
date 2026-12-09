@@ -5,7 +5,7 @@ import PiSwiftChord
 @testable import PiSwiftDurable
 
 // Port of upstream harness-scheduler-retention.test.ts at v1.3.0.
-@Suite(.timeLimit(.minutes(5))) struct HarnessSchedulerRetentionTests {
+@Suite(DurableHangGuard()) struct HarnessSchedulerRetentionTests {
     @Test func forgetsEndedSubagentChains() async throws {
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

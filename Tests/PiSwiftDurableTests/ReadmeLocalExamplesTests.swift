@@ -241,8 +241,9 @@ import PiSwiftDurableTesting
         let storage = try await JsonlStorage.open(directory: sessionDirectory,
             options: .init(fsync: true), context: context)
         let rootID = rootConversationID
-        _ = try await storage.commitOne([.conversation(value: ConversationRecord(id: rootID))],
-            context: context)
+        let result = try await storage.commit([[.conversation(value: ConversationRecord(id: rootID))]],
+            receive: { _, _ in }, context: context)
+        if case .refused(_, let error) = result { throw error }
         try await storage.close(context: context)
         let reopened = try await JsonlStorage.open(directory: sessionDirectory, context: context)
         let saved = try await reopened.conversation(rootID, context: context)

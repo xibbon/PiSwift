@@ -3,7 +3,7 @@
 > **Experimental.** The API can change without notice between releases.
 
 PiSwiftDurable ports the library core of `@earendil-works/pi-durable` at
-[v1.7.0](https://github.com/earendil-works/pi/tree/v1.7.0/packages/durable).
+[v1.8.0](https://github.com/earendil-works/pi/tree/v1.8.0/packages/durable).
 It uses PiSwiftAI for model types and PiSwiftChord for JSON state and observation.
 The package requires macOS 15 or iOS 18. It uses Swift 6 strict concurrency.
 
@@ -33,6 +33,13 @@ A backend failure ends the Session. The Session keeps the first cause and reject
 operations. `Session.closed` and `Harness.closed` return after storage cleanup.
 An internal commit observer can fail the Session after the write succeeds. Public listener
 errors are reported without undoing the write. Reopen storage to recover pending work.
+
+Use `try` when you call `TaskKind.init`, `TaskDefinition.init`, or `defineTask`.
+Handle definition errors when you register a custom task. Task and document kinds
+can be empty. A NUL in either kind causes definition to fail. A supplied request ID
+or document family key must be nonempty and free of NUL. Omit the request ID if the
+submission has none. An invalid identity in a guarded read throws `StorageRequestError`.
+Correct the input and use the same Session.
 
 ## Quick Start
 
@@ -69,6 +76,8 @@ try await harness.close(context: context)
 `submit` stores the input. Generation prepares the prompt, calls the model service,
 and commits the answer. `wait` returns `done` or an unanswered outcome.
 The test checks `done` and one model call. Example 14 also checks `Paris.` and entry kinds.
+Inside a transaction, call `admit(tx, draft)` on a `Conversation` or
+`ConversationHandle`. Release 1.8 removes the `submit(tx, draft)` overload on both types.
 
 ## Persist and Resume
 
@@ -182,6 +191,14 @@ Call `await watch.stop()` when observation ends. Callbacks are async, Sendable, 
 for each watch. Pending operations are folded into one callback with the newest value.
 More than 10,000 pending operations become a root replacement.
 
+For a low-level `Observation`, keep `let stop = observation.detach` if you only
+need to unsubscribe. The closure holds the subscription guard. After the observer
+advances, dropping the observation and other copies releases the first value.
+Call `stop()` or `observation.detach()` to unsubscribe. A conversation observer
+that attaches while the last observer leaves receives the current configuration.
+Use `try Delta.opAt(path, op)` to place a local operation under a nonempty path.
+The result is a `Delta.Op` that you can apply to the larger value.
+
 A conversation watch starts with the newest 50 transcript entries. Its window grows to
 100 entries, then drops the oldest entries to keep 50. `before` identifies the entry
 before the window. Use `ConversationTranscript` to merge windows, load earlier entries,
@@ -200,12 +217,33 @@ Render live progress from `pi.live`, queued input from `pi.inbox`, agent setting
 | `JsonlStorage.open(directory:)` | Recoverable JSONL files | Reopen, recovery, conformance, TypeScript replay |
 | Custom `DurableStorage` | Host-defined | Reusable storage conformance cases |
 
-One process must own each storage's files. Use one open storage per file or directory.
-There is no cross-process lock. Keep commits serialized through Session.
+Give each writable store one owner and serialize its commits through Session.
+A read-only JSONL viewer can open the directory while its owner writes.
+JSONL has no cross-process writer lock.
 Preparation alone does not reserve a future commit. SQLite uses the Apple SDK library
-and requires SQLite 3.37 or later. The port reads the upstream SQLite schema.
+and requires SQLite 3.37 or later. Swift and TypeScript use schema 3.
 JSONL shares the valid format-1 files with TypeScript. JSON text bytes can differ.
-It holds full state in memory and replays `main.jsonl` on open. Open can repair file tails.
+It holds full state in memory and replays `main.jsonl` on open. A writable open can repair file tails.
+
+### Upgrade a SQLite database
+
+1. Stop all readers and writers that share the file. Close their connections and
+   keep a consistent copy of the database before the first 1.8 open.
+2. Upgrade all Swift and TypeScript hosts that use the namespace. Keep the same
+   table prefix. Let one upgraded host open the database with a writable file and
+   directory. Even a read-only Harness opens SQLite before it applies the viewer setting.
+3. Resume the other upgraded hosts after the open succeeds. Each namespace migrates
+   on its own first open. Version 1.7 rejects schema 3. To roll back, stop all
+   hosts and restore the pre-upgrade copy. Account for writes made since the copy.
+
+Migration refuses a legacy indexed string that contains an encoded NUL or lone
+surrogate and rolls back the transaction. Use the old version to remove or rename
+the affected identities and update their associated records before you retry.
+In SQL queries, bind task kinds, request IDs, document kinds and keys as plain
+TEXT. An absent request ID is SQL NULL. A singleton has an empty key and
+`family = 0`. Record payloads still use JSON.
+
+### JSONL publication
 
 Supply a fresh writable `sessionDirectory` and `context` for this storage example.
 
@@ -213,23 +251,34 @@ Supply a fresh writable `sessionDirectory` and `context` for this storage exampl
 let storage = try await JsonlStorage.open(directory: sessionDirectory,
     options: .init(fsync: true), context: context)
 let rootID = rootConversationID
-_ = try await storage.commit([[.conversation(value: ConversationRecord(id: rootID))]],
+let result = try await storage.commit([[.conversation(value: ConversationRecord(id: rootID))]],
     receive: { _, _ in }, context: context)
+if case .refused(_, let error) = result { throw error }
 try await storage.close(context: context)
 let reopened = try await JsonlStorage.open(directory: sessionDirectory, context: context)
 let saved = try await reopened.conversation(rootID, context: context)
 try await reopened.close(context: context)
 ```
 
-`fsync: true` flushes sidecars before each commit marker. The local adapter tries
-`F_FULLFSYNC`, then uses `fsync` if full sync is unsupported. Ordinary main markers
-are not flushed. An acknowledged tail marker can be lost after power failure.
-A main-file flush permits destructive reclamation. These rules match upstream JSONL.
-Run `storageConformanceCases` from PiSwiftDurableTesting to check a custom backend.
+With `fsync: true`, writable open flushes the parent of each directory it creates,
+appends zero bytes to `main.jsonl` even if it exists, then flushes the store directory.
+A commit appends the sidecar records and flushes each touched sidecar file.
+If any touched name is new or needs confirmation after reclamation, the store
+flushes its directory once. Only then does it append the commit markers to `main.jsonl`.
+Close and reopen the store after a directory flush fails during publication.
+Recovery discards unconfirmed records. The default is `fsync: false`.
+A read-only JSONL open performs no writes or flushes.
+
+A main-file flush authorizes destructive reclamation. An ordinary commit can lose
+its acknowledged tail marker after a power failure. Custom backends return
+`.stored(count)` or `.refused(stored: count, error: error)` from `commit`.
+The count is the number of accepted batches. Release 1.8 removes
+`CommitResult.init(stored:refused:)`. Use `storageConformanceCases` from
+PiSwiftDurableTesting to check a custom backend.
 
 `SqliteStorage.open(path:prefix:)` selects a table namespace. Nil keeps the existing names.
 The prefix goes directly before each application table and explicit index name. A different
-prefix selects separate records and counters in the same file. It does not migrate data.
+prefix selects separate records and counters in the same file.
 Stored IDs survive reopen. IDs that were only minted need not survive reopen.
 
 `documentRetentionMs` controls the document memory cache, not stored data or context retention.
@@ -266,10 +315,19 @@ try await harness.close(context: .background)
 PNG, JPEG, GIF, and WebP files can return image blocks within model limits. Without a
 processor, unknown or excessive dimensions and excessive encoded size give `unsupported_image`.
 Pass `NativeImageProcessor()` to `createReadTool(images:)` or `createCodingTools(images:)`
-to enable conversion and resizing. `CodingTools` has no processor by default. A text-only
-model still gets the image block with a placeholder diagnostic.
+to enable conversion and resizing. `CodingTools` has no processor by default.
+The stored result keeps the image block. A text-only model sees a placeholder
+on its request. `details.imageUnsupportedByModel` identifies that model for a UI.
 
-The native processor uses ImageIO and CoreGraphics instead of Photon. Encoded bytes,
+The native processor uses ImageIO and CoreGraphics. It returns the original bytes
+only if they decode, match the declared inline type, are upright, and fit the limits.
+Otherwise it encodes the first frame to fit, or omits the image if preparation fails.
+For example, a small BMP declared as WebP can become PNG. JPEG bytes declared as PNG
+can also become PNG. Only the first example sets `convertedFrom`, because the field
+records a change from the supplied MIME type to the output type. A fitting APNG
+declared as PNG becomes a static PNG without a conversion note. JPEG-LS also needs
+successful conversion. The image fitting helpers check the bytes before calling
+the processor and can correct the supplied type first. Encoded bytes,
 resampling, codec acceptance, and dimensions under a tight byte limit can differ.
 Cancellation checks run around codec calls; a codec call cannot stop midway. `write` keeps the supplied content.
 `edit` matches replacements against the original file. It rejects missing, duplicate,
@@ -341,9 +399,16 @@ Abort a command's ChordContext to stop that command. `cleanup` stops active loca
 It does not close caller-owned handles or delete temporary directories and spill files.
 iOS has local file operations and polling watches. It has no local shell.
 
+Implement `flushDir(_:context:)` in each custom `FileSystem` or `ExecutionEnv`.
+Flush the entries of one directory. Forward the call in adapters and propagate
+cancellation or failure. Return `.notSupported` if the environment cannot sync
+directory entries. The local implementation opens the directory with
+`O_RDONLY | O_DIRECTORY`, calls `fsync`, and closes the descriptor.
+
 Custom hosts can run `envConformanceCases` from PiSwiftDurableTesting. Supply a fresh,
 empty, writable cwd for every case. Select the capabilities your host supports.
-This runnable block selects eight reader cases. Enable `exec`, `watch`, and `symlinks`
+This runnable block selects nine cases, including directory sync.
+Enable `exec`, `watch`, `symlinks`, and `listFiles`
 for the complete suite. Symlink cases also require a `makeSymlink` callback.
 
 ```swift
@@ -368,16 +433,25 @@ for testCase in cases { try await testCase.run() }
 `FileSystem.listFiles` has an optional capability contract and reusable conformance cases.
 Listings use relative paths, depth-first parent-first order, and byte-ordered sibling names.
 The default limits are 50,000 entries, 4,194,304 bytes, and 10,000 milliseconds.
-`LocalExecutionEnv` returns `notSupported`. Native traversal and gitignore support remain
-open work. Enable listing conformance cases only for an environment that implements them.
+`LocalExecutionEnv` supports bounded traversal and Git ignore rules in work trees.
+Enable listing conformance cases for environments that implement this operation.
 
 Codemode requires an injected `CodemodeSandbox` and explicit extension installation.
 It journals results before delivery, checks calls during replay, and commits successful
 store writes with the final result. Supply model services if model globals are enabled.
 The deterministic sandbox in the testing module is a scripted test fake. It does not run
-JavaScript. No JavaScriptCore adapter is supplied. A real adapter must supply its own engine
-fingerprint and deterministic execution behavior. Do not resume live TypeScript codemode
-calls with the fake or claim compatibility with a different engine fingerprint.
+JavaScript. `PiSwiftDurableJSC` supplies `JSCCodemodeSandbox` for JavaScriptCore.
+Resume live work with the matching engine fingerprint.
+
+When a nested tool without a structured result schema reports `truncated`, codemode
+adds a `nested_output_truncated` warning to the outer result. The script receives
+its usual value. The model receives a separate `<harness>` block with `[warn]` lines.
+Codemode selects up to five affected calls with the lowest call IDs and reports them
+in ID order. Each warning names the tool as the script sees it and includes the spill
+notice if the tool supplied one. If more calls were affected, a final warning gives
+their count. A cut preview from a structured tool does not trigger this warning.
+Hosts can read `ToolExecutionResult.diagnostics` or the `pi.tool-result` entry.
+Saved results retain the warnings across replay. Older results can omit diagnostics.
 
 ## Swift Differences and Scope
 
@@ -406,7 +480,7 @@ calls with the fake or claim compatibility with a different engine fingerprint.
   Copy/session errors omit JavaScript cause chains. Snapshot decoding has typed errors.
 - Timeouts use Duration. Positive deadlines below one nanosecond use one nanosecond.
   Sub-attosecond seconds can round to zero and fail validation. Node timer rounding differs.
-- Local flush uses F_FULLFSYNC with an unsupported-operation fsync fallback.
+- Local file-content flush uses F_FULLFSYNC with an unsupported-operation fsync fallback.
   macOS watches use scoped FSEvents and snapshots. Native failure selects polling.
   iOS always uses polling. macOS shell collection uses kqueue, POSIX spawn, and secure
   spill creation. The host owns spills. Local execution reports all output chunks.
@@ -421,5 +495,5 @@ Examples 18 and 19 retain their library print and event scenarios without CLI ex
 Most tests use fake models and temporary directories. The compile-only spec-usage test
 checks public Swift API shapes and marks TypeScript-only forms.
 
-The [v1.7.0 spec](https://github.com/earendil-works/pi/blob/v1.7.0/packages/durable/docs/spec.md)
+The [v1.8.0 spec](https://github.com/earendil-works/pi/blob/v1.8.0/packages/durable/docs/spec.md)
 is the design reference. This README describes the tested Swift surface.
