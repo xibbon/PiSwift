@@ -359,3 +359,20 @@ private struct M5BearerToken: McpAuthProvider {
     func token() -> String? { "selected" }
     func onUnauthorized(challenge: String?, serverURL: URL, rejectedToken: String?) {}
 }
+
+extension M5StatelessHTTPTests {
+    // streamable-http.test.ts:746,779. Only the tool's input schema supplies the header name.
+    @Test func derivesRegionHeaderOnLoopbackHTTP() async throws {
+        try await withM5HTTPPeer { peer, transport in
+            let client = McpClient(requestTimeoutMs: 5_000)
+            try await client.connect(transport: transport)
+            _ = try await client.listAllTools()
+            let result = try await client.callTool(name: "deploy", arguments: ["region": AnyCodable("Zürich")])
+            #expect(result.content.map(\.text) == ["done"])
+            let post = try #require(await peer.requests.last)
+            #expect(post.headers["mcp-param-region"] == "=?base64?WsO8cmljaA==?=")
+            #expect(post.rpcParams?["arguments"] as? [String: String] == ["region": "Zürich"])
+            await client.close()
+        }
+    }
+}

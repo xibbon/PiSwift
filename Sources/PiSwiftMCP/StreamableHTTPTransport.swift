@@ -100,7 +100,7 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
 
     private func performSend(_ data: Data, options: McpTransportSendOptions) async throws {
         try checkOpen()
-        let info = try JSONDecoder().decode(OutgoingMessageInfo.self, from: data)
+        let info = try JSONDecoder().decode(McpOutgoingMessageInfo.self, from: data)
         if isStateless, info.id == nil, info.method == "notifications/cancelled" { return }
         let statelessRequest = isStateless && info.isRequest
         let (bytes, response) = try await authorizedRequest(
@@ -118,7 +118,7 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
     private func handleSendResponse(
         _ bytes: URLSession.AsyncBytes,
         response: HTTPURLResponse,
-        info: OutgoingMessageInfo,
+        info: McpOutgoingMessageInfo,
         statelessRequest: Bool,
         options: McpTransportSendOptions
     ) async throws {
@@ -230,6 +230,15 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         guard data.count <= maxMessageBytes else { throw McpTransportError.messageTooLarge(limit: maxMessageBytes) }
         let object = try JSONSerialization.jsonObject(with: data)
         if let array = object as? [Any] {
+            // Embedded input handlers run in member order, including in batch replies.
+            if isStateless {
+                let batch = try OrderedJSON.parse(String(decoding: data, as: UTF8.self), allowDuplicateKeys: true)
+                guard case .array(let messages) = batch else {
+                    throw McpError.protocolError("Invalid MCP batch response")
+                }
+                for message in messages { enqueue(Data(message.serialized().utf8)) }
+                return
+            }
             for item in array {
                 let itemData = try JSONSerialization.data(withJSONObject: item)
                 enqueue(itemData)
@@ -241,17 +250,14 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
 
     private func applyFixedHeaders(
         to request: inout URLRequest, token: String?, accept: String? = nil, lastEventID: String? = nil,
-        extra: [String: String] = [:], statelessRequest: OutgoingMessageInfo? = nil
+        extra: [String: String] = [:], statelessRequest: McpOutgoingMessageInfo? = nil
     ) {
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         if let accept { request.setValue(accept, forHTTPHeaderField: "Accept") }
         if let statelessRequest {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             for (key, value) in extra { request.setValue(value, forHTTPHeaderField: key) }
-            request.setValue(statelessRequest.method, forHTTPHeaderField: "Mcp-Method")
-            if let name = statelessRequest.name {
-                request.setValue(mcpEncodedHeaderValue(name), forHTTPHeaderField: "Mcp-Name")
-            }
+            for (key, value) in statelessRequest.standardHeaders { request.setValue(value, forHTTPHeaderField: key) }
         }
         if let sessionIdentifier { request.setValue(sessionIdentifier, forHTTPHeaderField: "Mcp-Session-Id") }
         if let protocolVersion { request.setValue(protocolVersion, forHTTPHeaderField: "MCP-Protocol-Version") }
@@ -261,7 +267,7 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
 
     private func authorizedRequest(
         method: String, accept: String, body: Data? = nil, lastEventID: String? = nil,
-        options: McpTransportSendOptions = .init(), statelessRequest: OutgoingMessageInfo? = nil
+        options: McpTransportSendOptions = .init(), statelessRequest: McpOutgoingMessageInfo? = nil
     ) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
         for attempt in 0...1 {
             try checkOpen()
@@ -599,12 +605,19 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
     }
 }
 
-private struct OutgoingMessageInfo: Decodable {
+struct McpOutgoingMessageInfo: Decodable {
     let id: JsonRpcId?
     let method: String?
     let name: String?
 
     var isRequest: Bool { id != nil && method != nil }
+
+    var standardHeaders: [String: String] {
+        guard let method else { return [:] }
+        var headers = ["Mcp-Method": method]
+        headers["Mcp-Name"] = name.map(mcpEncodedHeaderValue)
+        return headers
+    }
 
     private enum CodingKeys: CodingKey { case id, method, params }
     private enum ParamKeys: CodingKey { case name, uri }

@@ -70,7 +70,7 @@ enum McpInitializeRejection {
             return
         }
         let code: Double?
-        if let rpcCode = Self.rpcCode(error) {
+        if let rpcCode = mcpRPCCode(error) {
             code = rpcCode
         } else if let http = error as? McpHTTPError, http.status == 400 {
             code = mcpHTTPResponseError(in: http.body)?.code
@@ -84,17 +84,11 @@ enum McpInitializeRejection {
     }
 
     func failure(rejection: any Error, discovery: any Error) -> any Error {
-        let answered = Self.rpcCode(discovery) != nil
+        let answered = mcpRPCCode(discovery) != nil
         if self == .stateless, !answered, !Self.connectionLost(discovery) { return discovery }
         let cause = self == .stateless && answered ? discovery : rejection
         return McpInitializeRejectedError(message: cause.localizedDescription,
                                           rejection: rejection, discoverError: discovery)
-    }
-
-    private static func rpcCode(_ error: any Error) -> Double? {
-        if let error = error as? McpRPCResponseError { return error.code }
-        if let error = error as? McpError, case .rpcError(let code, _) = error { return Double(code) }
-        return nil
     }
 
     private static func connectionLost(_ error: any Error) -> Bool {
@@ -104,4 +98,10 @@ enum McpInitializeRejection {
         if let error = error as? McpTransportError, case .connectionClosed = error { return true }
         return (error as? POSIXError)?.code == .EPIPE
     }
+}
+
+func mcpRPCCode(_ error: any Error) -> Double? {
+    if let error = error as? McpRPCResponseError { return error.code }
+    if let error = error as? McpError, case .rpcError(let code, _) = error { return Double(code) }
+    return nil
 }

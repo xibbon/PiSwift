@@ -19,11 +19,18 @@ public struct McpClientCapabilities: Sendable {
     public var sampling: Bool
     public var elicitation: Bool
     public var roots: Bool
+    public var extensions: [String: [String: AnyCodable]]?
 
-    public init(sampling: Bool = false, elicitation: Bool = false, roots: Bool = false) {
+    public init(
+        sampling: Bool = false,
+        elicitation: Bool = false,
+        roots: Bool = false,
+        extensions: [String: [String: AnyCodable]]? = nil
+    ) {
         self.sampling = sampling
         self.elicitation = elicitation
         self.roots = roots
+        self.extensions = extensions
     }
 
     var value: [String: Any] {
@@ -31,6 +38,7 @@ public struct McpClientCapabilities: Sendable {
         if sampling { capabilities["sampling"] = [String: Any]() }
         if elicitation { capabilities["elicitation"] = ["form": [String: Any]()] }
         if roots { capabilities["roots"] = [String: Any]() }
+        if let extensions { capabilities["extensions"] = extensions.mapValues { $0.mapValues(\.value) } }
         return capabilities
     }
 }
@@ -38,8 +46,10 @@ public struct McpClientCapabilities: Sendable {
 public typealias McpProgressHandler = @Sendable (McpProgressNotification) async -> Void
 public typealias McpRootsProvider = @Sendable () async -> [McpRoot]
 
+private struct McpToolHeaderMismatch: Error {}
+
 private struct PendingRequest: Sendable {
-    let continuation: CheckedContinuation<AnyCodable?, any Error>
+    let continuation: CheckedContinuation<McpRequestReply, any Error>
     let dispatchSignal: CancellationToken
     let stateless: Bool
     let method: String
@@ -59,7 +69,13 @@ public actor McpClient {
     private var serverCapabilities: AnyCodable?
     private var serverInfo: AnyCodable?
     private var instructions: String?
-    private var outputSchemas: [String: AnyCodable] = [:]
+    private struct ListedTool {
+        let name: String
+        let definition: Result<(tool: McpTool, headers: [McpToolHeaderBinding]), McpHeaderAnnotationError>
+    }
+
+    private var toolCache: [String: (outputSchema: AnyCodable?, headers: [McpToolHeaderBinding])] = [:]
+    private let onError: (@Sendable (String) async -> Void)?
     private var cancelledRequestIDs: Set<JsonRpcId> = []
     private var negotiatedVersion: String?
     private var isClosed = false
@@ -75,6 +91,7 @@ public actor McpClient {
     private let clientInfo: McpImplementation
     private let requestTimeoutMs: Int?
     private let serverRequestHandler: McpServerRequestHandler?
+    private var requestHandlers: [String: McpRequestHandler] = [:]
     private let serverNotificationHandler: McpServerNotificationHandler?
     private let connectionClosedHandler: (@Sendable () async -> Void)?
     private var capabilities: McpClientCapabilities
@@ -92,8 +109,10 @@ public actor McpClient {
         rootsProvider: McpRootsProvider? = nil,
         protocolMode: McpProtocolMode = .auto,
         logLevel: McpLoggingLevel? = nil,
-        connectTimeoutMs: Int? = nil
+        connectTimeoutMs: Int? = nil,
+        onError: (@Sendable (String) async -> Void)? = nil
     ) {
+        self.onError = onError
         self.connectionID = connectionID
         self.requestTimeoutMs = requestTimeoutMs.flatMap { $0 > 0 ? $0 : nil }
         self.openingTimeoutMs = connectTimeoutMs ?? requestTimeoutMs ?? 30_000
@@ -180,38 +199,84 @@ public actor McpClient {
     }
 
     private func openingRequest(_ method: String, params: AnyCodable?, timeoutMs: Int) async throws -> AnyCodable? {
-        try await sendRequest(method, params: params, timeoutMs: timeoutMs,
-                              useLegacyTimeoutError: usesLegacyOpeningTimeoutError, allowConnecting: true)
+        try await sendRequest(method, params: params, options: .init(timeoutMs: timeoutMs),
+                              useLegacyTimeoutError: usesLegacyOpeningTimeoutError, allowConnecting: true).result
     }
 
     // MARK: - MCP Operations
 
+    /// Send a request with object parameters. On the stateless revision, return its final result.
+    public func request(
+        _ method: String, params: AnyCodable? = nil, options: McpRequestOptions = .init()
+    ) async throws -> AnyCodable? {
+        try await requestReply(method, params: params, options: options).result
+    }
+
     /// Check that the connected server answers a request.
     public func ping() async throws {
-        _ = try await sendRequest(stateless ? "server/discover" : "ping", params: nil)
+        try await ping(options: .init())
+    }
+
+    public func ping(options: McpRequestOptions) async throws {
+        _ = try await request(stateless ? "server/discover" : "ping", options: options)
     }
 
     public func listTools(cursor: String? = nil) async throws -> (tools: [McpTool], nextCursor: String?) {
-        var params: [String: Any] = [:]
-        if let cursor { params["cursor"] = cursor }
+        try await listTools(cursor: cursor, options: .init())
+    }
 
-        let result = try await sendRequest("tools/list", params: params.isEmpty ? nil : AnyCodable(params))
-        guard let dict = result?.value as? [String: Any] else {
-            return ([], nil)
-        }
+    public func listTools(cursor: String? = nil, options: McpRequestOptions) async throws -> (tools: [McpTool], nextCursor: String?) {
+        let page = try await toolPage(cursor: cursor, options: options)
+        guard stateless else { return (page.entries.compactMap { try? $0.definition.get().tool }, page.nextCursor) }
+        let fullList = cursor == nil && page.nextCursor == nil
+        return (await cacheTools(page.entries, replacing: fullList), page.nextCursor)
+    }
 
-        guard let toolsArray = dict["tools"] as? [[String: Any]] else {
+    private func toolPage(cursor: String?, options: McpRequestOptions) async throws -> (entries: [ListedTool], nextCursor: String?) {
+        let params = cursor.map { AnyCodable(["cursor": $0]) }
+        let reply = try await requestReply("tools/list", params: params, options: options)
+        guard let dict = reply.result?.value as? [String: Any] else { return ([], nil) }
+        guard let rows = dict["tools"] as? [[String: Any]] else {
             throw McpError.protocolError("Invalid MCP tools/list result")
         }
-        let tools = try toolsArray.map { toolDict -> McpTool in
-            guard toolDict["name"] is String, toolDict["inputSchema"] is [String: Any] else {
+        let checks = stateless && transport?.sendsHeaders == true ? try mcpListedToolHeaders(in: reply.data) : nil
+        if let checks, checks.count != rows.count { throw McpError.protocolError("Invalid MCP tools/list result") }
+        let entries = try rows.enumerated().map { index, row in
+            guard let name = row["name"] as? String, row["inputSchema"] is [String: Any] else {
                 throw McpError.protocolError("Invalid entry in MCP tools/list result")
             }
-            return try decodeObject(McpTool.self, from: toolDict)
+            switch checks?[index] ?? .success([]) {
+            case .failure(let error): return ListedTool(name: name, definition: .failure(error))
+            case .success(let headers):
+                let tool = try decodeObject(McpTool.self, from: row)
+                return ListedTool(name: name, definition: .success((tool, headers)))
+            }
         }
+        return (entries, try listCursor(dict["nextCursor"]))
+    }
 
-        let nextCursor = try listCursor(dict["nextCursor"])
-        return (tools, nextCursor)
+    private func cacheTools(_ entries: [ListedTool], replacing: Bool) async -> [McpTool] {
+        // A page replaces only its named entries. A full refresh replaces the snapshot.
+        var cache = replacing ? [:] : toolCache
+        if !replacing {
+            for entry in entries { cache.removeValue(forKey: entry.name) }
+        }
+        var tools: [McpTool] = []
+        var diagnostics: [String] = []
+        for entry in entries {
+            switch entry.definition {
+            case .success(let (tool, headers)):
+                let schema = tool.outputSchema ?? cache[tool.name]?.outputSchema
+                let bindings = headers.isEmpty ? cache[tool.name]?.headers ?? [] : headers
+                if schema != nil || !bindings.isEmpty { cache[tool.name] = (schema, bindings) }
+                tools.append(tool)
+            case .failure(let error):
+                diagnostics.append("Excluded MCP tool \"\(entry.name)\": \(error.reason)")
+            }
+        }
+        toolCache = cache
+        for diagnostic in diagnostics { await onError?(diagnostic) }
+        return tools
     }
 
     private func listCursor(_ value: Any?) throws -> String? {
@@ -221,22 +286,23 @@ public actor McpClient {
     }
 
     public func listAllTools() async throws -> [McpTool] {
-        var all: [McpTool] = []
-        var cursor: String? = nil
+        try await listAllTools(options: .init())
+    }
+
+    public func listAllTools(options: McpRequestOptions) async throws -> [McpTool] {
+        var entries: [ListedTool] = []
+        var cursor: String?
         var seen = Set<String>()
         repeat {
-            let page = try await listTools(cursor: cursor)
-            all.append(contentsOf: page.tools)
+            let page = try await toolPage(cursor: cursor, options: options)
+            entries.append(contentsOf: page.entries)
             if let next = page.nextCursor, !seen.insert(next).inserted {
                 throw McpError.protocolError("MCP tools/list returned duplicate cursor: \(next)")
             }
             cursor = page.nextCursor
             if seen.count >= 1_000 { throw McpError.protocolError("MCP tools/list exceeded 1000 pages") }
         } while cursor != nil
-        outputSchemas = all.reduce(into: [:]) { schemas, tool in
-            if let outputSchema = tool.outputSchema { schemas[tool.name] = outputSchema }
-        }
-        return all
+        return await cacheTools(entries, replacing: true)
     }
 
     public func callTool(
@@ -246,11 +312,33 @@ public actor McpClient {
         timeoutMs: Int? = nil,
         onProgress: McpProgressHandler? = nil
     ) async throws -> McpToolResult {
-        let params: [String: Any] = [
-            "name": name,
-            "arguments": arguments.mapValues { $0.value },
-        ]
-        let result = try await sendRequest("tools/call", params: AnyCodable(params), signal: signal, timeoutMs: timeoutMs, onProgress: onProgress)
+        try await callTool(name: name, arguments: arguments,
+                           options: .init(signal: signal, timeoutMs: timeoutMs, onProgress: onProgress))
+    }
+
+    public func callTool(
+        name: String, arguments: [String: AnyCodable] = [:], options: McpRequestOptions
+    ) async throws -> McpToolResult {
+        let params = AnyCodable(["name": name, "arguments": arguments.mapValues(\.value)] as [String: Any])
+        func call(detectHeaderMismatch: Bool) async throws -> AnyCodable? {
+            var attempt = options
+            if let bindings = toolCache[name]?.headers, !bindings.isEmpty {
+                let headers = mcpToolParamHeaders(bindings, arguments: arguments.mapValues(\.value))
+                // HTTP field names are case-insensitive. Values derived from the body take precedence.
+                let derivedNames = Set(headers.keys.map { $0.lowercased() })
+                attempt.headers = options.headers.filter { !derivedNames.contains($0.key.lowercased()) }
+                attempt.headers.merge(headers) { _, derived in derived }
+            }
+            return try await requestReply("tools/call", params: params, options: attempt,
+                                          detectHeaderMismatch: detectHeaderMismatch).result
+        }
+        let result: AnyCodable?
+        do {
+            result = try await call(detectHeaderMismatch: true)
+        } catch is McpToolHeaderMismatch {
+            _ = try await listAllTools(options: .init(signal: options.signal))
+            result = try await call(detectHeaderMismatch: false)
+        }
         guard let dict = result?.value as? [String: Any] else {
             throw McpError.protocolError("Invalid MCP tools/call result")
         }
@@ -263,7 +351,7 @@ public actor McpClient {
             try decodeObject(McpContent.self, from: $0)
         }
         let structuredContent = dict["structuredContent"].map { AnyCodable($0) }
-        if let outputSchema = outputSchemas[name], let structuredContent {
+        if let outputSchema = toolCache[name]?.outputSchema, let structuredContent {
             try validateStructuredContent(structuredContent, against: outputSchema)
         }
         return McpToolResult(
@@ -276,10 +364,14 @@ public actor McpClient {
     }
 
     public func listResources(cursor: String? = nil) async throws -> (resources: [McpResource], nextCursor: String?) {
-        var params: [String: Any] = [:]
-        if let cursor { params["cursor"] = cursor }
+        try await listResources(cursor: cursor, options: .init())
+    }
 
-        let result = try await sendRequest("resources/list", params: params.isEmpty ? nil : AnyCodable(params))
+    public func listResources(
+        cursor: String? = nil, options: McpRequestOptions
+    ) async throws -> (resources: [McpResource], nextCursor: String?) {
+        let params = cursor.map { AnyCodable(["cursor": $0]) }
+        let result = try await request("resources/list", params: params, options: options)
         guard let dict = result?.value as? [String: Any] else {
             return ([], nil)
         }
@@ -301,11 +393,15 @@ public actor McpClient {
     }
 
     public func listAllResources() async throws -> [McpResource] {
+        try await listAllResources(options: .init())
+    }
+
+    public func listAllResources(options: McpRequestOptions) async throws -> [McpResource] {
         var all: [McpResource] = []
         var cursor: String? = nil
         var seen = Set<String>()
         repeat {
-            let page = try await listResources(cursor: cursor)
+            let page = try await listResources(cursor: cursor, options: options)
             all.append(contentsOf: page.resources)
             if let next = page.nextCursor, !seen.insert(next).inserted {
                 throw McpError.protocolError("MCP resources/list returned duplicate cursor: \(next)")
@@ -317,8 +413,14 @@ public actor McpClient {
     }
 
     public func listResourceTemplates(cursor: String? = nil) async throws -> (resourceTemplates: [McpResourceTemplate], nextCursor: String?) {
+        try await listResourceTemplates(cursor: cursor, options: .init())
+    }
+
+    public func listResourceTemplates(
+        cursor: String? = nil, options: McpRequestOptions
+    ) async throws -> (resourceTemplates: [McpResourceTemplate], nextCursor: String?) {
         let params = cursor.map { AnyCodable(["cursor": $0]) }
-        let result = try await sendRequest("resources/templates/list", params: params)
+        let result = try await request("resources/templates/list", params: params, options: options)
         guard let dict = result?.value as? [String: Any],
               let values = dict["resourceTemplates"] as? [[String: Any]] else {
             throw McpError.protocolError("Invalid MCP resources/templates/list result")
@@ -335,11 +437,15 @@ public actor McpClient {
     }
 
     public func listAllResourceTemplates() async throws -> [McpResourceTemplate] {
+        try await listAllResourceTemplates(options: .init())
+    }
+
+    public func listAllResourceTemplates(options: McpRequestOptions) async throws -> [McpResourceTemplate] {
         var all: [McpResourceTemplate] = []
         var cursor: String?
         var seen = Set<String>()
         repeat {
-            let page = try await listResourceTemplates(cursor: cursor)
+            let page = try await listResourceTemplates(cursor: cursor, options: options)
             all.append(contentsOf: page.resourceTemplates)
             if let next = page.nextCursor, !seen.insert(next).inserted {
                 throw McpError.protocolError("MCP resources/templates/list returned duplicate cursor: \(next)")
@@ -351,9 +457,14 @@ public actor McpClient {
     }
 
     public func listPrompts(cursor: String? = nil) async throws -> (prompts: [McpPrompt], nextCursor: String?) {
-        var params: [String: Any] = [:]
-        if let cursor { params["cursor"] = cursor }
-        let result = try await sendRequest("prompts/list", params: params.isEmpty ? nil : AnyCodable(params))
+        try await listPrompts(cursor: cursor, options: .init())
+    }
+
+    public func listPrompts(
+        cursor: String? = nil, options: McpRequestOptions
+    ) async throws -> (prompts: [McpPrompt], nextCursor: String?) {
+        let params = cursor.map { AnyCodable(["cursor": $0]) }
+        let result = try await request("prompts/list", params: params, options: options)
         guard let dictionary = result?.value as? [String: Any] else { return ([], nil) }
         let prompts = (dictionary["prompts"] as? [[String: Any]] ?? []).compactMap { value -> McpPrompt? in
             guard let name = value["name"] as? String else { return nil }
@@ -377,10 +488,14 @@ public actor McpClient {
     }
 
     public func listAllPrompts() async throws -> [McpPrompt] {
+        try await listAllPrompts(options: .init())
+    }
+
+    public func listAllPrompts(options: McpRequestOptions) async throws -> [McpPrompt] {
         var prompts: [McpPrompt] = []
         var cursor: String?
         repeat {
-            let page = try await listPrompts(cursor: cursor)
+            let page = try await listPrompts(cursor: cursor, options: options)
             prompts.append(contentsOf: page.prompts)
             cursor = page.nextCursor
         } while cursor != nil
@@ -392,10 +507,18 @@ public actor McpClient {
         arguments: [String: String] = [:],
         signal: CancellationToken? = nil
     ) async throws -> McpPromptResult {
-        let result = try await sendRequest("prompts/get", params: AnyCodable([
+        try await getPrompt(name: name, arguments: arguments, options: .init(signal: signal))
+    }
+
+    public func getPrompt(
+        name: String,
+        arguments: [String: String] = [:],
+        options: McpRequestOptions
+    ) async throws -> McpPromptResult {
+        let result = try await request("prompts/get", params: AnyCodable([
             "name": name,
             "arguments": arguments,
-        ] as [String: Any]), signal: signal)
+        ] as [String: Any]), options: options)
         guard let dictionary = result?.value as? [String: Any] else { return McpPromptResult(messages: []) }
         let messages = (dictionary["messages"] as? [[String: Any]] ?? []).map { message in
             let contentValue = message["content"]
@@ -416,7 +539,11 @@ public actor McpClient {
         uri: String,
         signal: CancellationToken? = nil
     ) async throws -> [McpResourceContent] {
-        let result = try await sendRequest("resources/read", params: AnyCodable(["uri": uri]), signal: signal)
+        try await readResource(uri: uri, options: .init(signal: signal))
+    }
+
+    public func readResource(uri: String, options: McpRequestOptions) async throws -> [McpResourceContent] {
+        let result = try await request("resources/read", params: AnyCodable(["uri": uri]), options: options)
         guard let dict = result?.value as? [String: Any],
               let contentsArray = dict["contents"] as? [[String: Any]] else {
             throw McpError.protocolError("Invalid MCP resources/read result")
@@ -443,6 +570,11 @@ public actor McpClient {
         if transport != nil {
             try await notify("notifications/roots/list_changed")
         }
+    }
+
+    /// Answer this method on either revision. Pass nil to remove the method override.
+    public func setRequestHandler(_ method: String, handler: McpRequestHandler?) {
+        requestHandlers[method] = handler
     }
 
     public func notify(_ method: String, params: AnyCodable? = nil) async throws {
@@ -485,15 +617,72 @@ public actor McpClient {
 
     // MARK: - Internals
 
+    private func requestReply(
+        _ method: String, params: AnyCodable?, options: McpRequestOptions, detectHeaderMismatch: Bool = false
+    ) async throws -> McpRequestReply {
+        guard stateless else { return try await sendRequest(method, params: params, options: options) }
+        let maxRounds = 16
+        var attemptParams = params
+        for round in 1...maxRounds {
+            let reply: McpRequestReply
+            do {
+                reply = try await sendRequest(method, params: attemptParams, options: options)
+            } catch where detectHeaderMismatch && mcpRPCCode(error) == -32020 {
+                // A handler can throw the same code. Only a failed send triggers a tool-list refresh.
+                throw McpToolHeaderMismatch()
+            }
+            guard let result = try reply.continuation(for: method) else { return reply }
+            if round == maxRounds { break }
+            let signal = options.signal ?? CancellationToken()
+            let answer = try await withTaskCancellationHandler {
+                try await answerResult(result, method: method, options: options, signal: signal)
+            } onCancel: {
+                if options.signal == nil { signal.cancel() }
+            }
+            var object = params?.value as? [String: Any] ?? [:]
+            for (key, value) in answer { object[key] = value.value }
+            attemptParams = AnyCodable(object)
+        }
+        throw McpError.protocolError("MCP \(method) still asks for input after \(maxRounds) rounds")
+    }
+
+    private func answerResult(
+        _ result: McpResultContinuation, method: String, options: McpRequestOptions, signal: CancellationToken
+    ) async throws -> [String: AnyCodable] {
+        switch result {
+        case .extended(let type, let value):
+            guard let handler = options.onExtensionResult else {
+                throw McpError.rpcError(code: -32600, message: "Unsupported MCP \(method) result type: \(type)")
+            }
+            return ["requestState": AnyCodable(try await handler(value, signal))]
+        case .input(let requests, let state):
+            guard ["tools/call", "resources/read", "prompts/get"].contains(method) else {
+                throw McpError.protocolError("MCP \(method) result asks for input, which it may not")
+            }
+            var responses: [String: AnyCodable] = [:]
+            for request in requests {
+                guard let handler = handler(for: request.method) else {
+                    throw McpError.protocolError("MCP server asked for input this client does not provide: \(request.method)")
+                }
+                let value = try await handler(request.params, signal)
+                responses[request.key] = mcpInputResponse(value)
+            }
+            var answer = ["inputResponses": AnyCodable(responses)]
+            answer["requestState"] = state.map(AnyCodable.init)
+            return answer
+        }
+    }
+
     private func sendRequest(
         _ method: String,
         params: AnyCodable?,
-        signal: CancellationToken? = nil,
-        timeoutMs: Int? = nil,
-        onProgress: McpProgressHandler? = nil,
+        options: McpRequestOptions,
         useLegacyTimeoutError: Bool = false,
         allowConnecting: Bool = false
-    ) async throws -> AnyCodable? {
+    ) async throws -> McpRequestReply {
+        let signal = options.signal
+        let timeoutMs = options.timeoutMs
+        let onProgress = options.onProgress
         guard let transport, !isClosed else { throw McpError.transportClosed }
         // A legacy caller can send a second request while initialize is pending.
         if !allowConnecting, negotiatedVersion == nil, stateless || protocolMode == .stateless20260728 {
@@ -512,7 +701,7 @@ public actor McpClient {
                 meta["io.modelcontextprotocol/protocolVersion"] = STATELESS_PROTOCOL_VERSION
                 meta["io.modelcontextprotocol/clientInfo"] = clientIdentity
                 meta["io.modelcontextprotocol/clientCapabilities"] = capabilities.value
-                if let logLevel { meta["io.modelcontextprotocol/logLevel"] = logLevel.rawValue }
+                if let level = options.logLevel ?? logLevel { meta["io.modelcontextprotocol/logLevel"] = level.rawValue }
             }
             if onProgress != nil { meta["progressToken"] = nextId - 1 }
             object["_meta"] = meta
@@ -553,7 +742,7 @@ public actor McpClient {
                     pendingRequests[id]?.signalWatcher = watcher
                 }
                 Task { [weak self] in
-                    do { try await transport.send(data, options: .init(signal: dispatchSignal)) }
+                    do { try await transport.send(data, options: .init(signal: dispatchSignal, headers: options.headers)) }
                     catch { await self?.failPendingRequest(id: id, error: error) }
                 }
             }
@@ -647,11 +836,16 @@ public actor McpClient {
                         entry.continuation.resume(throwing: McpError.rpcError(code: error.code, message: error.message))
                     }
                 } else {
-                    entry.continuation.resume(returning: response.result)
+                    entry.continuation.resume(returning: McpRequestReply(result: response.result, data: data))
                 }
             case .request(let request):
                 incomingTasks[request.id] = Task { [weak self] in
-                    await self?.respondToServerRequest(request)
+                    let signal = CancellationToken()
+                    await withTaskCancellationHandler {
+                        await self?.respondToServerRequest(request, signal: signal)
+                    } onCancel: {
+                        signal.cancel()
+                    }
                     await self?.removeIncomingTask(request.id)
                 }
             case .notification(let notification):
@@ -691,32 +885,36 @@ public actor McpClient {
         }
     }
 
-    private func respondToServerRequest(_ request: JsonRpcServerRequest) async {
-        guard let transport else { return }
-        var response: JsonRpcServerResponse
-        do {
-            if request.method == "ping" {
-                response = JsonRpcServerResponse(id: request.id, result: AnyCodable([String: Any]()), error: nil)
-                try await transport.send(JsonRpc.encodeServerResponseToLine(response))
-                return
-            }
-            if request.method == "roots/list", roots != nil || rootsProvider != nil {
+    private func handler(for method: String) -> McpRequestHandler? {
+        if let handler = requestHandlers[method] { return handler }
+        if method == "ping" { return { _, _ in AnyCodable([String: Any]()) } }
+        if method == "roots/list", roots != nil || rootsProvider != nil {
+            return { [roots, rootsProvider] _, _ in
                 let roots = await rootsProvider?() ?? roots ?? []
                 let values: [[String: Any]] = roots.map { root in
                     var value: [String: Any] = ["uri": root.uri]
                     if let name = root.name { value["name"] = name }
                     return value
                 }
-                response = JsonRpcServerResponse(id: request.id, result: AnyCodable(["roots": values]), error: nil)
-                try await transport.send(JsonRpc.encodeServerResponseToLine(response))
-                return
+                return AnyCodable(["roots": values])
             }
-            guard let serverRequestHandler else {
+        }
+        guard let serverRequestHandler else { return nil }
+        return { params, _ in try await serverRequestHandler(method, params) }
+    }
+
+    private func respondToServerRequest(_ request: JsonRpcServerRequest, signal: CancellationToken) async {
+        guard let transport else { return }
+        var response: JsonRpcServerResponse
+        do {
+            guard let handler = handler(for: request.method) else {
                 throw McpError.protocolError("No host handler for MCP request \"\(request.method)\"")
             }
+            let registered = requestHandlers[request.method] != nil
+            let result = try await handler(request.params, signal)
             response = JsonRpcServerResponse(
                 id: request.id,
-                result: try await serverRequestHandler(request.method, request.params),
+                result: registered ? mcpInputResponse(result) : result,
                 error: nil
             )
         } catch let error as McpError {
