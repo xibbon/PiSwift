@@ -2071,6 +2071,15 @@ private func getDefaultSessionDirPath(cwd: String, agentDir: String? = nil) -> S
     return URL(fileURLWithPath: resolvedAgentDir).appendingPathComponent("sessions").appendingPathComponent(safePath).path
 }
 
+/// True when `directory` is the cwd's folder in the given agent profile (ignores the environment override).
+/// The folder does not have to exist yet. The folder name encodes the cwd text, so a cwd under a symlink
+/// (for example `/var` and `/private/var`) matches the folder of either spelling.
+public func isProfileSessionDir(_ directory: String, cwd: String, agentDir: String) -> Bool {
+    let candidate = normalizedSessionPath(directory)
+    let spellings = [cwd, URL(fileURLWithPath: normalizedSessionPath(cwd)).resolvingSymlinksInPath().path]
+    return spellings.contains { sessionPathsEqual(candidate, getDefaultSessionDirPath(cwd: $0, agentDir: agentDir)) }
+}
+
 func getProfileSessionDir(cwd: String, agentDir: String) -> String {
     let dir = getDefaultSessionDirPath(cwd: cwd, agentDir: agentDir)
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)

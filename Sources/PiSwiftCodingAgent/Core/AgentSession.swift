@@ -210,6 +210,8 @@ public struct PromptOptions: Sendable {
     public var source: HookInputSource
     public var streamingBehavior: HookInputStreamingBehavior?
     public var preflightResult: (@Sendable (PromptDisposition) -> Void)?
+    /// Reports a preflight error if settlement delayed submission until after the caller returned.
+    public var deferredPreflightError: (@Sendable (any Error) -> Void)?
 
     public init(expandSlashCommands: Bool? = nil, expandPromptTemplates: Bool? = nil, images: [ImageContent]? = nil,
                 source: HookInputSource = .interactive,
@@ -3009,11 +3011,9 @@ public final class AgentSession: Sendable {
     @discardableResult
     public func submitPrompt(_ text: String, options: PromptOptions? = nil) async throws -> Task<Void, Error> {
         let deferred = state.withLock { state -> Bool in
-            guard state.isEmittingAgentSettled else { return false }
-            state.deferredSettledActions.append { [weak self] in
-                try? await self?.prompt(text, options: options)
+            deferPromptDuringSettlement(&state, options: options) { session in
+                try await session.submitPrompt(text, options: options)
             }
-            return true
         }
         if deferred { return Task {} }
         if options?.expandPromptTemplates != false, text.hasPrefix("/"), let runner = _hookRunner {
@@ -3035,6 +3035,23 @@ public final class AgentSession: Sendable {
             )
             return (expanded, input.images)
         }
+    }
+
+    private func deferPromptDuringSettlement(
+        _ current: inout State, options: PromptOptions?,
+        submit: @escaping @Sendable (AgentSession) async throws -> Task<Void, Error>
+    ) -> Bool {
+        guard current.isEmittingAgentSettled else { return false }
+        current.deferredSettledActions.append { [weak self] in
+            guard let self else { return }
+            do {
+                let run = try await submit(self)
+                _ = await run.result
+            } catch {
+                options?.deferredPreflightError?(error)
+            }
+        }
+        return true
     }
 
     private typealias PreparedPrompt = (text: String, images: [ImageContent]?)
@@ -3075,14 +3092,10 @@ public final class AgentSession: Sendable {
     /// Queue into the current run or, after auth, claim the next run under the same lock.
     private func routePrompt(_ input: PreparedPrompt, options: PromptOptions?, validated: Bool) throws -> PromptRoute {
         try state.withLock { current in
-            if current.isEmittingAgentSettled {
-                current.deferredSettledActions.append { [weak self] in
-                    guard let self else { return }
-                    let task = try? await self.submitPrompt(options: options) { input }
-                    try? await task?.value
-                }
-                return .deferred
+            let deferred = deferPromptDuringSettlement(&current, options: options) { session in
+                try await session.submitPrompt(options: options) { input }
             }
+            if deferred { return .deferred }
             if hasActiveRun(current) {
                 guard let behavior = options?.streamingBehavior else { throw AgentSessionError.alreadyProcessingQueue }
                 let message = buildQueuedUserMessage(text: input.text, images: input.images)

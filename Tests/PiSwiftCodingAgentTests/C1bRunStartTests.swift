@@ -560,3 +560,42 @@ private func overlappingPromptPreflights(_ scenario: OverlappingPromptCase) asyn
         #expect(requests.withLock { $0.last.map(c1bRunTexts)?.suffix(2) } == ["next run", "saved note"])
     }
 }
+
+@Test(.timeLimit(.minutes(1))) private func deferredPreparedPromptReportsAuthFailure() async throws {
+    let api = HookAPI()
+    let inputEntered = C1bRunGate(), releaseInput = C1bRunGate()
+    let settling = C1bRunGate(), releaseSettlement = C1bRunGate()
+    api.on("input") { (event: InputEvent, _: HookContext) in
+        if event.text == "later" {
+            await inputEntered.open()
+            await releaseInput.wait()
+        }
+        return InputEventResult.continue
+    }
+    api.on("agent_settled") { (_: AgentSettledEvent, _: HookContext) in
+        await settling.open()
+        await releaseSettlement.wait()
+        return nil
+    }
+    let session = c1bRunSession(api, requests: LockedState([]))
+    defer { session.dispose() }
+    let failures = LockedState<[String]>([])
+    let later = Task {
+        var options = PromptOptions(preflightResult: { _ in Issue.record("Unexpected acceptance") })
+        options.deferredPreflightError = { error in failures.withLock { $0.append(error.localizedDescription) } }
+        return try await session.submitPrompt("later", options: options)
+    }
+    await inputEntered.wait()
+    let active = Task { try await session.prompt("first") }
+    await settling.wait()
+    await releaseInput.open()
+    _ = try await later.value
+    session.modelRegistry.authStorage.removeRuntimeApiKey("c1b-test")
+    await releaseSettlement.open()
+    try await active.value
+    for _ in 0..<100 where failures.withLock({ $0.isEmpty }) {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    let expected = AgentSessionError.missingApiKeyForProvider(provider: "c1b-test", authPath: getAuthPath())
+    #expect(failures.withLock { $0 } == [expected.localizedDescription])
+}

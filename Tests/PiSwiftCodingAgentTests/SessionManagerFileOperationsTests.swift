@@ -600,3 +600,19 @@ func createRejectsInvalidSessionId(_ id: String) throws {
     #expect(!manager.appendMessage(userMsg("first")).isEmpty)
     #expect(manager.getSessionFile() == nil)
 }
+
+@Test func isProfileSessionDirMatchesOnlyTheProfileFolder() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("profile-dir-\(UUID().uuidString)")
+    let agentDir = root.appendingPathComponent("agent")
+    try FileManager.default.createDirectory(at: agentDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let link = root.appendingPathComponent("agent-link")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: agentDir)
+    let cwd = "/work/project"
+    // The cwd folder does not exist yet; a symlinked profile path still matches.
+    // Swift keeps the leading slash ("---work-project--"); the tag drops it (follow-ups).
+    let viaLink = link.appendingPathComponent("sessions").appendingPathComponent("---work-project--").path
+    #expect(isProfileSessionDir(viaLink, cwd: cwd, agentDir: agentDir.path))
+    #expect(!isProfileSessionDir(root.appendingPathComponent("flat").path, cwd: cwd, agentDir: agentDir.path))
+    #expect(!isProfileSessionDir(viaLink, cwd: "/work/other", agentDir: agentDir.path))
+}
