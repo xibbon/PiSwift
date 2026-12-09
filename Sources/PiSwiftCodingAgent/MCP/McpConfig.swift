@@ -78,11 +78,14 @@ public struct McpServerConfig: Codable, Sendable, Equatable {
     public var toolExposure: [String: McpExposure]?
     public var enabled: Bool?
     public var timeout: Double?
+    /// An omitted mode permits a stateless restart after a failed stdio handshake.
+    public var protocolMode: McpProtocolMode?
     /// Pattern order from the JSON object. It is omitted from JSON output.
     public var toolExposureOrder: [String] = []
 
     private enum CodingKeys: String, CodingKey {
         case type, command, args, env, cwd, url, headers, oauth, auth, description, exposure, toolExposure, enabled, timeout
+        case protocolMode = "protocol"
     }
 
     public init(type: String? = nil, command: String? = nil, args: [String]? = nil,
@@ -92,6 +95,19 @@ public struct McpServerConfig: Codable, Sendable, Equatable {
                 exposure: McpExposure? = nil, toolExposure: [String: McpExposure]? = nil,
                 enabled: Bool? = nil, timeout: Double? = nil,
                 toolExposureOrder: [String] = []) {
+        self.init(type: type, command: command, args: args, env: env, cwd: cwd, url: url,
+                  headers: headers, oauth: oauth, auth: auth, description: description,
+                  exposure: exposure, toolExposure: toolExposure, enabled: enabled, timeout: timeout,
+                  toolExposureOrder: toolExposureOrder, protocolMode: nil)
+    }
+
+    public init(type: String? = nil, command: String? = nil, args: [String]? = nil,
+                env: [String: String]? = nil, cwd: String? = nil, url: String? = nil,
+                headers: [String: String]? = nil, oauth: McpOAuthConfig? = nil,
+                auth: McpServerAuthConfig? = nil, description: String? = nil,
+                exposure: McpExposure? = nil, toolExposure: [String: McpExposure]? = nil,
+                enabled: Bool? = nil, timeout: Double? = nil,
+                toolExposureOrder: [String] = [], protocolMode: McpProtocolMode?) {
         self.type = type
         self.command = command
         self.args = args
@@ -107,6 +123,7 @@ public struct McpServerConfig: Codable, Sendable, Equatable {
         self.enabled = enabled
         self.timeout = timeout
         self.toolExposureOrder = toolExposureOrder
+        self.protocolMode = protocolMode
     }
 
     public var isHTTP: Bool { url != nil && (type == nil || type == "http" || type == "streamable-http") }
@@ -181,6 +198,7 @@ public func getMcpToolExposure(_ config: McpServerConfig, toolName: String) -> M
 }
 
 private let mcpExposureDescription = McpExposure.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ", ")
+let mcpServerOverrideKeys = ["enabled", "exposure", "toolExposure"]
 
 private func mcpIsBool(_ value: Any) -> Bool {
     guard let number = value as? NSNumber else { return false }
@@ -208,9 +226,19 @@ public func validateMcpServerConfig(name: String, config: McpServerConfig) -> St
 
 /// Validate raw JSON before decoding so wrong JSON types are reported accurately.
 public func validateMcpServerConfig(name: String, value: Any) -> String? {
-    let validName = name.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil
-    guard validName else { return "invalid server name \"\(name)\" (use letters, digits, \"_\" and \"-\")" }
-    guard let object = value as? [String: Any] else { return "server \"\(name)\" must be an object" }
+    let result = PiSwiftMCP.validateMcpServerConfig(name: name, value: value) { callbackURL in
+        if let callback = callbackURL.flatMap(URLComponents.init(string:)),
+           ["::1", "[::1]"].contains(callback.host ?? "") || callback.path != "/callback" {
+            return "oauth.clientRegistration \"cimd\" requires oauth.callbackUrl on localhost or 127.0.0.1 with path /callback"
+        }
+        return nil
+    }
+    let server: McpValidatedServerConfig
+    switch result {
+    case .invalid(let error): return error
+    case .stdio(let validated), .http(let validated): server = validated
+    }
+    let object = server.fields
     let prefix = "server \"\(name)\": "
     if let exposure = object["exposure"] {
         guard let raw = exposure as? String, (raw == "codemode-deferred" || McpExposure(rawValue: raw) != nil) else {
@@ -225,15 +253,7 @@ public func validateMcpServerConfig(name: String, value: Any) -> String? {
             }
         }
     }
-    let base = PiSwiftMCP.validateMcpServerConfig(name: name, value: object) { callbackURL in
-        if let callback = callbackURL.flatMap(URLComponents.init(string:)),
-           ["::1", "[::1]"].contains(callback.host ?? "") || callback.path != "/callback" {
-            return "oauth.clientRegistration \"cimd\" requires oauth.callbackUrl on localhost or 127.0.0.1 with path /callback"
-        }
-        return nil
-    }
-    switch base {
-    case .invalid(let error): return error
+    switch server.kind {
     case .http:
         let url = object["url"] as! String
         if let value = object["auth"] {
@@ -312,8 +332,8 @@ private func readMcpConfigFile(_ path: URL, scope: McpServerEntry.Scope, into re
                     result.errors.append("\(path.path): server \"\(name)\" needs \"command\" or \"url\", or a global server to override")
                     continue
                 }
-                guard object.keys.allSatisfy({ ["enabled", "exposure", "toolExposure"].contains($0) }) else {
-                    result.errors.append("\(path.path): server \"\(name)\": an override can only set enabled, exposure, toolExposure")
+                guard object.keys.allSatisfy(mcpServerOverrideKeys.contains) else {
+                    result.errors.append("\(path.path): server \"\(name)\": an override can only set \(mcpServerOverrideKeys.joined(separator: ", "))")
                     continue
                 }
                 let base = result.servers[index].config
@@ -432,7 +452,7 @@ private func mcpJSONText(_ value: OrderedJSON, indent: String = "  ", depth: Int
 private func mcpConfigJSON(_ config: McpServerConfig) throws -> OrderedJSON {
     let parsed = try OrderedJSON.parse(String(decoding: JSONEncoder().encode(config), as: UTF8.self))
     let keys = ["type", "command", "args", "env", "cwd", "url", "headers", "oauth", "auth", "description",
-                "exposure", "toolExposure", "enabled", "timeout"]
+                "exposure", "toolExposure", "enabled", "timeout", "protocol"]
     var entries: [(String, OrderedJSON)] = []
     for key in keys {
         guard var value = parsed[key] else { continue }

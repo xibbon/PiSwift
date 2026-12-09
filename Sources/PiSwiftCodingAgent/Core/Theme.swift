@@ -4,9 +4,9 @@ import PiSwiftAI
 import Dispatch
 import Darwin
 
-/// Editor schemas copied from pi-mono v1.3.0. These resources also load on iOS.
+/// Published editor schemas for the coding agent. These resources also load on iOS.
 public enum BundledConfigSchema: String, CaseIterable, Sendable {
-    case settings, models, keybindings, theme
+    case settings, models, keybindings, theme, mcp
 
     public var url: URL? {
         Bundle.module.url(forResource: rawValue + ".schema", withExtension: "json", subdirectory: "schemas")

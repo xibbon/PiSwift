@@ -1,0 +1,100 @@
+[
+  {
+    "mcpServers": {
+      "internal-tools": {
+        "enabled": false
+      }
+    }
+  },
+  {
+    "mcpServers": {
+      "filesystem": {
+        "command": "npx",
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-filesystem",
+          "."
+        ]
+      },
+      "docs": {
+        "url": "https://example.com/mcp",
+        "headers": {
+          "Authorization": "Bearer ${DOCS_TOKEN}"
+        },
+        "description": "Search and read the product documentation"
+      }
+    }
+  },
+  {
+    "mcpServers": {
+      "sentry": {
+        "url": "https://mcp.sentry.dev/mcp"
+      }
+    }
+  },
+  {
+    "mcpServers": {
+      "example": {
+        "url": "https://mcp.example.com/mcp",
+        "oauth": {
+          "clientId": "my-client",
+          "clientSecret": "${EXAMPLE_SECRET}",
+          "callbackPort": 8765
+        }
+      }
+    }
+  },
+  {
+    "mcpServers": {
+      "figma": {
+        "url": "https://mcp.figma.com/mcp",
+        "oauth": {
+          "clientName": "Claude Code"
+        }
+      }
+    }
+  },
+  {
+    "mcpServers": {
+      "example": {
+        "url": "https://mcp.example.com/mcp",
+        "oauth": {
+          "clientRegistration": "dcr"
+        }
+      }
+    }
+  },
+  {
+    "mcpServers": {
+      "example": {
+        "url": "https://mcp.example.com/mcp",
+        "oauth": {
+          "authServerMetadataUrl": "https://example.okta.com/.well-known/openid-configuration"
+        }
+      }
+    }
+  },
+  {
+    "mcpServers": {
+      "internal": {
+        "url": "https://mcp.example.com/mcp",
+        "auth": {
+          "provider": "mycompany"
+        }
+      }
+    }
+  },
+  {
+    "mcpServers": {
+      "github": {
+        "url": "https://api.githubcopilot.com/mcp/",
+        "exposure": "deferred",
+        "toolExposure": {
+          "search_code": "direct",
+          "get_*": "codemode",
+          "delete_*": "hidden"
+        }
+      }
+    }
+  }
+]
