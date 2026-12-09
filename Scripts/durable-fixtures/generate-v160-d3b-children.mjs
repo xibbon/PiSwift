@@ -1,5 +1,6 @@
 // Two-language D3b continuations on the v1.6.0 tag's SQLite and JSONL files.
 import assert from 'node:assert/strict';
+import { fixtureBackends, sqliteOptions } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV160, upstreamTag } from './mirror-v160.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -18,9 +20,7 @@ if (!process.argv.includes('--check')) throw new Error('Use --check for temporar
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const directory = await mkdtemp(join(tmpdir(), 'piswift-v160-d3b-'));
-let source;
-try {
-  source = await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+async function runtime(source, modern) {
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
   const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -36,6 +36,8 @@ try {
   const { openNodeJsonlStorage } = await source.import('packages/durable/src/storage/jsonl/node.ts');
   const { obj, str } = await source.import('packages/schema/src/index.ts');
 
+  // The tag changed the tool's return type from a keyed object to a tagged union.
+  const park = (kind, fields) => modern ? { kind, ...fields } : { [kind]: fields };
   const Done = defineSignal({ name: 'fixture.d3b-done', version: 1, schema: obj({ text: str() }) });
   const waiter = defineTask({
     name: 'fixture.d3b-waiter', version: 1, initial: () => ({ phase: 'sleep' }),
@@ -56,7 +58,7 @@ try {
     async execute({ topic }, api, ctx) {
       const state = await api.readSignal(Done, 'done', ctx);
       if (state?.value) return { output: [{ type: 'text', text: `${topic}: ${state.value.text}` }] };
-      return { sleep: { signals: [Done.key('done')] } };
+      return park('sleep', { signals: [Done.key('done')] });
     },
   });
   const parent = (scenario) => defineTool({
@@ -65,13 +67,13 @@ try {
     async execute(_args, api, ctx) {
       const a = await api.executeTool('research', { topic: 'x' }, ctx, { key: 'a', wait: false });
       if (scenario === 'restart') {
-        if (api.wake === undefined) return { wait: { on: [a.taskId], policy: 'allSettled' } };
+        if (api.wake === undefined) return park('wait', { on: [a.taskId], policy: 'allSettled' });
         return { output: [{ type: 'text', text: String((await a.result(ctx)).structuredOutput) }] };
       }
       const b = await api.executeTool('research', { topic: 'y' }, ctx, { key: 'b', wait: false });
       const open = [];
       for (const call of [a, b]) if ((await api.getTask(call.taskId, ctx))?.state.status !== 'terminal') open.push(call.taskId);
-      if (open.length) return { wait: { on: open, policy: 'any' } };
+      if (open.length) return park('wait', { on: open, policy: 'any' });
       const [ra, rb] = await Promise.all([a.result(ctx), b.result(ctx)]);
       return { output: [{ type: 'text', text: `${String(ra.structuredOutput)} + ${String(rb.structuredOutput)}` }] };
     },
@@ -82,8 +84,8 @@ try {
       tools: scenario === 'notify' ? [] : [research, parent(scenario)], tasks: [waiter] }));
     return registry;
   };
-  const openStore = item => item.backend === 'sqlite'
-    ? openNodeSqliteStorage(item.path) : openNodeJsonlStorage(item.path, context);
+  const openStore = item => item.backend !== 'jsonl'
+    ? openNodeSqliteStorage(item.path, sqliteOptions(item.backend)) : openNodeJsonlStorage(item.path, context);
   async function eventually(check, label) {
     const end = performance.now() + 10_000;
     while (!(await check())) {
@@ -188,9 +190,18 @@ try {
     } finally { await store.close(context); }
   }
 
+  return { run, snapshot };
+}
+
+const reader = await mirrorV180();
+const v180 = process.argv.includes('--v180');
+const reference = v180 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+try {
+  const { run, snapshot } = await runtime(reference, v180);
+  const current = await runtime(reader, true);
   const plan = [];
   const checks = [];
-  for (const backend of ['sqlite', 'jsonl']) {
+  for (const backend of fixtureBackends) {
     for (const scenario of ['nested', 'notify', 'restart']) {
       const item = direction => ({ backend, scenario, path: join(directory, `${backend}-${scenario}-${direction}`) });
       const oracle = item('oracle');
@@ -231,13 +242,14 @@ try {
   }
   for (const { swiftPark, tagPark, parked, settled } of checks) {
     const label = `${swiftPark.backend}/${swiftPark.scenario}`;
-    equal(await snapshot(swiftPark), parked, `${label}: Swift wrote the parked file`);
-    await run(swiftPark, 'finish');
-    equal(await snapshot(swiftPark), settled, `${label}: tag continued the Swift file`);
-    equal(await snapshot(tagPark), settled, `${label}: Swift continued the tag file`);
+    equal(await current.snapshot(swiftPark), parked, `${label}: Swift wrote the parked file`);
+    await current.run(swiftPark, 'finish');
+    equal(await current.snapshot(swiftPark), settled, `${label}: tag continued the Swift file`);
+    equal(await current.snapshot(tagPark), settled, `${label}: Swift continued the tag file`);
   }
-  console.log(`D3b child fixtures passed: ${upstreamTag} and Swift, three scenarios both ways on SQLite and JSONL.`);
+  console.log(`D3b child fixtures passed: ${process.argv.includes('--v180') ? 'v1.8.0' : upstreamTag} seed and v1.8.0 reader with Swift, three scenarios both ways on SQLite and JSONL.`);
 } finally {
-  await source?.close();
+  await reference.close();
+  await reader.close();
   await rm(directory, { recursive: true, force: true });
 }

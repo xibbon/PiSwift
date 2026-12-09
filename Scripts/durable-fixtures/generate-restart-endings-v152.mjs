@@ -1,6 +1,7 @@
 // Cross-language restart endings from the unmodified v1.5.2 Harness.
 // Each pre file holds a running task one host death before its restart limit.
 // --check regenerates in a temporary directory and checks the checked-in records.
+import { openContinuationSqlite } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -15,13 +17,14 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(child.status ?? 1);
 }
 
+const v180 = process.argv.includes('--v180');
 const check = process.argv.includes('--check');
 const outputIndex = process.argv.indexOf('--output-dir');
 const output = outputIndex < 0
   ? fileURLToPath(new URL('./restart-endings-v152/', import.meta.url))
   : process.argv[outputIndex + 1];
 if (!output) throw new Error('--output-dir needs a path');
-const source = await mirrorV152({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const source = v180 ? await mirrorV180() : await mirrorV152({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-restart-endings-v152-'));
 const swiftSeeds = join(temporary, 'swift-seeds');
 const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
@@ -55,7 +58,7 @@ function registry() {
 }
 
 async function openStorage(kind, path) {
-  return kind === 'sqlite' ? openNodeSqliteStorage(path) : openNodeJsonlStorage(path, context);
+  return kind === 'sqlite' ? openContinuationSqlite(openNodeSqliteStorage, path) : openNodeJsonlStorage(path, context);
 }
 
 async function records(storage) {
@@ -133,15 +136,40 @@ async function copyPath(kind, from, to) {
   else await cp(from, to, { recursive: true });
 }
 
+async function checkSwiftExport(manifest) {
+  const swiftExport = join(temporary, 'swift-export');
+  await mkdir(swiftExport);
+  const child = spawnSync('swift', ['test', '--skip-build', '--filter',
+    'D5aRestartFixtureTests.exportsSwiftWrittenRestartPreFiles'], {
+    cwd: fileURLToPath(new URL('../../', import.meta.url)), stdio: 'inherit', timeout: 120_000,
+    env: { ...process.env, PISWIFT_D12_D5A_SEEDS: swiftSeeds, PISWIFT_D12_D5A_EXPORT: swiftExport },
+  });
+  if (child.error) throw child.error;
+  if (child.status !== 0) throw new Error(`Swift D5a restart export exited ${child.status}`);
+  for (const [name, item] of Object.entries(manifest.cases)) {
+    const scenario = scenarios.find(value => value.name === item.scenario);
+    const copied = join(temporary, `swift-export-${name}${item.backend === 'sqlite' ? '.sqlite' : ''}`);
+    await copyPath(item.backend, join(swiftExport, name, item.backend === 'sqlite' ? 'pre.sqlite' : 'pre'), copied);
+    const store = await openStorage(item.backend, copied);
+    const before = await snapshot(store, item.ids, item.rootId);
+    await store.close(context);
+    if (!isDeepStrictEqual(before, item.pre)) throw new Error(`${name} Swift-written pre records differ`);
+    const after = await resume(item.backend, copied, scenario, item.ids, item.rootId);
+    if (!isDeepStrictEqual(after.after, item.post.after)) throw new Error(`${name} Swift-written pre resumes differently under tag`);
+  }
+}
 try {
   // Reverse proof: Swift writes a pre-restart file, then this tagged Node Harness resumes its copy.
   // The caller chooses an existing manifest case and backend, so IDs and every record are compared.
+  const expectation = v180
+    ? fileURLToPath(new URL('./restart-endings-v180.json', import.meta.url))
+    : join(output, 'manifest.json');
   const reverseIndex = process.argv.indexOf('--resume-swift');
   if (reverseIndex >= 0) {
     const name = process.argv[reverseIndex + 1];
     const swiftPath = process.argv[reverseIndex + 2];
     if (!name || !swiftPath) throw new Error('--resume-swift needs CASE and PATH');
-    const expected = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8')).cases[name];
+    const expected = JSON.parse(await readFile(expectation, 'utf8')).cases[name];
     if (!expected) throw new Error(`Unknown restart case ${name}`);
     const scenario = scenarios.find(value => value.name === expected.scenario);
     const copy = join(temporary, `swift-${name}${expected.backend === 'sqlite' ? '.sqlite' : ''}`);
@@ -152,7 +180,26 @@ try {
     if (!isDeepStrictEqual(before, expected.pre)) throw new Error(`${name} Swift pre file differs from tagged pre records`);
     const after = await resume(expected.backend, copy, scenario, expected.ids, expected.rootId);
     if (!isDeepStrictEqual(after.after, expected.post.after)) throw new Error(`${name} Swift pre file resumes differently under tagged Node`);
-    console.log(`Swift ${name} pre file resumes under ${upstreamTag} to the tagged final records.`);
+    console.log(`Swift ${name} pre file resumes under ${v180 ? 'v1.8.0' : upstreamTag} to the tagged final records.`);
+  } else if (v180) {
+    const frozen = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
+    const cases = {};
+    for (const [name, item] of Object.entries(frozen.cases)) {
+      const copy = join(temporary, name);
+      await copyPath(item.backend, join(output, name, item.backend === 'sqlite' ? 'pre.sqlite' : 'pre'), copy);
+      if (check) {
+        const seed = join(swiftSeeds, name);
+        await mkdir(seed, { recursive: true });
+        await copyPath(item.backend, copy, join(seed, item.backend === 'sqlite' ? 'pre.sqlite' : 'pre'));
+      }
+      const scenario = scenarios.find(value => value.name === item.scenario);
+      cases[name] = { ...item, post: await resume(item.backend, copy, scenario, item.ids, item.rootId) };
+    }
+    const text = JSON.stringify({ sourceTag: frozen.tag, tag: 'v1.8.0', cases }) + '\n';
+    if (check) {
+      if (await readFile(expectation, 'utf8') !== text) throw new Error('v1.8.0 restart endings differ');
+      await checkSwiftExport({ cases });
+    } else await writeFile(expectation, text);
   } else {
   const manifest = { tag: upstreamTag, source: 'unmodified tagged Harness and storage', cases: {} };
   for (const scenario of scenarios) {
@@ -174,9 +221,6 @@ try {
         const actual = await snapshot(stored, ids, rootId);
         await stored.close(context);
         if (!isDeepStrictEqual(actual, before)) throw new Error(`${name} checked-in pre file differs`);
-        const seed = join(swiftSeeds, name);
-        await mkdir(seed, { recursive: true });
-        await copyPath(kind, checked, join(seed, kind === 'sqlite' ? 'pre.sqlite' : 'pre'));
         const checkedPost = await resume(kind, checked, scenario, ids, rootId);
         if (!isDeepStrictEqual(checkedPost.after, resumed.after)) throw new Error(`${name} checked-in pre file resumes differently`);
         const originalPost = join(destination, `post${kind === 'sqlite' ? '.sqlite' : ''}`);
@@ -197,26 +241,6 @@ try {
   const path = join(output, 'manifest.json');
   if (check) {
     if (await readFile(path, 'utf8') !== text) throw new Error('Restart ending manifest differs');
-    const swiftExport = join(temporary, 'swift-export');
-    await mkdir(swiftExport);
-    const child = spawnSync('swift', ['test', '--skip-build', '--filter',
-      'D5aRestartFixtureTests.exportsSwiftWrittenRestartPreFiles'], {
-      cwd: fileURLToPath(new URL('../../', import.meta.url)), stdio: 'inherit', timeout: 120_000,
-      env: { ...process.env, PISWIFT_D12_D5A_SEEDS: swiftSeeds, PISWIFT_D12_D5A_EXPORT: swiftExport },
-    });
-    if (child.error) throw child.error;
-    if (child.status !== 0) throw new Error(`Swift D5a restart export exited ${child.status}`);
-    for (const [name, item] of Object.entries(manifest.cases)) {
-      const scenario = scenarios.find(value => value.name === item.scenario);
-      const copied = join(temporary, `swift-export-${name}${item.backend === 'sqlite' ? '.sqlite' : ''}`);
-      await copyPath(item.backend, join(swiftExport, name, item.backend === 'sqlite' ? 'pre.sqlite' : 'pre'), copied);
-      const store = await openStorage(item.backend, copied);
-      const before = await snapshot(store, item.ids, item.rootId);
-      await store.close(context);
-      if (!isDeepStrictEqual(before, item.pre)) throw new Error(`${name} Swift-written pre records differ`);
-      const after = await resume(item.backend, copied, scenario, item.ids, item.rootId);
-      if (!isDeepStrictEqual(after.after, item.post.after)) throw new Error(`${name} Swift-written pre resumes differently under tag`);
-    }
   } else {
     await mkdir(output, { recursive: true });
     await writeFile(path, text);

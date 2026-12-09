@@ -1,11 +1,13 @@
 // Check kept input abort across the v1.6.0 and Swift file adapters.
 import assert from 'node:assert/strict';
+import { fixtureBackends, sqliteOptions } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mirrorV160, upstreamTag } from './mirror-v160.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -16,9 +18,7 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
 if (!process.argv.includes('--check')) throw new Error('Use --check');
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const directory = await mkdtemp(join(tmpdir(), 'piswift-v160-d4-input-'));
-let source;
-try {
-  source = await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+async function runtime(source) {
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
   const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -29,7 +29,7 @@ try {
   const { openNodeSqliteStorage } = await source.import('packages/durable/src/storage/sqlite/node.ts');
   const { openNodeJsonlStorage } = await source.import('packages/durable/src/storage/jsonl/node.ts');
 
-  const open = item => item.backend === 'sqlite' ? openNodeSqliteStorage(item.path)
+  const open = item => item.backend !== 'jsonl' ? openNodeSqliteStorage(item.path, sqliteOptions(item.backend))
     : openNodeJsonlStorage(item.path, context);
   const mention = { kind: 'chat.mention', data: { author: 'ann', text: 'k' } };
   async function step(item, action) {
@@ -78,8 +78,17 @@ try {
       return JSON.parse(JSON.stringify({ tasks, submissions, entries, values }));
     } finally { await store.close(context); }
   }
+  return { step, snapshot };
+}
+
+const reader = await mirrorV180();
+const v180 = process.argv.includes('--v180');
+const reference = v180 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+try {
+  const { step, snapshot } = await runtime(reference);
+  const current = await runtime(reader);
   const plan = [], checks = [];
-  for (const backend of ['sqlite', 'jsonl']) {
+  for (const backend of fixtureBackends) {
     const item = suffix => ({ backend, path: join(directory, `${backend}-${suffix}`) });
     const oracle = item('oracle'), swiftPrepare = item('swift-prepare'), swiftAbort = item('swift-abort');
     await step(oracle, 'prepare');
@@ -98,13 +107,14 @@ try {
   if (swift.error) throw swift.error;
   if (swift.status !== 0) throw new Error(`Swift D4 kept input exited ${swift.status}`);
   for (const { swiftPrepare, swiftAbort, prepared, aborted } of checks) {
-    assert.deepEqual(await snapshot(swiftPrepare), prepared, `${swiftPrepare.backend}: Swift prepared input`);
-    await step(swiftPrepare, 'abort');
-    assert.deepEqual(await snapshot(swiftPrepare), aborted, `${swiftPrepare.backend}: Swift to TS abort`);
-    assert.deepEqual(await snapshot(swiftAbort), aborted, `${swiftPrepare.backend}: TS to Swift abort`);
+    assert.deepEqual(await current.snapshot(swiftPrepare), prepared, `${swiftPrepare.backend}: Swift prepared input`);
+    await current.step(swiftPrepare, 'abort');
+    assert.deepEqual(await current.snapshot(swiftPrepare), aborted, `${swiftPrepare.backend}: Swift to TS abort`);
+    assert.deepEqual(await current.snapshot(swiftAbort), aborted, `${swiftPrepare.backend}: TS to Swift abort`);
   }
-  console.log(`D4 kept input passed: ${upstreamTag} and Swift, both directions on SQLite and JSONL.`);
+  console.log(`D4 kept input passed: ${process.argv.includes('--v180') ? 'v1.8.0' : upstreamTag} seed and v1.8.0 reader with Swift, both directions on SQLite and JSONL.`);
 } finally {
-  await source?.close();
+  await reference.close();
+  await reader.close();
   await rm(directory, { recursive: true, force: true });
 }

@@ -1,4 +1,5 @@
 // Tagged v1.5.2 tool task pre/post images. Nine saved boundaries on SQLite and JSONL.
+import { openContinuationSqlite } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -14,11 +16,14 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(child.status ?? 1);
 }
 const check = process.argv.includes('--check');
+const v180 = process.argv.includes('--v180');
 const v160 = process.argv.includes('--v160');
+const continuationTag = v180 ? 'v1.8.0' : 'v1.6.0';
+const continuationVersion = v180 ? 'v180' : 'v160';
 const output = fileURLToPath(new URL('./d6-resume-v152/', import.meta.url));
-const oracleOutput = fileURLToPath(new URL('./d6-resume-v160/manifest.json', import.meta.url));
+const oracleOutput = fileURLToPath(new URL(`./d6-resume-${continuationVersion}/manifest.json`, import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-d6-resume-'));
-const source = await (v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const source = await (v180 ? mirrorV180 : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
 const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
 const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -109,7 +114,7 @@ function registryFor(scenario) {
   }
   return registry;
 }
-const storage = (backend, path) => backend === 'sqlite' ? openNodeSqliteStorage(path) : openNodeJsonlStorage(path, context);
+const storage = (backend, path) => backend === 'sqlite' ? openContinuationSqlite(openNodeSqliteStorage, path) : openNodeJsonlStorage(path, context);
 async function copy(backend, from, to) {
   if (backend === 'sqlite') await copyFile(from, to);
   else await cp(from, to, { recursive: true });
@@ -212,21 +217,21 @@ async function resume(backend, path, scenario, ids, rootId) {
 }
 
 try {
-  if (v160) {
+  if (v160 || v180) {
     const reverse = process.argv.indexOf('--resume-swift');
     if (reverse >= 0) {
       const name = process.argv[reverse + 1], path = process.argv[reverse + 2];
       const item = JSON.parse(await readFile(oracleOutput, 'utf8')).cases[name];
-      if (!item || !path) throw new Error('--v160 --resume-swift needs CASE and PATH');
+      if (!item || !path) throw new Error('--resume-swift needs CASE and PATH');
       const copied = join(temporary, `${name}-swift${item.backend === 'sqlite' ? '.sqlite' : ''}`);
       await copy(item.backend, path, copied);
       const store = await storage(item.backend, copied);
       const before = await snapshot(store, item.rootId);
       await store.close(context);
-      if (!isDeepStrictEqual(before, item.swiftPre)) throw new Error(`${name} Swift v1.6 pre differs`);
+      if (!isDeepStrictEqual(before, item.swiftPre)) throw new Error(`${name} Swift pre differs`);
       const after = await resume(item.backend, copied, item.scenario, item.ids, item.rootId);
-      if (!isDeepStrictEqual(after, item.swiftPost)) throw new Error(`${name} Swift v1.6 post differs`);
-      console.log(`Swift ${name} file resumes under v1.6.0 to the tagged final records.`);
+      if (!isDeepStrictEqual(after, item.swiftPost)) throw new Error(`${name} Swift post differs`);
+      console.log(`Swift ${name} file resumes under ${continuationTag} to the tagged final records.`);
     } else {
       const frozen = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
       if (frozen.tag !== 'v1.5.2') throw new Error('Frozen tool resume manifest differs');
@@ -247,14 +252,14 @@ try {
         const swiftPost = await resume(backend, swiftPostPath, item.scenario, seeded.ids, seeded.rootId);
         cases[name] = { ...item, legacyPost: item.post, post, swiftPre: seeded.pre, swiftPost };
       }
-      const text = JSON.stringify({ sourceTag: 'v1.5.2', tag: 'v1.6.0', clock, cases }) + '\n';
+      const text = JSON.stringify({ sourceTag: 'v1.5.2', tag: continuationTag, clock, cases }) + '\n';
       if (check) {
-        if (await readFile(oracleOutput, 'utf8') !== text) throw new Error('v1.6.0 tool continuation differs');
+        if (await readFile(oracleOutput, 'utf8') !== text) throw new Error(`${continuationTag} tool continuation differs`);
       } else {
-        await mkdir(join(output, '..', 'd6-resume-v160'), { recursive: true });
+        await mkdir(join(output, '..', `d6-resume-${continuationVersion}`), { recursive: true });
         await writeFile(oracleOutput, text);
       }
-      console.log(`D6 v1.6.0 frozen tool continuations ${check ? 'match' : 'written'}: ${Object.keys(cases).length} cases.`);
+      console.log(`D6 ${continuationTag} frozen tool continuations ${check ? 'match' : 'written'}: ${Object.keys(cases).length} cases.`);
     }
   } else {
   const reverse = process.argv.indexOf('--resume-swift');

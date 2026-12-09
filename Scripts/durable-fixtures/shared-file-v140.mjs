@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { mirror } from './mirror.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
+import { mirrorV170 } from './mirror-v170.mjs';
 import { readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
 const [mode, directory, backend] = process.argv.slice(2);
@@ -12,7 +14,8 @@ if (!directory || !['sqlite', 'prefix', 'jsonl'].includes(backend)) throw new Er
 const fixtures = fileURLToPath(new URL('../../Tests/PiSwiftDurableTests/Fixtures/', import.meta.url));
 const load = async name => JSON.parse(await readFile(join(fixtures, name), 'utf8'));
 const prefix = backend === 'prefix' ? 'pi_' : '';
-const source = await mirror({ tag: 'v1.4.0' });
+const current = mode.startsWith('verify-') || mode === 'prepare-migration';
+const source = current ? await mirrorV180() : await mirror({ tag: 'v1.4.0' });
 try {
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { MemoryStorage } = await source.import('packages/durable/src/storage/memory.ts');
@@ -154,10 +157,22 @@ try {
     console.log(`Mirror verified Swift resume ${backend}: ${cases.length} lifecycle cases, ${count} exact reads.`);
   } else if (mode === 'prepare-migration') {
     if (backend === 'jsonl') throw new Error('JSONL has no schema migration');
-    const fixture = backend === 'prefix' ? 'prefix-upstream-v130.sqlite' : 'tool-task-upstream-v130.sqlite';
+    const fixture = prefix ? 'tool-task-records-v130.json' : 'tool-task-upstream-v130.sqlite';
     await mkdir(directory, { recursive: true });
-    // Copy the closed schema-1 fixture before opening any database handle.
-    for (const name of ['migrate-swift.sqlite', 'migrate-node.sqlite']) await cp(join(fixtures, fixture), join(directory, name));
+    const original = join(directory, 'migrate-swift.sqlite');
+    if (prefix) {
+      const legacy = await mirror({ tag: 'v1.3.0' });
+      try {
+        const { openNodeSqliteStorage } = await legacy.import('packages/durable/src/storage/sqlite/node.ts');
+        const { BACKGROUND_CONTEXT } = await legacy.import('packages/chord/src/context/index.ts');
+        const writer = await openNodeSqliteStorage(original, { prefix });
+        try {
+          const { batches } = await load(fixture);
+          for (const batch of batches) equal(await writer.commit(batch.writes, BACKGROUND_CONTEXT), batch.seq, 'v1.3 seed');
+        } finally { await writer.close(BACKGROUND_CONTEXT); }
+      } finally { await legacy.close(); }
+    } else await cp(join(fixtures, fixture), original);
+    await cp(original, join(directory, 'migrate-node.sqlite'));
     const before = snapshot(join(directory, 'migrate-swift.sqlite'));
     equal(before.version, 1, 'Frozen schema version');
     const path = join(directory, 'migrate-node.sqlite');
@@ -165,8 +180,14 @@ try {
     try { for (const row of before.rows.tasks) equal(await storage.task(row.id, context), JSON.parse(row.record), 'TS migrated task'); }
     finally { await storage.close(context); }
     const after = snapshot(path);
-    equal(after.version, 2, 'Migrated schema version');
-    equal(after.rows, before.rows, 'Every stored row and raw record text');
+    equal(after.version, 3, 'Migrated schema version');
+    const expectedRows = structuredClone(before.rows);
+    for (const [table, columns] of [['tasks', ['kind']], ['submissions', ['request_id']], ['documents', ['kind', 'key_value']]]) {
+      for (const row of expectedRows[table]) for (const column of columns) {
+        if (row[column] !== null && row[column] !== '') row[column] = JSON.parse(row[column]);
+      }
+    }
+    equal(after.rows, expectedRows, 'Plain identities and preserved records');
     equal(after.indexes, before.indexes, 'All task indexes');
     equal(after.temporary, [], 'Temporary rebuild table');
     const lifecycle = await load('lifecycle-records-v140.json');
@@ -177,15 +198,20 @@ try {
     await cp(path, sleepPath);
     const sleepStorage = await open(sleepPath);
     let sleepingSeq;
-    try { sleepingSeq = await sleepStorage.commit([sleepingWrite], context); }
+    try {
+      const result = await sleepStorage.commit([[sleepingWrite]], (_, seq) => { sleepingSeq = seq; }, context);
+      equal(result.stored, 1, 'Sleeping task commit');
+    }
     finally { await sleepStorage.close(context); }
     await writeFile(join(directory, 'migration.json'), JSON.stringify({ fixture, before, after, sleepingWrite, sleepingSeq, sleepAfter: snapshot(sleepPath) }));
-    console.log(`Matrix prepared migration ${backend}: frozen schema 1; TS v1.4.0 preserves all rows, raw text, indexes and metadata.`);
+    console.log(`Matrix prepared migration ${backend}: frozen schema 1; TS v1.8.0 migrates identities and preserves records, indexes and metadata.`);
   } else if (mode === 'verify-migration') {
     const manifest = JSON.parse(await readFile(join(directory, 'migration.json'), 'utf8'));
     const old = await mirror({ tag: 'v1.3.0' });
+    const previous = await mirrorV170();
     try {
-      const { openNodeSqliteStorage: openOld } = await old.import('packages/durable/src/storage/sqlite/node.ts');
+      const oldReaders = await Promise.all([old, previous].map(reader =>
+        reader.import('packages/durable/src/storage/sqlite/node.ts')));
       for (const producer of ['swift', 'node']) for (const sleeping of [false, true]) {
         const path = join(directory, `migrate-${producer}${sleeping ? '-sleep' : ''}.sqlite`);
         const migrated = snapshot(path);
@@ -205,16 +231,19 @@ try {
             equal(await storage.task(row.id, context), expected, `${producer} migrated full task`);
           }
         } finally { await storage.close(context); }
-        let rejected = false;
-        try { const accepted = await openOld(path, prefix ? { prefix } : {}); await accepted.close(context); }
-        catch (error) {
-          if (!String(error).includes('newer than supported version')) throw error;
-          rejected = true;
+        for (const [index, { openNodeSqliteStorage: openOld }] of oldReaders.entries()) {
+          const supported = index + 1;
+          let rejected = false;
+          try { const accepted = await openOld(path, prefix ? { prefix } : {}); await accepted.close(context); }
+          catch (error) {
+            if (!String(error).includes(`version 3 is newer than supported version ${supported}`)) throw error;
+            rejected = true;
+          }
+          if (!rejected) throw new Error(`Schema-${supported} reader accepted schema 3`);
+          equal(snapshot(path), migrated, 'Rejected open changed the file');
         }
-        if (!rejected) throw new Error('v1.3.0 accepted schema 2');
-        equal(snapshot(path), migrated, 'Rejected v1.3.0 open changed the file');
       }
-    } finally { await old.close(); }
-    console.log(`Mirror verified Swift migration ${backend}: both migrations, all raw rows and indexes; v1.3.0 rejects schema 2 with and without sleeping.`);
+    } finally { await old.close(); await previous.close(); }
+    console.log(`Mirror verified Swift migration ${backend}: both migrations, all raw rows and indexes; v1.3.0 and v1.7.0 reject schema 3 with and without sleeping.`);
   } else { throw new Error(`Unknown v1.4.0 matrix mode ${mode}`); }
 } finally { await source.close(); }

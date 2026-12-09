@@ -19,14 +19,14 @@ struct D6ResumeFixtureTests {
     }
     private var generator: URL { directory.deletingLastPathComponent().appendingPathComponent("generate-d6-resume-v152.mjs") }
     private func item(_ name: String) throws -> JSONValue {
-        // v1.6.0 D1: generate-d6-resume-v152.mjs --v160 resumes the same frozen
+        // v1.8.0: generate-d6-resume-v152.mjs --v180 resumes the same frozen
         // pre files with tool.ts:159 v4 and generation.ts:188 v3.
-        let oracle = directory.deletingLastPathComponent().appendingPathComponent("d6-resume-v160/manifest.json")
+        let oracle = directory.deletingLastPathComponent().appendingPathComponent("d6-resume-v180/manifest.json")
         return try #require(JSONValue(jsonData: Data(contentsOf: oracle))["cases"]?[name])
     }
     private func open(_ path: URL, backend: String) async throws -> any DurableStorage {
         if backend == "jsonl" { return try await JsonlStorage.open(directory: path.path, fileSystem: LocalExecutionEnv(cwd: path.path)) }
-        return try await SqliteStorage.open(path: path.path)
+        return try await openContinuationSqlite(path: path.path)
     }
     private func snapshot(_ storage: any DurableStorage, root: ConversationID) async throws -> JSONValue {
         let tasks = try await storage.scanTasks(.init(order: .ascending), limit: 100, cursor: nil, context: .background)
@@ -259,7 +259,7 @@ struct D6ResumeFixtureTests {
         defer { try? handle.close() }
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        child.arguments = ["node", generator.path, "--v160", "--resume-swift", name, path.path]
+        child.arguments = ["node", generator.path, "--v180", "--resume-swift", name, path.path]
         child.standardOutput = handle; child.standardError = handle
         try child.run(); child.waitUntilExit()
         let output = try String(contentsOf: log, encoding: .utf8)

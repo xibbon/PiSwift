@@ -119,7 +119,20 @@ struct D1V152FixtureTests {
         let names = try db.all("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
             .map { try $0.sqliteText("name") }
         var rows: [String: [SqliteRow]] = [:]
-        for name in names { rows[name] = try db.all("SELECT * FROM \(name) ORDER BY rowid") }
+        for name in names {
+            let bytes: String
+            switch name {
+            case "conversations", "entries", "tasks", "submissions", "documents":
+                bytes = ", CAST(record AS BLOB) AS record_bytes"
+            case "document_revisions":
+                bytes = ", CAST(content AS BLOB) AS content_bytes"
+            default:
+                bytes = ""
+            }
+            rows[name] = try db.all("SELECT *\(bytes) FROM \(name) ORDER BY rowid")
+        }
+        rows["sqlite_schema.indexes"] = try db.all(
+            "SELECT tbl_name, name, sql FROM sqlite_schema WHERE type = 'index' ORDER BY name")
         return rows
     }
 
@@ -279,6 +292,40 @@ struct D1V152FixtureTests {
         #expect(try JSONValue(encoding: errorRecord.decode(TaskRecord.self)) == errorRecord)
     }
 
+    private func migratedRows(_ original: [String: [SqliteRow]], fixture name: String) throws -> [String: [SqliteRow]] {
+        let url = try #require(Bundle.module.url(forResource: "v180-migrated-indexes", withExtension: "json", subdirectory: "Fixtures"))
+        let oracle = try #require(JSONValue(jsonData: Data(contentsOf: url))["\(name)-upstream-v152"])
+        func indexedValue(_ fields: JSONValue, _ column: String) throws -> SqliteValue {
+            let value = try #require(fields[column])
+            return value.isNull ? .null : .text(try #require(value.stringValue))
+        }
+
+        var expected = original
+        try #require(expected["durable_schema"] == [["singleton": .integer(1), "version": .integer(2)]])
+        expected["durable_schema"] = [["singleton": .integer(1), "version": .integer(3)]]
+
+        // Change only the four indexed text columns that the tag migrates.
+        for (table, columns) in [("tasks", ["kind"]), ("submissions", ["request_id"]), ("documents", ["kind", "key_value"])] {
+            let rows = try #require(original[table])
+            let before = try #require(oracle["before"]?[table]?.arrayValue)
+            let after = try #require(oracle["after"]?[table]?.arrayValue)
+            try #require(rows.count == before.count && rows.count == after.count)
+            expected[table] = try rows.enumerated().map { index, row in
+                var updated = row
+                let id = try #require(before[index]["id"]?.intValue)
+                try #require(row["id"] == .integer(Int64(id)))
+                try #require(before[index]["id"] == after[index]["id"])
+                for column in columns {
+                    let legacy = try indexedValue(before[index], column)
+                    try #require(row[column] == legacy)
+                    updated[column] = try indexedValue(after[index], column)
+                }
+                return updated
+            }
+        }
+        return expected
+    }
+
     @Test(arguments: ["migration", "harness", "combined"])
     func sqliteOpenReadClosePreservesRows(name: String) async throws {
         let copied = try copiedFixture(name, backend: "sqlite")
@@ -293,7 +340,13 @@ struct D1V152FixtureTests {
             }
         } catch { try? await storage.close(context: .background); throw error }
         try await storage.close(context: .background)
-        #expect(try sqliteRows(copied.path) == before)
+        let migrated = try sqliteRows(copied.path)
+        let expected = try migratedRows(before, fixture: name)
+        #expect(migrated == expected)
+
+        let reopened = try await SqliteStorage.open(path: copied.path.path)
+        try await reopened.close(context: .background)
+        #expect(try sqliteRows(copied.path) == migrated)
     }
 
     @Test(arguments: ["migration", "harness", "combined"])

@@ -1,5 +1,6 @@
 // Swift-written v1.5.2 restart images, resumed by the unmodified tagged runtime.
 // Run without arguments to write fixtures; --check verifies fresh Swift files and saved files.
+import { openContinuationSqlite } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mirrorV152 } from './mirror-v152.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -15,9 +17,10 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
     ['--experimental-strip-types', fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit' });
   process.exit(child.status ?? 1);
 }
+const v180 = process.argv.includes('--v180');
 const v160 = process.argv.includes('--v160');
-const tag = v160 ? 'v1.6.0' : 'v1.5.2';
-const output = fileURLToPath(new URL(v160 ? './d5b-reverse-v160/' : './d5b-reverse-v152/', import.meta.url));
+const tag = (v160 || v180) ? 'v1.6.0' : 'v1.5.2';
+const output = fileURLToPath(new URL((v160 || v180) ? './d5b-reverse-v160/' : './d5b-reverse-v152/', import.meta.url));
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const check = process.argv.includes('--check');
 const verifyIndex = process.argv.indexOf('--verify-swift');
@@ -51,13 +54,13 @@ function equal(actual, expected, description) {
   if (mismatch) throw new Error(`${description}: ${mismatch}`);
 }
 try {
+  if (v180 && !check && verifyIndex < 0) throw new Error('Use --v180 with --check or --verify-swift');
   let generated;
   if (verifyIndex >= 0) {
     generated = process.argv[verifyIndex + 1];
     if (!generated) throw new Error('--verify-swift needs a fixture directory');
-  } else if (check && !v160) {
-    // Keep checking the frozen v1.5.2 files with their own tagged runtime.
-    // A new Swift export now writes v1.6.0 task versions.
+  } else if (check && !v180) {
+    // Check frozen inputs with the tag that produced their expectations.
     generated = output;
   } else {
     generated = join(temporary, 'swift');
@@ -74,7 +77,7 @@ try {
   if (manifest.tag !== tag || !isDeepStrictEqual(Object.keys(manifest.cases).sort(), expectedNames)) {
     throw new Error('Expected six scenarios on two backends');
   }
-  source = await (v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+  source = await (v180 ? mirrorV180 : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
   const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -87,7 +90,7 @@ try {
   Object.defineProperty(performance, 'now', { configurable: true, value: () => 0 });
   Math.random = () => 0.5;
   crypto.getRandomValues = value => value.fill(0x42);
-  const storage = (backend, path) => backend === 'sqlite' ? openNodeSqliteStorage(path) : openNodeJsonlStorage(path, context);
+  const storage = (backend, path) => backend === 'sqlite' ? openContinuationSqlite(openNodeSqliteStorage, path) : openNodeJsonlStorage(path, context);
   async function snapshot(store, rootId) {
     const tasks = await store.scanTasks({ order: 'ascending' }, 100, undefined, context);
     const submissions = await store.scanSubmissions({ order: 'ascending' }, 100, undefined, context);
@@ -206,7 +209,7 @@ try {
         await writeTaggedPre(manifest.cases[name], join(directory, backend === 'sqlite' ? 'pre.sqlite' : 'pre'));
       }
     }
-    if (v160) {
+    if (v180) {
     const resumed = spawnSync('swift', ['test', '--skip-build', '--filter',
       'D5bReverseFixtureTests.swiftContinuesTagWrittenPreEvents'], {
       cwd: root, stdio: 'inherit', timeout: 120_000,
@@ -226,7 +229,7 @@ try {
     }
     await writeFile(join(output, 'manifest.json'), JSON.stringify(manifest) + '\n');
   }
-  console.log(`D5b ${tag} reverse fixtures ${check || verifyIndex >= 0 ? 'match' : 'written'}: six Swift scenarios, SQLite and JSONL${v160 ? ', plus three tag-written pre-events resumed by Swift in check mode' : ''}.`);
+  console.log(`D5b ${tag} reverse fixtures, reader ${v180 ? 'v1.8.0' : tag}, ${check || verifyIndex >= 0 ? 'match' : 'written'}: six Swift scenarios, SQLite and JSONL${v180 && check ? ', plus three tag-written pre-events resumed by Swift in check mode' : ''}.`);
 } finally {
   Date.now = oldDateNow; Math.random = oldMathRandom; crypto.getRandomValues = oldGetRandomValues;
   if (oldPerformanceNow) Object.defineProperty(performance, 'now', oldPerformanceNow);

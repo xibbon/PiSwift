@@ -1,8 +1,10 @@
-// Read a Swift or upstream file with the unmodified v1.4.0 Node adapter.
+// Use the historical reader for frozen input and the v1.8 reader for schema 3.
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { mirror } from './mirror.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 import { readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -10,13 +12,22 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(run.status ?? 1);
 }
 
-const [path, option, comparePath] = process.argv.slice(2);
-if (!path || (option !== undefined && (option !== '--compare' || !comparePath)) || process.argv.length > 5) {
-  throw new Error('Usage: node read-sqlite.mjs <file> [--compare records.json]');
+const args = process.argv.slice(2);
+const current = args.includes('--v180');
+const [path, option, comparePath, ...extra] = args.filter(arg => arg !== '--v180');
+if (!path || (option !== undefined && (option !== '--compare' || !comparePath)) || extra.length) {
+  throw new Error('Usage: node read-sqlite.mjs <file> [--compare records.json] [--v180]');
 }
 const fixturePath = comparePath ?? fileURLToPath(new URL('../../Tests/PiSwiftDurableTests/Fixtures/records.json', import.meta.url));
 const { reads } = JSON.parse(await readFile(fixturePath, 'utf8'));
-const source = await mirror();
+function schemaVersion() {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try { return db.prepare('SELECT version FROM durable_schema WHERE singleton = 1').get().version; }
+  finally { db.close(); }
+}
+const version = schemaVersion();
+if (current && version !== 3) throw new Error('Expected a current Swift export with schema 3, found ' + version);
+const source = await (version >= 3 ? mirrorV180() : mirror());
 try {
   const { openNodeSqliteStorage } = await source.import('packages/durable/src/storage/sqlite/node.ts');
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');

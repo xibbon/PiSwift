@@ -30,17 +30,7 @@ extension PiSwiftDurableTests {
     }
 
     @Test func sqliteReadsPrefixedUpstreamFileAcrossReopen() async throws {
-        let directory = try sqliteTestDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let source = try #require(Bundle.module.url(forResource: "prefix-upstream-v130", withExtension: "sqlite", subdirectory: "Fixtures"))
-        let path = directory.appendingPathComponent("prefix.sqlite").path
-        try FileManager.default.copyItem(atPath: source.path, toPath: path)
-        for _ in 0..<2 {
-            let storage = try await SqliteStorage.open(path: path, prefix: "pi_")
-            do { try await comparePrefixReads(storage) }
-            catch { try? await storage.close(context: .background); throw error }
-            try await storage.close(context: .background)
-        }
+        try await checkFrozenSqliteIdentity("prefix-upstream-v130", prefix: "pi_", version: 1)
     }
 
     @Test func sqlitePrefixedStorageMatchesEveryUpstreamRead() async throws {

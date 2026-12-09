@@ -4,7 +4,7 @@ CREATE TABLE durable_schema (
 			singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
 			version INTEGER NOT NULL CHECK (version >= 0)
 		) STRICT;
-INSERT INTO durable_schema VALUES(1,2);
+INSERT INTO durable_schema VALUES(1,3);
 CREATE TABLE durable_metadata (
 			singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
 			next_id TEXT NOT NULL,

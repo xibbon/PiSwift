@@ -20,21 +20,26 @@ struct D1SqliteMigrationTests {
                    [.integer(id), .text(#""test.task""#), .text(status), .text(record)])
     }
 
-    private func insertSleeping(_ db: any SqliteExecutor, schema: SqliteSchema, id: Int64 = 6) throws {
+    private func insertSleeping(_ db: any SqliteExecutor, schema: SqliteSchema, id: Int64 = 6, legacy: Bool = false) throws {
         try db.run("INSERT INTO \(schema.tables.tasks) (id, conversation_id, kind, status, abort_requested, background, record) VALUES (?, 1, ?, 'sleeping', 0, 0, '{}')",
-                   [.integer(id), .text(#""test.task""#)])
+                   [.integer(id), .text(legacy ? #""test.task""# : "test.task")])
     }
 
     private func taskRows(_ db: any SqliteExecutor, schema: SqliteSchema) throws -> [SqliteRow] {
         try db.all("SELECT *, CAST(record AS BLOB) AS record_bytes FROM \(schema.tables.tasks) ORDER BY id")
     }
 
+    // v1.8.0 sqlite-migrations.test.ts:111–117. Only the indexed kind changes.
+    private func migratedTasks(_ rows: [SqliteRow]) -> [SqliteRow] {
+        rows.map { $0.merging(["kind": .text("test.task")]) { _, plain in plain } }
+    }
+
     private func taskIndexes(_ db: any SqliteExecutor, schema: SqliteSchema) throws -> [SqliteRow] {
         try db.all("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = ? ORDER BY name", [.text(schema.tables.tasks)])
     }
 
-    private func checkVersionTwo(_ db: any SqliteExecutor, schema: SqliteSchema) throws {
-        #expect(try db.get("SELECT version FROM \(schema.tables.durableSchema) WHERE singleton = 1") == ["version": .integer(2)])
+    private func checkVersionThree(_ db: any SqliteExecutor, schema: SqliteSchema) throws {
+        #expect(try db.get("SELECT version FROM \(schema.tables.durableSchema) WHERE singleton = 1") == ["version": .integer(3)])
         let indexes = try taskIndexes(db, schema: schema).map { try $0.sqliteText("name") }
         #expect(indexes == [schema.indexes.tasksByAbortRequested, schema.indexes.tasksByBackground,
                             schema.indexes.tasksByConversation, schema.indexes.tasksByKind,
@@ -44,17 +49,25 @@ struct D1SqliteMigrationTests {
     }
 
     @Test(arguments: ["", "pi_"])
-    func freshDatabaseReachesVersionTwo(prefix: String) throws {
+    func schemaThreeStatementsMatchTheTag(prefix: String) throws {
+        let url = try #require(Bundle.module.url(forResource: "v180-migrated-indexes", withExtension: "json", subdirectory: "Fixtures"))
+        let expected = try #require(JSONValue(jsonData: Data(contentsOf: url))["statements"]?[prefix]).decode([String].self)
+        let schema = try SqliteSchema(prefix: prefix.isEmpty ? nil : prefix)
+        #expect(makeSqliteMigrations(for: schema).last?.statements == expected)
+    }
+
+    @Test(arguments: ["", "pi_"])
+    func freshDatabaseReachesVersionThree(prefix: String) throws {
         let db = try AppleSqliteDatabase(path: ":memory:")
         defer { try? db.close() }
         let schema = try SqliteSchema(prefix: prefix.isEmpty ? nil : prefix)
         try applySqliteMigrations(db, schema: schema)
         try applySqliteMigrations(db, schema: schema)
-        try checkVersionTwo(db, schema: schema)
+        try checkVersionThree(db, schema: schema)
         try insertSleeping(db, schema: schema)
-        // A schema 1 reader must reject even a schema 2 file with no sleeping task.
+        // A schema 1 reader must reject even a schema 3 file with no sleeping task.
         try db.run("DELETE FROM \(schema.tables.tasks)")
-        #expect(throws: SqliteFacadeError.newerSchema(found: 2, supported: 1)) {
+        #expect(throws: SqliteFacadeError.newerSchema(found: 3, supported: 1)) {
             try applySqliteMigrations(db, schema: schema, migrations: Array(makeSqliteMigrations(for: schema).prefix(1)))
         }
     }
@@ -74,7 +87,7 @@ struct D1SqliteMigrationTests {
         }
         let records = try taskRows(db, schema: schema)
         let indexes = try taskIndexes(db, schema: schema)
-        #expect(throws: (any Error).self) { try insertSleeping(db, schema: schema) }
+        #expect(throws: (any Error).self) { try insertSleeping(db, schema: schema, legacy: true) }
         #expect(try db.get("SELECT version FROM \(schema.tables.durableSchema)") == ["version": .integer(1)])
         try db.close()
 
@@ -86,8 +99,8 @@ struct D1SqliteMigrationTests {
 
         let migrated = try AppleSqliteDatabase(path: path)
         defer { try? migrated.close() }
-        try checkVersionTwo(migrated, schema: schema)
-        #expect(try taskRows(migrated, schema: schema) == records)
+        try checkVersionThree(migrated, schema: schema)
+        #expect(try taskRows(migrated, schema: schema) == migratedTasks(records))
         #expect(try taskIndexes(migrated, schema: schema) == indexes)
         try insertSleeping(migrated, schema: schema)
     }
@@ -111,12 +124,12 @@ struct D1SqliteMigrationTests {
         #expect(try taskRows(db, schema: schema) == records)
         #expect(try taskIndexes(db, schema: schema) == indexes)
         #expect(try db.get("SELECT count(*) AS count FROM sqlite_schema WHERE name = ?", [.text(schema.tables.tasks + "_v2")]) == ["count": .integer(0)])
-        #expect(throws: (any Error).self) { try insertSleeping(db, schema: schema) }
+        #expect(throws: (any Error).self) { try insertSleeping(db, schema: schema, legacy: true) }
         try insertTask(db, schema: schema, id: 7, status: "running")
         let retained = try taskRows(db, schema: schema)
         try applySqliteMigrations(db, schema: schema)
-        try checkVersionTwo(db, schema: schema)
-        #expect(try taskRows(db, schema: schema) == retained)
+        try checkVersionThree(db, schema: schema)
+        #expect(try taskRows(db, schema: schema) == migratedTasks(retained))
         try insertSleeping(db, schema: schema)
     }
 
@@ -134,6 +147,27 @@ struct D1SqliteMigrationTests {
         return result
     }
 
+    // Use the indexed columns from a separate copy opened by the v1.8 Node reader.
+    // Keep all other columns, including the original record bytes, in the comparison.
+    private func applyingIndexes(_ values: JSONValue?, to original: [String: [SqliteRow]]) throws -> [String: [SqliteRow]] {
+        var result = original
+        for (table, rows) in try #require(values?.objectValue) {
+            let indexes = try #require(rows.arrayValue)
+            let records = try #require(original[table])
+            try #require(records.count == indexes.count)
+            result[table] = try zip(records, indexes).map { record, fields in
+                var row = record
+                let id = try #require(fields["id"]?.intValue)
+                try #require(row["id"] == .integer(Int64(id)))
+                for (column, value) in try #require(fields.objectValue) where column != "id" {
+                    row[column] = value.isNull ? .null : .text(try #require(value.stringValue))
+                }
+                return row
+            }
+        }
+        return result
+    }
+
     @Test(arguments: ["tool-task-upstream-v130", "nested-tool-upstream-v130", "restart-upstream-v130", "prefix-upstream-v130"])
     func frozenTypeScriptFilesMigrateAndStoreSleepingTasks(fixture: String) async throws {
         let directory = try sqliteTestDirectory()
@@ -146,20 +180,36 @@ struct D1SqliteMigrationTests {
         let before = try AppleSqliteDatabase(path: path)
         defer { try? before.close() }
         #expect(try before.get("SELECT version FROM \(schema.tables.durableSchema)") == ["version": .integer(1)])
-        #expect(throws: (any Error).self) { try insertSleeping(before, schema: schema, id: 9_000_000_000_000_000) }
+        #expect(throws: (any Error).self) { try insertSleeping(before, schema: schema, id: 9_000_000_000_000_000, legacy: true) }
         let records = try recordSnapshot(before, schema: schema)
+        let oracleURL = try #require(Bundle.module.url(forResource: "v180-migrated-indexes", withExtension: "json", subdirectory: "Fixtures"))
+        let oracle = try #require(JSONValue(jsonData: Data(contentsOf: oracleURL))[fixture])
+        #expect(try applyingIndexes(oracle["before"], to: records) == records)
+        let expected = try applyingIndexes(oracle["after"], to: records)
         let metadata = try before.all("SELECT * FROM \(schema.tables.durableMetadata)")
         let ids = try before.all("SELECT * FROM \(schema.tables.recordIds) ORDER BY id")
         let indexes = try taskIndexes(before, schema: schema)
         try #require(!(records[schema.tables.tasks] ?? []).isEmpty)
         try before.close()
 
+        if let refusal = oracle["refusal"]?.stringValue {
+            let original = try Data(contentsOf: URL(fileURLWithPath: path))
+            await #expect {
+                _ = try await SqliteStorage.open(path: path, prefix: prefix)
+            } throws: { ($0 as? SqliteError)?.message == refusal }
+            #expect(try Data(contentsOf: URL(fileURLWithPath: path)) == original)
+            let unchanged = try AppleSqliteDatabase(path: path)
+            defer { try? unchanged.close() }
+            #expect(try unchanged.get("SELECT version FROM \(schema.tables.durableSchema)") == ["version": .integer(1)])
+            #expect(try recordSnapshot(unchanged, schema: schema) == expected)
+            return
+        }
         let storage = try await SqliteStorage.open(path: path, prefix: prefix)
         try await storage.close(context: .background)
         let migrated = try AppleSqliteDatabase(path: path)
         defer { try? migrated.close() }
-        try checkVersionTwo(migrated, schema: schema)
-        #expect(try recordSnapshot(migrated, schema: schema) == records)
+        try checkVersionThree(migrated, schema: schema)
+        #expect(try recordSnapshot(migrated, schema: schema) == expected)
         #expect(try migrated.all("SELECT * FROM \(schema.tables.durableMetadata)") == metadata)
         #expect(try migrated.all("SELECT * FROM \(schema.tables.recordIds) ORDER BY id") == ids)
         #expect(try taskIndexes(migrated, schema: schema) == indexes)
@@ -179,8 +229,8 @@ struct D1SqliteMigrationTests {
         try await reopened.close(context: .background)
         let after = try AppleSqliteDatabase(path: path)
         defer { try? after.close() }
-        #expect(try recordSnapshot(after, schema: schema, excluding: sleepingID) == records)
+        #expect(try recordSnapshot(after, schema: schema, excluding: sleepingID) == expected)
         #expect(try after.get("SELECT status FROM \(schema.tables.tasks) WHERE id = ?", [.integer(sleepingID.rawValue)]) == ["status": .text("sleeping")])
-        try checkVersionTwo(after, schema: schema)
+        try checkVersionThree(after, schema: schema)
     }
 }

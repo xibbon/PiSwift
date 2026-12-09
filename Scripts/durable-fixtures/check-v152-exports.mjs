@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mirrorV152 } from './mirror-v152.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 import { readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -15,7 +16,7 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-d12-v152-exports-'));
-let source;
+let source, current;
 try {
   const sqlite = join(temporary, 'swift.sqlite');
   const jsonl = join(temporary, 'swift-jsonl');
@@ -26,7 +27,6 @@ try {
   source = await mirrorV152({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { openNodeSqliteStorage } = await source.import('packages/durable/src/storage/sqlite/node.ts');
-  const { openNodeJsonlStorage } = await source.import('packages/durable/src/storage/jsonl/node.ts');
   const tagWriter = await openNodeSqliteStorage(taggedPrefix, { prefix: 'pi_' });
   try {
     for (const batch of fixture.batches) {
@@ -43,19 +43,23 @@ try {
   });
   if (exported.error) throw exported.error;
   if (exported.status !== 0) throw new Error(`Swift v1.5.2 export exited ${exported.status}`);
+  current = await mirrorV180();
+  const { openNodeSqliteStorage: readSqlite } = await current.import('packages/durable/src/storage/sqlite/node.ts');
+  const { openNodeJsonlStorage: readJsonl } = await current.import('packages/durable/src/storage/jsonl/node.ts');
   for (const [backend, path, open] of [
-    ['sqlite', sqlite, () => openNodeSqliteStorage(sqlite)],
-    ['jsonl', jsonl, () => openNodeJsonlStorage(jsonl, context)],
-    ['prefix', swiftPrefix, () => openNodeSqliteStorage(swiftPrefix, { prefix: 'pi_' })],
+    ['sqlite', sqlite, () => readSqlite(sqlite)],
+    ['jsonl', jsonl, () => readJsonl(jsonl, context)],
+    ['prefix', swiftPrefix, () => readSqlite(swiftPrefix, { prefix: 'pi_' })],
   ]) {
     const storage = await open();
     try {
       const reads = await readRecordedCalls(storage, fixture.reads, context);
       compareRecordedReads(reads, fixture.reads, `${backend}/v1.5.2 Swift export`);
-      console.log(`Tagged v1.5.2 reads Swift ${backend}: ${reads.length} exact reads.`);
+      console.log(`Tagged v1.8.0 reads Swift ${backend}: ${reads.length} exact reads.`);
     } finally { await storage.close(context); }
   }
 } finally {
+  await current?.close();
   await source?.close();
   await rm(temporary, { recursive: true, force: true });
 }

@@ -16,18 +16,18 @@ struct D6ConversationFixtureTests {
     private var fixture: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-            // v1.6.0 D1: generate-d6-conversations-v152.mjs --v160 runs the
+            // v1.8.0: generate-d6-conversations-v152.mjs --v180 runs the
             // same scripts with tool.ts:159 and generation.ts:188 versions.
-            .appendingPathComponent("Scripts/durable-fixtures/d6-conversations-v160.json")
+            .appendingPathComponent("Scripts/durable-fixtures/d6-conversations-v180.json")
     }
 
     private var taggedAtomicFixture: URL {
-        // v1.6.0 D1: the read-only cross-open uses the tag that wrote the file;
-        // tool.ts:159 and generation.ts:188 advance only new continuations.
-        guard ProcessInfo.processInfo.environment["PISWIFT_D12_TAGGED_ATOMIC_TAG"] == "v1.5.2" else {
-            return fixture
+        let directory = fixture.deletingLastPathComponent()
+        switch ProcessInfo.processInfo.environment["PISWIFT_D12_TAGGED_ATOMIC_TAG"] {
+        case "v1.5.2": return directory.appendingPathComponent("d6-conversations-v152.json")
+        case "v1.6.0": return directory.appendingPathComponent("d6-conversations-v160.json")
+        default: return fixture
         }
-        return fixture.deletingLastPathComponent().appendingPathComponent("d6-conversations-v152.json")
     }
 
     private func snapshot(_ storage: any DurableStorage, root: ConversationID) async throws -> JSONValue {
@@ -100,7 +100,7 @@ struct D6ConversationFixtureTests {
                 let directory = try sqliteTestDirectory()
                 defer { try? FileManager.default.removeItem(at: directory) }
                 let storage: any DurableStorage
-                if backend == "sqlite" { storage = try await SqliteStorage.open(path: directory.appendingPathComponent("store.sqlite").path) }
+                if backend == "sqlite" { storage = try await openContinuationSqlite(path: directory.appendingPathComponent("store.sqlite").path) }
                 else { storage = try await JsonlStorage.open(directory: directory.path, fileSystem: LocalExecutionEnv(cwd: directory.path)) }
                 let setup = HarnessChatSetup(settings: .init(retry: .init(enabled: false)),
                     clock: TestClock(now: 1_700_000_000_000), tagCacheAccounting: true)
@@ -192,7 +192,7 @@ struct D6ConversationFixtureTests {
         for backend in ["sqlite", "jsonl"] {
             let path = base.appendingPathComponent("tagged-atomic-\(backend)")
             let storage: any DurableStorage = backend == "sqlite"
-                ? try await SqliteStorage.open(path: path.path)
+                ? try await openContinuationSqlite(path: path.path)
                 : try await JsonlStorage.open(directory: path.path, fileSystem: LocalExecutionEnv(cwd: path.path))
             let page = try await storage.scanConversations(.init(), limit: 2, cursor: nil, context: .background)
             let root = try #require(page.items.first?.id)

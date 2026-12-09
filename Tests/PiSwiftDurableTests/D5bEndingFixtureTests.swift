@@ -11,7 +11,7 @@ struct D5bEndingFixtureTests {
     private var fixtureDirectory: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Scripts/durable-fixtures/d5b-endings-v160")
+            .appendingPathComponent("Scripts/durable-fixtures/d5b-endings-v180")
     }
     private var frozenInputDirectory: URL {
         fixtureDirectory.deletingLastPathComponent().appendingPathComponent("d5b-endings-v152")
@@ -55,7 +55,7 @@ struct D5bEndingFixtureTests {
         if backend == "jsonl" {
             return try await JsonlStorage.open(directory: path.path, fileSystem: LocalExecutionEnv(cwd: path.path))
         }
-        return try await SqliteStorage.open(path: path.path)
+        return try await openContinuationSqlite(path: path.path)
     }
     private func snapshot(_ storage: any DurableStorage, root: ConversationID) async throws -> JSONValue {
         let tasks = try await storage.scanTasks(.init(order: .ascending), limit: 100, cursor: nil, context: .background)
@@ -108,7 +108,7 @@ struct D5bEndingFixtureTests {
 
     @Test(.timeLimit(.minutes(1))) func fixtureMatrixHasEveryEndingOnBothBackends() throws {
         let manifest = try JSONValue(jsonData: Data(contentsOf: fixtureDirectory.appendingPathComponent("manifest.json")))
-        #expect(manifest["tag"] == "v1.6.0" && manifest["inputTag"] == "v1.5.2")
+        #expect(manifest["tag"] == "v1.8.0" && manifest["inputTag"] == "v1.5.2")
         #expect(Set(manifest["cases"]?.objectValue?.keys.map { $0 } ?? []) == Set(Self.names))
         for name in Self.names {
             let value = try item(name), ending = try #require(value["ending"]?.stringValue)
@@ -131,9 +131,11 @@ struct D5bEndingFixtureTests {
         let task = try #require(item["ids"]?["taskId"]).decode(TaskID.self)
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        // v1.6.0 D1: generation.ts:184-194 migrates the same frozen v1.5.2 input to v3.
+        // v1.8.0: generation.ts:184-194 migrates the same frozen v1.5.2 input to v3.
         // The new future-v4 orphaned case follows scheduler.ts:2178-2185.
-        let sourceDirectory = name.hasPrefix("orphaned-future") ? fixtureDirectory : frozenInputDirectory
+        let sourceDirectory = name.hasPrefix("orphaned-future")
+            ? fixtureDirectory.deletingLastPathComponent().appendingPathComponent("d5b-endings-v160")
+            : frozenInputDirectory
         let source = sourceDirectory.appendingPathComponent(name).appendingPathComponent(backend == "sqlite" ? "pre.sqlite.gz" : "pre")
         let path = directory.appendingPathComponent(backend == "sqlite" ? "resume.sqlite" : "resume")
         if backend == "sqlite" { try inflateSQLite(source, to: path) }

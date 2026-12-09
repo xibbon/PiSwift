@@ -50,6 +50,40 @@ private actor TransactionProbe {
 
 @Suite("PiSwiftDurableTests.SqliteFacade")
 struct SqliteFacadeTests {
+    // v1.8.0 chord/test/sqlite/database.test.ts:20,31. Some system builds do
+    // not specialize a bare LIMIT parameter. Check that behavior independently.
+    @Test func boundLimitPreservesRowsAndReusesItsPlan() throws {
+        let database = try AppleSqliteDatabase(path: ":memory:")
+        defer { try? database.close() }
+        try database.exec("CREATE TABLE numbers (n INTEGER PRIMARY KEY)")
+        for n in 0..<10 { try database.run("INSERT INTO numbers VALUES (?)", [.integer(Int64(n))]) }
+        let select = "SELECT n FROM numbers WHERE n >= ? ORDER BY n "
+        let bound = select + sqliteBoundLimit
+        let bare = select + "LIMIT ?"
+        func rows(_ sql: String, limit: Int64) throws -> [Int64] {
+            try database.all(sql, [.integer(4), .integer(limit)]).map { try $0.sqliteInteger("n") }
+        }
+        #expect(try rows(bound, limit: 2) == [4, 5])
+        #expect(try rows(bound, limit: -1) == [4, 5, 6, 7, 8, 9])
+        #expect(try rows(bound, limit: 0) == rows(bare, limit: 0))
+
+        // A schema change must expire the cached statement on every build.
+        let warmed = database.compileCount
+        try database.exec("CREATE TABLE invalidate_plan (value INTEGER)")
+        _ = try rows(bound, limit: 1)
+        #expect(database.compileCount == warmed + 1)
+
+        _ = try rows(bare, limit: 1)
+        let beforeBareBind = database.compileCount
+        _ = try rows(bare, limit: 2)
+        let specializesBareLimit = database.compileCount > beforeBareBind
+        for (query, expected) in [(bound, 0), (bare, specializesBareLimit ? 4 : 0)] {
+            let before = database.compileCount
+            for limit: Int64 in [1, 1, 5, -1] { _ = try rows(query, limit: limit) }
+            #expect(database.compileCount - before == expected)
+        }
+    }
+
     @Test func preparesStatementsOnceAcrossStorageTransactions() async throws {
         let storage = try await SqliteStorage.open(path: ":memory:")
         _ = try await storage.commitOne([.conversation(value: ConversationRecord(id: rootConversationID))], context: .background)

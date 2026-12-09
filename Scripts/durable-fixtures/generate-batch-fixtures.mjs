@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 import { readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -16,7 +17,8 @@ const check = process.argv.includes('--check');
 const fixtures = fileURLToPath(new URL('../../Tests/PiSwiftDurableTests/Fixtures/', import.meta.url));
 const fixturePath = join(fixtures, 'batch-v152.json');
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-batch-v152-'));
-const source = await mirrorV152();
+const verifyingExport = ['--verify-sqlite', '--verify-jsonl'].some(flag => process.argv.includes(flag));
+const source = verifyingExport ? await mirrorV180() : await mirrorV152();
 const entry = id => ({ type: 'entry', value: { id, conversationId: 1, kind: 'batch.entry', data: { id } } });
 const document = { id: 20, kind: 'batch.document', scope: { kind: 'conversation', conversationId: 1 }, history: 'rewindable', fork: 'asOf' };
 const seed = [[{ type: 'conversation', value: { id: 1 } }]];
@@ -49,9 +51,13 @@ try {
     const reads = await readRecordedCalls(storage, calls, context);
     return { commits, reads };
   }
-  const memory = new MemoryStorage();
-  const expected = await replay(memory);
-  await memory.close(context);
+  async function baseline() {
+    if (verifyingExport) return JSON.parse(await readFile(fixturePath, 'utf8'));
+    const memory = new MemoryStorage();
+    try { return await replay(memory); }
+    finally { await memory.close(context); }
+  }
+  const expected = await baseline();
   async function verify(storage, label) {
     try { compareRecordedReads(await readRecordedCalls(storage, calls, context), expected.reads, label); }
     finally { await storage.close(context); }
@@ -65,7 +71,7 @@ try {
       for (let attempt = 0; attempt < 2; attempt++) await verify(kind === 'sqlite'
         ? await openNodeSqliteStorage(path, { prefix: prefixIndex === -1 ? undefined : process.argv[prefixIndex + 1] })
         : await openNodeJsonlStorage(path, context), `Swift ${kind}`);
-      console.log(`Tagged ${upstreamTag} reads match Swift ${kind} export twice.`);
+      console.log(`Tagged v1.8.0 reads match Swift ${kind} export twice.`);
       process.exitCode = 0;
       // The finally block still removes the mirror.
       await source.close(); await rm(temporary, { recursive: true, force: true });

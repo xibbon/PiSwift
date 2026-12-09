@@ -89,18 +89,7 @@ struct D4CurrentFixtureTests {
     }
 
     @Test func prefixedSqliteReadsEveryCurrentRecordAcrossReopen() async throws {
-        let data = try fixture("records")
-        #expect(data["tag"] == "v1.4.0")
-        let directory = try sqliteTestDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let source = try #require(Bundle.module.url(forResource: "prefix-upstream-v140", withExtension: "sqlite", subdirectory: "Fixtures"))
-        let path = directory.appendingPathComponent("current-prefix.sqlite")
-        try FileManager.default.copyItem(at: source, to: path)
-        for _ in 0..<2 {
-            let storage = try await SqliteStorage.open(path: path.path, prefix: "pi_")
-            try await compare(storage, reads: #require(data["reads"]?.arrayValue))
-            try await storage.close(context: .background)
-        }
+        try await checkFrozenSqliteIdentity("prefix-upstream-v140", prefix: "pi_", version: 2)
     }
 
     @Test func codemodeBaseKeepsHistoricalAndForkValues() async throws {

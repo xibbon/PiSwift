@@ -1,0 +1,1309 @@
+{
+  "statements": {
+    "": [
+      "CREATE TABLE durable_schema_v3_check (refused INTEGER\n\t\t\tCONSTRAINT \"an indexed string holds a lone surrogate or NUL, which plain text cannot keep\" CHECK (refused = 0))",
+      "INSERT INTO durable_schema_v3_check SELECT\n\t\t\t(SELECT count(*) FROM tasks WHERE (replace(kind, '\\\\', '') GLOB '*\\ud[89a-f]*' OR replace(kind, '\\\\', '') GLOB '*\\u0000*'))\n\t\t\t+ (SELECT count(*) FROM submissions WHERE request_id IS NOT NULL AND (replace(request_id, '\\\\', '') GLOB '*\\ud[89a-f]*' OR replace(request_id, '\\\\', '') GLOB '*\\u0000*'))\n\t\t\t+ (SELECT count(*) FROM documents WHERE (replace(kind, '\\\\', '') GLOB '*\\ud[89a-f]*' OR replace(kind, '\\\\', '') GLOB '*\\u0000*') OR (replace(key_value, '\\\\', '') GLOB '*\\ud[89a-f]*' OR replace(key_value, '\\\\', '') GLOB '*\\u0000*'))",
+      "DROP TABLE durable_schema_v3_check",
+      "UPDATE tasks SET kind = json_extract(kind, '$')",
+      "UPDATE submissions SET request_id = json_extract(request_id, '$') WHERE request_id IS NOT NULL",
+      "UPDATE documents SET kind = json_extract(kind, '$'), key_value = json_extract(key_value, '$')"
+    ],
+    "pi_": [
+      "CREATE TABLE pi_durable_schema_v3_check (refused INTEGER\n\t\t\tCONSTRAINT \"an indexed string holds a lone surrogate or NUL, which plain text cannot keep\" CHECK (refused = 0))",
+      "INSERT INTO pi_durable_schema_v3_check SELECT\n\t\t\t(SELECT count(*) FROM pi_tasks WHERE (replace(kind, '\\\\', '') GLOB '*\\ud[89a-f]*' OR replace(kind, '\\\\', '') GLOB '*\\u0000*'))\n\t\t\t+ (SELECT count(*) FROM pi_submissions WHERE request_id IS NOT NULL AND (replace(request_id, '\\\\', '') GLOB '*\\ud[89a-f]*' OR replace(request_id, '\\\\', '') GLOB '*\\u0000*'))\n\t\t\t+ (SELECT count(*) FROM pi_documents WHERE (replace(kind, '\\\\', '') GLOB '*\\ud[89a-f]*' OR replace(kind, '\\\\', '') GLOB '*\\u0000*') OR (replace(key_value, '\\\\', '') GLOB '*\\ud[89a-f]*' OR replace(key_value, '\\\\', '') GLOB '*\\u0000*'))",
+      "DROP TABLE pi_durable_schema_v3_check",
+      "UPDATE pi_tasks SET kind = json_extract(kind, '$')",
+      "UPDATE pi_submissions SET request_id = json_extract(request_id, '$') WHERE request_id IS NOT NULL",
+      "UPDATE pi_documents SET kind = json_extract(kind, '$'), key_value = json_extract(key_value, '$')"
+    ]
+  },
+  "tool-task-upstream-v130": {
+    "before": {
+      "tasks": [
+        {
+          "id": 4,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 5,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 6,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 7,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 8,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 9,
+          "kind": "\"pi.tool\""
+        }
+      ],
+      "submissions": [],
+      "documents": [
+        {
+          "id": 10,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        }
+      ]
+    },
+    "after": {
+      "tasks": [
+        {
+          "id": 4,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 5,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 6,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 7,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 8,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 9,
+          "kind": "pi.tool"
+        }
+      ],
+      "submissions": [],
+      "documents": [
+        {
+          "id": 10,
+          "kind": "pi.live",
+          "key_value": ""
+        }
+      ]
+    }
+  },
+  "nested-tool-upstream-v130": {
+    "before": {
+      "tasks": [
+        {
+          "id": 4,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 5,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 7,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 9,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 11,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 13,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 15,
+          "kind": "\"pi.tool\""
+        }
+      ],
+      "submissions": [],
+      "documents": [
+        {
+          "id": 6,
+          "kind": "\"pi.tool.nested-call\"",
+          "key_value": "\"1\""
+        },
+        {
+          "id": 8,
+          "kind": "\"pi.tool.nested-call\"",
+          "key_value": "\"waiting\""
+        },
+        {
+          "id": 10,
+          "kind": "\"pi.tool.nested-call\"",
+          "key_value": "\"1\""
+        },
+        {
+          "id": 12,
+          "kind": "\"pi.tool.nested-call\"",
+          "key_value": "\"gated\""
+        },
+        {
+          "id": 14,
+          "kind": "\"pi.tool.nested-call\"",
+          "key_value": "\"deep\""
+        }
+      ]
+    },
+    "after": {
+      "tasks": [
+        {
+          "id": 4,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 5,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 7,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 9,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 11,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 13,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 15,
+          "kind": "pi.tool"
+        }
+      ],
+      "submissions": [],
+      "documents": [
+        {
+          "id": 6,
+          "kind": "pi.tool.nested-call",
+          "key_value": "1"
+        },
+        {
+          "id": 8,
+          "kind": "pi.tool.nested-call",
+          "key_value": "waiting"
+        },
+        {
+          "id": 10,
+          "kind": "pi.tool.nested-call",
+          "key_value": "1"
+        },
+        {
+          "id": 12,
+          "kind": "pi.tool.nested-call",
+          "key_value": "gated"
+        },
+        {
+          "id": 14,
+          "kind": "pi.tool.nested-call",
+          "key_value": "deep"
+        }
+      ]
+    }
+  },
+  "restart-upstream-v130": {
+    "before": {
+      "tasks": [
+        {
+          "id": 3,
+          "kind": "\"fixture.restart\""
+        },
+        {
+          "id": 4,
+          "kind": "\"fixture.restart\""
+        },
+        {
+          "id": 5,
+          "kind": "\"fixture.restart\""
+        },
+        {
+          "id": 6,
+          "kind": "\"fixture.restart\""
+        },
+        {
+          "id": 7,
+          "kind": "\"fixture.restart\""
+        },
+        {
+          "id": 8,
+          "kind": "\"fixture.restart\""
+        },
+        {
+          "id": 9,
+          "kind": "\"fixture.restart\""
+        }
+      ],
+      "submissions": [],
+      "documents": []
+    },
+    "after": {
+      "tasks": [
+        {
+          "id": 3,
+          "kind": "fixture.restart"
+        },
+        {
+          "id": 4,
+          "kind": "fixture.restart"
+        },
+        {
+          "id": 5,
+          "kind": "fixture.restart"
+        },
+        {
+          "id": 6,
+          "kind": "fixture.restart"
+        },
+        {
+          "id": 7,
+          "kind": "fixture.restart"
+        },
+        {
+          "id": 8,
+          "kind": "fixture.restart"
+        },
+        {
+          "id": 9,
+          "kind": "fixture.restart"
+        }
+      ],
+      "submissions": [],
+      "documents": []
+    }
+  },
+  "prefix-upstream-v130": {
+    "before": {
+      "pi_tasks": [
+        {
+          "id": 3,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 4,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 5,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 6,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 7,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 8,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 9,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 10,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 11,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 12,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 13,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 14,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 15,
+          "kind": "\"fixture.task\""
+        }
+      ],
+      "pi_submissions": [
+        {
+          "id": 49,
+          "request_id": "\"request-0\""
+        },
+        {
+          "id": 50,
+          "request_id": "\"request-1\""
+        },
+        {
+          "id": 51,
+          "request_id": "\"request-2\""
+        },
+        {
+          "id": 52,
+          "request_id": "\"request-3\""
+        },
+        {
+          "id": 53,
+          "request_id": "\"request-4\""
+        },
+        {
+          "id": 54,
+          "request_id": "\"request-5\""
+        },
+        {
+          "id": 55,
+          "request_id": "\"request-6\""
+        },
+        {
+          "id": 56,
+          "request_id": "\"request-7\""
+        }
+      ],
+      "pi_documents": [
+        {
+          "id": 25,
+          "kind": "\"fixture.session\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 26,
+          "kind": "\"fixture.checkpoint\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 27,
+          "kind": "\"fixture.task-doc\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 28,
+          "kind": "\"fixture.latest.initial\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 29,
+          "kind": "\"fixture.latest.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 30,
+          "kind": "\"fixture.rewindable.initial\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 31,
+          "kind": "\"fixture.rewindable.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 32,
+          "kind": "\"fixture.rewindable.asOf\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 33,
+          "kind": "\"fixture.session-family\"",
+          "key_value": "\"key\\u0000session\""
+        },
+        {
+          "id": 34,
+          "kind": "\"fixture.conversation-family\"",
+          "key_value": "\"key😀\""
+        },
+        {
+          "id": 35,
+          "kind": "\"fixture.task-family\"",
+          "key_value": "\"key-task\""
+        },
+        {
+          "id": 38,
+          "kind": "\"fixture.rewindable.asOf\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 39,
+          "kind": "\"fixture.conversation-family\"",
+          "key_value": "\"key😀\""
+        },
+        {
+          "id": 40,
+          "kind": "\"fixture.latest.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 41,
+          "kind": "\"fixture.rewindable.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 43,
+          "kind": "\"fixture.rewindable.asOf\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 44,
+          "kind": "\"fixture.conversation-family\"",
+          "key_value": "\"key😀\""
+        },
+        {
+          "id": 45,
+          "kind": "\"fixture.latest.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 46,
+          "kind": "\"fixture.rewindable.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 47,
+          "kind": "\"fixture.latest.initial\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 48,
+          "kind": "\"fixture.rewindable.initial\"",
+          "key_value": "\"\""
+        }
+      ]
+    },
+    "refusal": "CHECK constraint failed: an indexed string holds a lone surrogate or NUL, which plain text cannot keep",
+    "after": {
+      "pi_tasks": [
+        {
+          "id": 3,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 4,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 5,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 6,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 7,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 8,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 9,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 10,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 11,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 12,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 13,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 14,
+          "kind": "\"fixture.task\""
+        },
+        {
+          "id": 15,
+          "kind": "\"fixture.task\""
+        }
+      ],
+      "pi_submissions": [
+        {
+          "id": 49,
+          "request_id": "\"request-0\""
+        },
+        {
+          "id": 50,
+          "request_id": "\"request-1\""
+        },
+        {
+          "id": 51,
+          "request_id": "\"request-2\""
+        },
+        {
+          "id": 52,
+          "request_id": "\"request-3\""
+        },
+        {
+          "id": 53,
+          "request_id": "\"request-4\""
+        },
+        {
+          "id": 54,
+          "request_id": "\"request-5\""
+        },
+        {
+          "id": 55,
+          "request_id": "\"request-6\""
+        },
+        {
+          "id": 56,
+          "request_id": "\"request-7\""
+        }
+      ],
+      "pi_documents": [
+        {
+          "id": 25,
+          "kind": "\"fixture.session\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 26,
+          "kind": "\"fixture.checkpoint\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 27,
+          "kind": "\"fixture.task-doc\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 28,
+          "kind": "\"fixture.latest.initial\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 29,
+          "kind": "\"fixture.latest.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 30,
+          "kind": "\"fixture.rewindable.initial\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 31,
+          "kind": "\"fixture.rewindable.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 32,
+          "kind": "\"fixture.rewindable.asOf\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 33,
+          "kind": "\"fixture.session-family\"",
+          "key_value": "\"key\\u0000session\""
+        },
+        {
+          "id": 34,
+          "kind": "\"fixture.conversation-family\"",
+          "key_value": "\"key😀\""
+        },
+        {
+          "id": 35,
+          "kind": "\"fixture.task-family\"",
+          "key_value": "\"key-task\""
+        },
+        {
+          "id": 38,
+          "kind": "\"fixture.rewindable.asOf\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 39,
+          "kind": "\"fixture.conversation-family\"",
+          "key_value": "\"key😀\""
+        },
+        {
+          "id": 40,
+          "kind": "\"fixture.latest.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 41,
+          "kind": "\"fixture.rewindable.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 43,
+          "kind": "\"fixture.rewindable.asOf\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 44,
+          "kind": "\"fixture.conversation-family\"",
+          "key_value": "\"key😀\""
+        },
+        {
+          "id": 45,
+          "kind": "\"fixture.latest.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 46,
+          "kind": "\"fixture.rewindable.current\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 47,
+          "kind": "\"fixture.latest.initial\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 48,
+          "kind": "\"fixture.rewindable.initial\"",
+          "key_value": "\"\""
+        }
+      ]
+    }
+  },
+  "migration-upstream-v152": {
+    "before": {
+      "tasks": [
+        {
+          "id": 8,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 9,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 10,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 11,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 12,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 13,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 14,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 15,
+          "kind": "\"fixture.future\""
+        },
+        {
+          "id": 16,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 17,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 18,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 19,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 20,
+          "kind": "\"pi.generation\""
+        }
+      ],
+      "submissions": [
+        {
+          "id": 5,
+          "request_id": "\"continue-placed\""
+        },
+        {
+          "id": 6,
+          "request_id": "\"continue-done\""
+        },
+        {
+          "id": 7,
+          "request_id": "\"continue-unanswered\""
+        }
+      ],
+      "documents": [
+        {
+          "id": 22,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 24,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 26,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 28,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 30,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 32,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        }
+      ]
+    },
+    "after": {
+      "tasks": [
+        {
+          "id": 8,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 9,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 10,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 11,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 12,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 13,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 14,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 15,
+          "kind": "fixture.future"
+        },
+        {
+          "id": 16,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 17,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 18,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 19,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 20,
+          "kind": "pi.generation"
+        }
+      ],
+      "submissions": [
+        {
+          "id": 5,
+          "request_id": "continue-placed"
+        },
+        {
+          "id": 6,
+          "request_id": "continue-done"
+        },
+        {
+          "id": 7,
+          "request_id": "continue-unanswered"
+        }
+      ],
+      "documents": [
+        {
+          "id": 22,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 24,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 26,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 28,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 30,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 32,
+          "kind": "pi.live",
+          "key_value": ""
+        }
+      ]
+    }
+  },
+  "harness-upstream-v152": {
+    "before": {
+      "tasks": [
+        {
+          "id": 9,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 14,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 16,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 18,
+          "kind": "\"pi.generation\""
+        }
+      ],
+      "submissions": [
+        {
+          "id": 8,
+          "request_id": null
+        },
+        {
+          "id": 13,
+          "request_id": null
+        }
+      ],
+      "documents": [
+        {
+          "id": 2,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 3,
+          "kind": "\"pi.inbox\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 4,
+          "kind": "\"pi.usage\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 5,
+          "kind": "\"pi.provider\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 6,
+          "kind": "\"pi.agent\"",
+          "key_value": "\"\""
+        }
+      ]
+    },
+    "after": {
+      "tasks": [
+        {
+          "id": 9,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 14,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 16,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 18,
+          "kind": "pi.generation"
+        }
+      ],
+      "submissions": [
+        {
+          "id": 8,
+          "request_id": null
+        },
+        {
+          "id": 13,
+          "request_id": null
+        }
+      ],
+      "documents": [
+        {
+          "id": 2,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 3,
+          "kind": "pi.inbox",
+          "key_value": ""
+        },
+        {
+          "id": 4,
+          "kind": "pi.usage",
+          "key_value": ""
+        },
+        {
+          "id": 5,
+          "kind": "pi.provider",
+          "key_value": ""
+        },
+        {
+          "id": 6,
+          "kind": "pi.agent",
+          "key_value": ""
+        }
+      ]
+    }
+  },
+  "combined-upstream-v152": {
+    "before": {
+      "tasks": [
+        {
+          "id": 9,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 14,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 16,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 18,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 26,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 27,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 28,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 29,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 30,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 31,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 32,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 33,
+          "kind": "\"fixture.future\""
+        },
+        {
+          "id": 34,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 35,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 36,
+          "kind": "\"pi.tool\""
+        },
+        {
+          "id": 37,
+          "kind": "\"pi.generation\""
+        },
+        {
+          "id": 38,
+          "kind": "\"pi.generation\""
+        }
+      ],
+      "submissions": [
+        {
+          "id": 8,
+          "request_id": null
+        },
+        {
+          "id": 13,
+          "request_id": null
+        },
+        {
+          "id": 23,
+          "request_id": "\"continue-placed\""
+        },
+        {
+          "id": 24,
+          "request_id": "\"continue-done\""
+        },
+        {
+          "id": 25,
+          "request_id": "\"continue-unanswered\""
+        }
+      ],
+      "documents": [
+        {
+          "id": 2,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 3,
+          "kind": "\"pi.inbox\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 4,
+          "kind": "\"pi.usage\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 5,
+          "kind": "\"pi.provider\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 6,
+          "kind": "\"pi.agent\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 40,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 42,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 44,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 46,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 48,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        },
+        {
+          "id": 50,
+          "kind": "\"pi.live\"",
+          "key_value": "\"\""
+        }
+      ]
+    },
+    "after": {
+      "tasks": [
+        {
+          "id": 9,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 14,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 16,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 18,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 26,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 27,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 28,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 29,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 30,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 31,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 32,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 33,
+          "kind": "fixture.future"
+        },
+        {
+          "id": 34,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 35,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 36,
+          "kind": "pi.tool"
+        },
+        {
+          "id": 37,
+          "kind": "pi.generation"
+        },
+        {
+          "id": 38,
+          "kind": "pi.generation"
+        }
+      ],
+      "submissions": [
+        {
+          "id": 8,
+          "request_id": null
+        },
+        {
+          "id": 13,
+          "request_id": null
+        },
+        {
+          "id": 23,
+          "request_id": "continue-placed"
+        },
+        {
+          "id": 24,
+          "request_id": "continue-done"
+        },
+        {
+          "id": 25,
+          "request_id": "continue-unanswered"
+        }
+      ],
+      "documents": [
+        {
+          "id": 2,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 3,
+          "kind": "pi.inbox",
+          "key_value": ""
+        },
+        {
+          "id": 4,
+          "kind": "pi.usage",
+          "key_value": ""
+        },
+        {
+          "id": 5,
+          "kind": "pi.provider",
+          "key_value": ""
+        },
+        {
+          "id": 6,
+          "kind": "pi.agent",
+          "key_value": ""
+        },
+        {
+          "id": 40,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 42,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 44,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 46,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 48,
+          "kind": "pi.live",
+          "key_value": ""
+        },
+        {
+          "id": 50,
+          "kind": "pi.live",
+          "key_value": ""
+        }
+      ]
+    }
+  }
+}

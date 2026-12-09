@@ -9,7 +9,7 @@ import Testing
 @Suite("PiSwiftDurableTests.D3bCrossLanguageFixtures", .serialized, .timeLimit(.minutes(2)))
 struct D3bCrossLanguageFixtureTests {
     private struct Fixture: Decodable {
-        enum Backend: String, Decodable { case sqlite, jsonl }
+        enum Backend: String, Decodable { case sqlite, prefix, jsonl }
         enum Scenario: String, Decodable { case nested, notify, restart }
         enum Step: String, Decodable { case park, finish }
         let backend: Backend
@@ -100,7 +100,7 @@ struct D3bCrossLanguageFixtureTests {
     private func run(_ item: Fixture, done: SignalToken<JSONValue>) async throws {
         let storage: any DurableStorage
         switch item.backend {
-        case .sqlite: storage = try await SqliteStorage.open(path: item.path)
+        case .sqlite, .prefix: storage = try await SqliteStorage.open(path: item.path, prefix: item.backend == .prefix ? "pi_" : nil)
         case .jsonl: storage = try await JsonlStorage.open(directory: item.path,
             fileSystem: LocalExecutionEnv(cwd: item.path))
         }

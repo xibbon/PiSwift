@@ -7,7 +7,7 @@ import Testing
 
 #if os(macOS)
 @Suite struct DV3CrossLanguageFixtureTests {
-    private enum Backend: String, CaseIterable, Decodable { case sqlite, jsonl }
+    private enum Backend: String, CaseIterable, Decodable { case sqlite, prefix, jsonl }
     private enum Step: String, Decodable { case seed, extend }
     private struct Fixture: Decodable {
         let backend: Backend
@@ -58,8 +58,8 @@ import Testing
     private func run(_ item: Fixture, legacy: Bool = false) async throws {
         let storage: any DurableStorage
         switch item.backend {
-        case .sqlite:
-            storage = try await SqliteStorage.open(path: item.path)
+        case .sqlite, .prefix:
+            storage = try await SqliteStorage.open(path: item.path, prefix: item.backend == .prefix ? "pi_" : nil)
         case .jsonl:
             storage = try await JsonlStorage.open(directory: item.path, fileSystem: LocalExecutionEnv(cwd: item.path))
         }

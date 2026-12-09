@@ -21,7 +21,7 @@ struct D5bReverseFixtureTests {
         if backend == "jsonl" {
             return try await JsonlStorage.open(directory: path.path, fileSystem: LocalExecutionEnv(cwd: path.path))
         }
-        return try await SqliteStorage.open(path: path.path)
+        return try await openContinuationSqlite(path: path.path)
     }
     /// Replay the tagged ending records through Swift storage into a fresh file.
     /// The tag checks the stored preimage and resumes this Swift-written file.
@@ -312,7 +312,7 @@ struct D5bReverseFixtureTests {
             cases["\(scenario)-\(backend)"] = try await generate(scenario, backend: backend, directory: directory)
         } }
         // v1.6.0 D1: tool.ts:155-167 and generation.ts:184-194 raise the versions in Swift-written files.
-        // The v1.6.0 Node oracle resumes those exact Swift files.
+        // The v1.8.0 reader resumes these records in a schema-3 file.
         let manifest: JSONValue = ["tag": "v1.6.0", "clock": .number(Double(clock)), "resumeClock": .number(Double(clock + 1_000)),
             "normalization": "Provider session UUID; faux assistant API; absent tool result details", "cases": .object(cases)]
         try JSONEncoder().encode(manifest).write(to: directory.appendingPathComponent("manifest.json"))
@@ -326,7 +326,7 @@ struct D5bReverseFixtureTests {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
             process.arguments = ["node", fixtures.deletingLastPathComponent().appendingPathComponent("generate-d5b-reverse-v152.mjs").path,
-                "--v160", "--verify-swift", directory.path]
+                "--v180", "--verify-swift", directory.path]
             process.standardOutput = handle; process.standardError = handle
             try process.run()
             // Bound the child separately: Swift Testing time limits do not stop Process.waitUntilExit.

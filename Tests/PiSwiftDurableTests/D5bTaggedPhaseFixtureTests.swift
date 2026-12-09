@@ -13,17 +13,17 @@ struct D5bTaggedPhaseFixtureTests {
             .appendingPathComponent("Scripts/durable-fixtures/d5b-phase-v152")
     }
     private func item(_ name: String) throws -> JSONValue {
-        // v1.6.0 D1: generate-d5b-phase-v152.mjs --v160 resumes the frozen pre
+        // v1.8.0: generate-d5b-phase-v152.mjs --v180 resumes the frozen pre
         // with generation.ts:188 version 3; the v1.5.2 input files stay unchanged.
         let data = try Data(contentsOf: fixtureDirectory.deletingLastPathComponent()
-            .appendingPathComponent("d5b-phase-v160/manifest.json"))
+            .appendingPathComponent("d5b-phase-v180/manifest.json"))
         return try #require(JSONValue(jsonData: data)["cases"]?[name])
     }
     private func open(_ path: URL, backend: String) async throws -> any DurableStorage {
         if backend == "jsonl" {
             return try await JsonlStorage.open(directory: path.path, fileSystem: LocalExecutionEnv(cwd: path.path))
         }
-        return try await SqliteStorage.open(path: path.path)
+        return try await openContinuationSqlite(path: path.path)
     }
     private func snapshot(_ storage: any DurableStorage, root: ConversationID) async throws -> JSONValue {
         let tasks = try await storage.scanTasks(.init(order: .ascending), limit: 100, cursor: nil, context: .background)
@@ -134,7 +134,7 @@ struct D5bTaggedPhaseFixtureTests {
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         child.arguments = ["node", fixtureDirectory.deletingLastPathComponent()
-            .appendingPathComponent("generate-d5b-phase-v152.mjs").path, "--v160", "--resume-swift", name, path.path]
+            .appendingPathComponent("generate-d5b-phase-v152.mjs").path, "--v180", "--resume-swift", name, path.path]
         child.standardOutput = handle; child.standardError = handle
         try child.run(); child.waitUntilExit()
         let output = try String(contentsOf: log, encoding: .utf8)

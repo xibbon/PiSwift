@@ -58,7 +58,7 @@ public actor SqliteStorage: DurableStorage {
     /// Returns the submission for the conversation-scoped request key, or nil.
     public func submissionByRequest(_ conversationId: ConversationID, requestId: String, context: ChordContext) throws -> SubmissionRecord? {
         try assertOpen()
-        return try db.get("SELECT record FROM \(schema.tables.submissions) WHERE conversation_id = ? AND request_id = ?", [.integer(conversationId.rawValue), try indexed(requestId)]).map { try decodeRecord($0) }
+        return try db.get("SELECT record FROM \(schema.tables.submissions) WHERE conversation_id = ? AND request_id = ?", [.integer(conversationId.rawValue), .text(requestId)]).map { try decodeRecord($0) }
     }
     /// Returns a page of conversations that match all query filters.
     public func scanConversations(_ query: ConversationQuery, limit: Int, cursor: Cursor?, context: ChordContext) throws -> Page<ConversationRecord, Cursor> {
@@ -74,7 +74,7 @@ public actor SqliteStorage: DurableStorage {
         try assertOpen()
         var scan = SqliteScan(try storageScanStart(requested: query.order, cursor: cursor, fallback: .ascending))
         scan.add("conversation_id", query.conversationId.map { .integer($0.rawValue) })
-        scan.add("kind", try query.kind.map(indexed))
+        scan.add("kind", query.kind.map(SqliteValue.text))
         scan.add("status", query.status.map { .text($0.rawValue) })
         scan.add("abort_requested", query.abortRequested.map { .integer($0 ? 1 : 0) })
         scan.add("background", query.background.map { .integer($0 ? 1 : 0) })
@@ -157,13 +157,13 @@ public actor SqliteStorage: DurableStorage {
         if let lower { clauses.append("id >= ?"); params.append(.integer(lower)) }
         if let upper { clauses.append("id <= ?"); params.append(.integer(upper)) }
         params.append(.integer(Int64(max(0, count))))
-        return try db.all("SELECT record FROM \(schema.tables.entries) WHERE \(clauses.joined(separator: " AND ")) ORDER BY id \(order == .ascending ? "ASC" : "DESC") LIMIT ?", params).map { try decodeRecord($0) }
+        return try db.all("SELECT record FROM \(schema.tables.entries) WHERE \(clauses.joined(separator: " AND ")) ORDER BY id \(order == .ascending ? "ASC" : "DESC") \(sqliteBoundLimit)", params).map { try decodeRecord($0) }
     }
 
     /// Finds the document incarnation alive at the address and requested point.
     public func findDocument(_ address: DocumentAddress, at: DocumentPoint, context: ChordContext) throws -> DocumentRecord? {
         try assertOpen()
-        var params = try addressValues(kind: address.kind, scope: address.scope, key: address.key)
+        var params = addressValues(kind: address.kind, scope: address.scope, key: address.key)
         let lifetime = appendLifetime(at, params: &params)
         return try db.get("SELECT record FROM \(schema.tables.documents) WHERE kind = ? AND scope_kind = ? AND owner_id = ? AND family = ? AND key_value = ? AND \(lifetime) ORDER BY created_at DESC LIMIT 1", params).map { try decodeRecord($0) }
     }
@@ -182,9 +182,9 @@ public actor SqliteStorage: DurableStorage {
         } else { after = -1 }
         var params = scopeValues(query.scope) + [.integer(after)]
         var clauses = ["scope_kind = ?", "owner_id = ?", "id > ?"]
-        if let kind = query.kind { clauses.append("kind = ?"); params.append(try indexed(kind)) }
+        if let kind = query.kind { clauses.append("kind = ?"); params.append(.text(kind)) }
         clauses.append(appendLifetime(query.at, params: &params)); params.append(.integer(Int64(max(0, limit + 1))))
-        let rows = try db.all("SELECT record FROM \(schema.tables.documents) WHERE \(clauses.joined(separator: " AND ")) ORDER BY id LIMIT ?", params)
+        let rows = try db.all("SELECT record FROM \(schema.tables.documents) WHERE \(clauses.joined(separator: " AND ")) ORDER BY id \(sqliteBoundLimit)", params)
         let values: [DocumentRecord] = try rows.map { try decodeRecord($0) }
         return sqlitePage(values, limit: limit, order: .ascending, id: { $0.id.rawValue })
     }
@@ -210,7 +210,7 @@ public actor SqliteStorage: DurableStorage {
         try db.get("SELECT record, commit_seq FROM \(schema.tables.entries) WHERE id = ?", [.integer(id.rawValue)]).map { EntryLookup(entry: try decodeRecord($0), commitSeq: try Seq($0.sqliteInteger("commit_seq"))) }
     }
     func scanRecords<T: Sendable & Equatable & Codable>(_ table: String, scan: SqliteScan, limit: Int, id: (T) -> Int64) throws -> Page<T, Cursor> {
-        let rows = try db.all("SELECT record FROM \(table) WHERE \(scan.clauses.joined(separator: " AND ")) ORDER BY id \(scan.order == .ascending ? "ASC" : "DESC") LIMIT ?", scan.params + [.integer(Int64(max(0, limit + 1)))])
+        let rows = try db.all("SELECT record FROM \(table) WHERE \(scan.clauses.joined(separator: " AND ")) ORDER BY id \(scan.order == .ascending ? "ASC" : "DESC") \(sqliteBoundLimit)", scan.params + [.integer(Int64(max(0, limit + 1)))])
         return sqlitePage(try rows.map { try decodeRecord($0) }, limit: limit, order: scan.order, id: id)
     }
     func materialize(_ executor: any SqliteExecutor, id: DocumentID, at: DocumentPoint) throws -> StoredDocument? {
@@ -249,7 +249,6 @@ func sqlitePage<T: Sendable & Equatable & Codable>(_ values: [T], limit: Int, or
     let items = Array(values.prefix(max(0, limit)))
     return Page(items: items, next: values.count > limit && !items.isEmpty ? ["after": .number(Double(id(items.last!))), "order": .string(order.rawValue)] : nil)
 }
-func indexed(_ value: String) throws -> SqliteValue { .text(try JSONValue.string(value).jsonText()) }
 func sqliteJSON<T: Encodable>(_ value: T) throws -> SqliteValue { .text(try JSONValue(encoding: value).jsonText()) }
 func decodeRecord<T: Decodable>(_ row: SqliteRow) throws -> T { try JSONValue(jsonText: row.sqliteText("record")).decode(T.self) }
 func scopeValues(_ scope: DocumentScope) -> [SqliteValue] {
@@ -259,8 +258,8 @@ func scopeValues(_ scope: DocumentScope) -> [SqliteValue] {
     case .task(let id, _): [.text("task"), .integer(id.rawValue)]
     }
 }
-func addressValues(kind: String, scope: DocumentScope, key: String?) throws -> [SqliteValue] {
-    [try indexed(kind)] + scopeValues(scope) + [.integer(key == nil ? 0 : 1), try indexed(key ?? "")]
+func addressValues(kind: String, scope: DocumentScope, key: String?) -> [SqliteValue] {
+    [.text(kind)] + scopeValues(scope) + [.integer(key == nil ? 0 : 1), .text(key ?? "")]
 }
 func appendLifetime(_ at: DocumentPoint, params: inout [SqliteValue]) -> String {
     switch at {

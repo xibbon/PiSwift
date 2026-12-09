@@ -1,10 +1,10 @@
-// Build the tests first. The v1.4.0 readers must read Swift's typed v2 task writes.
+// Build the tests first. The v1.8.0 readers must read Swift's typed v2 task writes.
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mirror } from './mirror.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 import { readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -12,7 +12,7 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(run.status ?? 1);
 }
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-tool-task-exports-'));
-const source = await mirror();
+const source = await mirrorV180();
 try {
   const sqlitePath = join(temporary, 'swift.sqlite');
   const jsonlPath = join(temporary, 'swift-jsonl');
@@ -32,7 +32,7 @@ try {
   const jsonl = await openNodeJsonlStorage(jsonlPath, context);
   try { compareRecordedReads(await readRecordedCalls(jsonl, reads, context), reads, 'JSONL'); }
   finally { await jsonl.close(context); }
-  console.log(`Upstream v1.4.0 reads match Swift typed v2 tool task exports: ${reads.length} SQLite reads and ${reads.length} JSONL reads.`);
+  console.log(`Upstream v1.8.0 reads match Swift typed v2 tool task exports: ${reads.length} SQLite reads and ${reads.length} JSONL reads.`);
 } finally {
   await source.close();
   await rm(temporary, { recursive: true, force: true });

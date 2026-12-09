@@ -1,5 +1,6 @@
 // Tagged v1.5.2 pre-event files and canonical records for each run ending.
 // The mirror reads the tag, not the upstream working tree.
+import { openContinuationSqlite } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
-import { mirrorV160, upstreamTag as upstreamTagV160 } from './mirror-v160.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
+import { mirrorV160 } from './mirror-v160.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -16,12 +18,16 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(child.status ?? 1);
 }
 const check = process.argv.includes('--check');
+const v180 = process.argv.includes('--v180');
 const v160 = process.argv.includes('--v160');
-const output = fileURLToPath(new URL(v160 ? './d5b-endings-v160/' : './d5b-endings-v152/', import.meta.url));
+const continuationTag = v180 ? 'v1.8.0' : 'v1.6.0';
+const readerTag = v160 || v180 ? continuationTag : upstreamTag;
+const continuationVersion = v180 ? 'v180' : 'v160';
+const output = fileURLToPath(new URL((v160 || v180) ? `./d5b-endings-${continuationVersion}/` : './d5b-endings-v152/', import.meta.url));
 const oldOutput = fileURLToPath(new URL('./d5b-endings-v152/', import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-d5b-endings-'));
 const swiftSeeds = join(temporary, 'swift-seeds');
-const source = await (v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const source = await (v180 ? mirrorV180 : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
 const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
 const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -41,7 +47,7 @@ const oldDateNow = Date.now;
 Date.now = () => clock;
 
 async function storage(kind, path) {
-  return kind === 'sqlite' ? openNodeSqliteStorage(path) : openNodeJsonlStorage(path, context);
+  return kind === 'sqlite' ? openContinuationSqlite(openNodeSqliteStorage, path) : openNodeJsonlStorage(path, context);
 }
 async function copy(kind, from, to) {
   if (kind === 'sqlite') await copyFile(from, to);
@@ -152,9 +158,32 @@ async function resume(kind, path, ids, rootId, ending) {
   await harness.close(context);
   return post;
 }
-async function generateV160() {
+async function checkSwiftExport(manifest) {
+  const swiftExport = join(temporary, 'swift-export');
+  await mkdir(swiftExport);
+  const child = spawnSync('swift', ['test', '--skip-build', '--filter',
+    'D5bReverseFixtureTests.exportsSwiftWrittenEndingFiles'], {
+    cwd: fileURLToPath(new URL('../../', import.meta.url)), stdio: 'inherit', timeout: 180_000,
+    env: { ...process.env, PISWIFT_D12_ENDING_SEEDS: swiftSeeds, PISWIFT_D12_ENDING_EXPORT: swiftExport },
+  });
+  if (child.error) throw child.error;
+  if (child.status !== 0) throw new Error(`Swift ending export exited ${child.status}`);
+  for (const ending of endings) for (const kind of ['sqlite', 'jsonl']) {
+    const name = `${ending}-${kind}`;
+    const original = manifest.cases[`${ending}-sqlite`];
+    const copied = join(temporary, `swift-check-${name}${kind === 'sqlite' ? '.sqlite' : ''}`);
+    await copy(kind, join(swiftExport, name, kind === 'sqlite' ? 'pre.sqlite' : 'pre'), copied);
+    const store = await storage(kind, copied);
+    const before = await snapshot(store, original.rootId);
+    await store.close(context);
+    if (!isDeepStrictEqual(before, original.pre)) throw new Error(`${name} Swift-written pre records differ: ${JSON.stringify(before)}`);
+    const after = await resume(kind, copied, original.ids, original.rootId, original.ending);
+    if (!isDeepStrictEqual(after, original.post)) throw new Error(`${name} Swift-written file resumes differently under ${readerTag}`);
+  }
+}
+async function generateContinuations() {
   const old = JSON.parse(await readFile(join(oldOutput, 'manifest.json'), 'utf8'));
-  const manifest = { tag: upstreamTagV160, inputTag: 'v1.5.2', clock,
+  const manifest = { tag: continuationTag, inputTag: 'v1.5.2', clock,
     normalization: 'pi.provider.sessionId only', cases: {} };
   for (const seedEnding of endings) for (const kind of ['sqlite', 'jsonl']) {
     const name = `${seedEnding}-${kind}`;
@@ -163,6 +192,11 @@ async function generateV160() {
     const path = join(temporary, `v160-${name}${kind === 'sqlite' ? '.sqlite' : ''}`);
     if (kind === 'sqlite') await writeFile(path, gunzipSync(await readFile(input)));
     else await copy(kind, input, path);
+    if (v180 && check) {
+      const seed = join(swiftSeeds, name);
+      await mkdir(seed, { recursive: true });
+      await copy(kind, path, join(seed, kind === 'sqlite' ? 'pre.sqlite' : 'pre'));
+    }
     const store = await storage(kind, path);
     const pre = await snapshot(store, oldCase.rootId);
     await store.close(context);
@@ -174,21 +208,22 @@ async function generateV160() {
     if (kind === 'jsonl') {
       const sqlite = manifest.cases[`${seedEnding}-sqlite`];
       if (!isDeepStrictEqual(pre, sqlite.pre) || !isDeepStrictEqual(post, sqlite.post))
-        throw new Error(`${seedEnding} v1.6.0 records differ between SQLite and JSONL`);
+        throw new Error(`${seedEnding} ${continuationTag} records differ between SQLite and JSONL`);
       manifest.cases[name] = { backend: kind, recordsFrom: `${seedEnding}-sqlite` };
     }
   }
-  await addV160FutureOrphan(manifest);
+  await addFutureOrphan(manifest);
   const serialized = JSON.stringify(manifest) + '\n';
   if (check) {
-    if (await readFile(join(output, 'manifest.json'), 'utf8') !== serialized) throw new Error('V1.6.0 endings manifest differs');
+    if (await readFile(join(output, 'manifest.json'), 'utf8') !== serialized) throw new Error('Tagged endings manifest differs');
+    if (v180) await checkSwiftExport(manifest);
   } else {
     await mkdir(output, { recursive: true });
     await writeFile(join(output, 'manifest.json'), serialized);
   }
-  console.log(`D5b v1.6.0 endings ${check ? 'match' : 'written'}: 12 frozen inputs and one future-version case, SQLite and JSONL.`);
+  console.log(`D5b ${continuationTag} endings ${check ? 'match' : 'written'}: 12 frozen inputs and one future-version case, SQLite and JSONL.`);
 }
-async function addV160FutureOrphan(manifest) {
+async function addFutureOrphan(manifest) {
   const old = JSON.parse(await readFile(join(oldOutput, 'manifest.json'), 'utf8'));
   const oldCase = old.cases['orphaned-sqlite'];
   for (const kind of ['sqlite', 'jsonl']) {
@@ -206,8 +241,8 @@ async function addV160FutureOrphan(manifest) {
     }, context);
     const pre = await snapshot(store, oldCase.rootId);
     await session.close(context);
-    const dest = join(output, name);
-    if (check) {
+    const dest = v180 ? fileURLToPath(new URL(`./d5b-endings-v160/${name}`, import.meta.url)) : join(output, name);
+    if (check || v180) {
       const saved = join(dest, kind === 'sqlite' ? 'pre.sqlite.gz' : 'pre');
       const copyPath = join(temporary, `v160-check-${name}${kind === 'sqlite' ? '.sqlite' : ''}`);
       if (kind === 'sqlite') await writeFile(copyPath, gunzipSync(await readFile(saved)));
@@ -234,9 +269,6 @@ async function addV160FutureOrphan(manifest) {
   }
 }
 try {
-  if (v160) {
-    await generateV160();
-  } else {
   const reverse = process.argv.indexOf('--resume-swift');
   if (reverse >= 0) {
     const name = process.argv[reverse + 1], path = process.argv[reverse + 2];
@@ -253,8 +285,10 @@ try {
     await store.close(context);
     if (!isDeepStrictEqual(before, saved.pre)) throw new Error(`${name} Swift pre records differ`);
     const after = await resume(kind, copied, saved.ids, saved.rootId, saved.ending);
-    if (!isDeepStrictEqual(after, saved.post)) throw new Error(`${name} Swift pre resumes differently under ${upstreamTag}`);
-    console.log(`Swift ${name} pre file resumes under ${upstreamTag} to the tagged final records.`);
+    if (!isDeepStrictEqual(after, saved.post)) throw new Error(`${name} Swift pre resumes differently under ${readerTag}`);
+    console.log(`Swift ${name} pre file resumes under ${readerTag} to the tagged final records.`);
+  } else if (v160 || v180) {
+    await generateContinuations();
   } else {
   const manifest = { tag: upstreamTag, clock, normalization: 'pi.provider.sessionId only', cases: {} };
   for (const ending of endings) for (const kind of ['sqlite', 'jsonl']) {
@@ -282,9 +316,6 @@ try {
       const checkPre = await snapshot(checkStore, rootId);
       await checkStore.close(context);
       if (!isDeepStrictEqual(checkPre, pre)) throw new Error(`${name} pre differs`);
-      const swiftSeed = join(swiftSeeds, name);
-      await mkdir(swiftSeed, { recursive: true });
-      await copy(kind, checkPath, join(swiftSeed, kind === 'sqlite' ? 'pre.sqlite' : 'pre'));
       const checkPost = await resume(kind, checkPath, ids, rootId, ending);
       if (!isDeepStrictEqual(checkPost, post)) throw new Error(`${name} resumed post differs`);
     } else {
@@ -297,33 +328,11 @@ try {
   const serialized = JSON.stringify(manifest) + '\n';
   if (check) {
     if (await readFile(join(output, 'manifest.json'), 'utf8') !== serialized) throw new Error('Manifest differs');
-    const swiftExport = join(temporary, 'swift-export');
-    await mkdir(swiftExport);
-    const child = spawnSync('swift', ['test', '--skip-build', '--filter',
-      'D5bReverseFixtureTests.exportsSwiftWrittenEndingFiles'], {
-      cwd: fileURLToPath(new URL('../../', import.meta.url)), stdio: 'inherit', timeout: 180_000,
-      env: { ...process.env, PISWIFT_D12_ENDING_SEEDS: swiftSeeds, PISWIFT_D12_ENDING_EXPORT: swiftExport },
-    });
-    if (child.error) throw child.error;
-    if (child.status !== 0) throw new Error(`Swift ending export exited ${child.status}`);
-    for (const ending of endings) for (const kind of ['sqlite', 'jsonl']) {
-      const name = `${ending}-${kind}`;
-      const original = manifest.cases[`${ending}-sqlite`];
-      const copied = join(temporary, `swift-check-${name}${kind === 'sqlite' ? '.sqlite' : ''}`);
-      await copy(kind, join(swiftExport, name, kind === 'sqlite' ? 'pre.sqlite' : 'pre'), copied);
-      const store = await storage(kind, copied);
-      const before = await snapshot(store, original.rootId);
-      await store.close(context);
-      if (!isDeepStrictEqual(before, original.pre)) throw new Error(`${name} Swift-written pre records differ: ${JSON.stringify(before)}`);
-      const after = await resume(kind, copied, original.ids, original.rootId, ending);
-      if (!isDeepStrictEqual(after, original.post)) throw new Error(`${name} Swift-written file resumes differently under ${upstreamTag}`);
-    }
   } else {
     await mkdir(output, { recursive: true });
     await writeFile(join(output, 'manifest.json'), serialized);
   }
-  console.log(`D5b tagged endings ${check ? 'match (including Swift-written reverse files)' : 'written'}: 12 endings, SQLite and JSONL.`);
-  }
+  console.log(`D5b tagged endings ${check ? 'match' : 'written'}: 12 endings, SQLite and JSONL.`);
   }
 } finally {
   Date.now = oldDateNow;

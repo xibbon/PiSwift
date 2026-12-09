@@ -49,6 +49,7 @@ struct D3aBaselineProbeTests {
         let dump = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         #expect(process.terminationStatus == 0)
+        // This is a Swift snapshot. D1 compares the migration with the tagged Node reader.
         let sqliteFixture = try #require(Bundle.module.url(forResource: "session-head-d3a.sqlite", withExtension: "dump", subdirectory: "Fixtures"))
         let expectedSQLite = try Data(contentsOf: sqliteFixture)
         #expect(dump == expectedSQLite)

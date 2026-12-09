@@ -1,6 +1,7 @@
 // Run each signal case on the unmodified tag. Compare those stored records
 // with the records from the files that both languages open and change.
 import assert from 'node:assert/strict';
+import { fixtureBackends, sqliteOptions } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { mirrorV160, upstreamTag } from './mirror-v160.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -22,9 +24,7 @@ const key = 'answer';
 const payload = { text: 'yes' };
 const start = 1_000;
 const deadline = 2_000;
-let source;
-try {
-  source = await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+async function runtime(source, modern) {
   const { BACKGROUND_CONTEXT: context, withAbortSignal } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
   const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -46,7 +46,8 @@ try {
         ...(task.input.until === undefined ? {} : { until: task.input.until }),
       }), ctx),
       answered: async (task, runtime, ctx) => {
-        const signal = await runtime.readSignal(answer, key, ctx);
+        const state = await runtime.readSignal(answer, key, ctx);
+        const signal = modern ? (state.kind === 'expired' ? { expired: true } : { value: state.value }) : state;
         const record = await runtime.getTask(runtime.taskId, ctx);
         const memo = task.input.until === undefined ? { version: 1, consumed: true, value: payload } : { expired: true };
         assert.deepEqual(record.memos, { [`pi.signal.${answer.name}/${key}`]: memo });
@@ -59,8 +60,8 @@ try {
       status: 'terminal', outcome: { status: 'aborted', reason: 'fixture' },
     }), ctx),
   });
-  const open = item => item.backend === 'sqlite'
-    ? openNodeSqliteStorage(item.path) : openNodeJsonlStorage(item.path, context);
+  const open = item => item.backend !== 'jsonl'
+    ? openNodeSqliteStorage(item.path, sqliteOptions(item.backend)) : openNodeJsonlStorage(item.path, context);
   const readTasks = async storage => (await storage.scanTasks({ kind: ask.definition.name }, 10, undefined, context)).items;
   function outcome(item) {
     return item.scenario === 'expiry'
@@ -130,10 +131,19 @@ try {
       await store.close(context);
     }
   }
+  return { taggedStep, snapshot };
+}
+
+const reader = await mirrorV180();
+const v180 = process.argv.includes('--v180');
+const reference = v180 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+try {
+  const { taggedStep, snapshot } = await runtime(reference, v180);
+  const current = await runtime(reader, true);
   const cases = [];
-  for (const backend of ['sqlite', 'jsonl']) {
+  for (const backend of fixtureBackends) {
     for (const scenario of ['parked-tag', 'early-tag', 'parked-swift', 'expiry']) {
-      const extension = backend === 'sqlite' ? '.sqlite' : '';
+      const extension = backend !== 'jsonl' ? '.sqlite' : '';
       const path = join(directory, `${backend}-${scenario}${extension}`);
       const oracle = join(directory, `${backend}-${scenario}-tag${extension}`);
       cases.push({ backend, scenario, path, oracle });
@@ -162,13 +172,14 @@ try {
   for (const item of cases) {
     const label = `${item.backend}/${item.scenario}`;
     if (seedingInSwift(item)) {
-      assert.deepEqual(await snapshot(item), seedRecords.get(item.path), `${label}: stored sleep`);
-      await taggedStep({ ...item, step: 'finish' });
+      assert.deepEqual(await current.snapshot(item), seedRecords.get(item.path), `${label}: stored sleep`);
+      await current.taggedStep({ ...item, step: 'finish' });
     }
-    assert.deepEqual(await snapshot(item), finalRecords.get(item.path), `${label}: settled task`);
+    assert.deepEqual(await current.snapshot(item), finalRecords.get(item.path), `${label}: settled task`);
   }
-  console.log(`Signal fixtures passed: ${upstreamTag} and Swift, four cases each on SQLite and JSONL.`);
+  console.log(`Signal fixtures passed: ${process.argv.includes('--v180') ? 'v1.8.0' : upstreamTag} seed and v1.8.0 reader with Swift, four cases each on SQLite and JSONL.`);
 } finally {
-  await source?.close();
+  await reference.close();
+  await reader.close();
   await rm(directory, { recursive: true, force: true });
 }

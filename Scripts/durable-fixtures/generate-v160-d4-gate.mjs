@@ -1,5 +1,6 @@
 // Check the v1.6.0 beforeTool gate across SQLite and JSONL in both directions.
 import assert from 'node:assert/strict';
+import { fixtureBackends, sqliteOptions } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { mirrorV160, upstreamTag } from './mirror-v160.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -18,9 +20,7 @@ if (!process.argv.includes('--check')) throw new Error('Use --check');
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const directory = await mkdtemp(join(tmpdir(), 'piswift-v160-d4-gate-'));
-let source;
-try {
-  source = await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+async function runtime(source) {
   const { BACKGROUND_CONTEXT: context, withAbortSignal } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
   const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -38,7 +38,7 @@ try {
   const approval = defineSignal({ name: 'fixture.approval', version: 1, schema: obj({ allow: bool() }) });
   const key = 'rm_-rf_build';
   const command = 'rm -rf build';
-  const open = item => item.backend === 'sqlite' ? openNodeSqliteStorage(item.path)
+  const open = item => item.backend !== 'jsonl' ? openNodeSqliteStorage(item.path, sqliteOptions(item.backend))
     : openNodeJsonlStorage(item.path, context);
   const registryFor = runs => {
     const registry = createRegistry();
@@ -122,8 +122,17 @@ try {
       return JSON.parse(JSON.stringify({ tasks, entries, live }));
     } finally { await store.close(context); }
   }
+  return { step, snapshot };
+}
+
+const reader = await mirrorV180();
+const v180 = process.argv.includes('--v180');
+const reference = v180 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+try {
+  const { step, snapshot } = await runtime(reference);
+  const current = await runtime(reader);
   const plan = [], checks = [];
-  for (const backend of ['sqlite', 'jsonl']) {
+  for (const backend of fixtureBackends) {
     const item = suffix => ({ backend, path: join(directory, `${backend}-${suffix}`) });
     const oracle = item('oracle'), swiftPark = item('swift-park'), swiftFinish = item('swift-finish');
     await step(oracle, 'prepare');
@@ -144,13 +153,14 @@ try {
   if (swift.error) throw swift.error;
   if (swift.status !== 0) throw new Error(`Swift D4 gate exited ${swift.status}`);
   for (const { swiftPark, swiftFinish, parked, finished } of checks) {
-    assert.deepEqual(await snapshot(swiftPark), parked, `${swiftPark.backend}: Swift gate sleep`);
-    await step(swiftPark, 'finish');
-    assert.deepEqual(await snapshot(swiftPark), finished, `${swiftPark.backend}: Swift to TS gate`);
-    assert.deepEqual(await snapshot(swiftFinish), finished, `${swiftPark.backend}: TS to Swift gate`);
+    assert.deepEqual(await current.snapshot(swiftPark), parked, `${swiftPark.backend}: Swift gate sleep`);
+    await current.step(swiftPark, 'finish');
+    assert.deepEqual(await current.snapshot(swiftPark), finished, `${swiftPark.backend}: Swift to TS gate`);
+    assert.deepEqual(await current.snapshot(swiftFinish), finished, `${swiftPark.backend}: TS to Swift gate`);
   }
-  console.log(`D4 gate passed: ${upstreamTag} and Swift, both directions on SQLite and JSONL.`);
+  console.log(`D4 gate passed: ${process.argv.includes('--v180') ? 'v1.8.0' : upstreamTag} seed and v1.8.0 reader with Swift, both directions on SQLite and JSONL.`);
 } finally {
-  await source?.close();
+  await reference.close();
+  await reader.close();
   await rm(directory, { recursive: true, force: true });
 }

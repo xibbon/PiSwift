@@ -12,7 +12,7 @@ struct D2SignalFixtureTests {
     }
 
     private struct Fixture: Decodable {
-        enum Backend: String, Decodable { case sqlite, jsonl }
+        enum Backend: String, Decodable { case sqlite, prefix, jsonl }
         enum Scenario: String, Decodable {
             case parkedTag = "parked-tag"
             case earlyTag = "early-tag"
@@ -97,8 +97,8 @@ struct D2SignalFixtureTests {
     private func run(_ item: Fixture, answer: SignalToken<JSONValue>, task: Ask) async throws {
         let storage: any DurableStorage
         switch item.backend {
-        case .sqlite:
-            storage = try await SqliteStorage.open(path: item.path)
+        case .sqlite, .prefix:
+            storage = try await SqliteStorage.open(path: item.path, prefix: item.backend == .prefix ? "pi_" : nil)
         case .jsonl:
             storage = try await JsonlStorage.open(directory: item.path, fileSystem: LocalExecutionEnv(cwd: item.path))
         }

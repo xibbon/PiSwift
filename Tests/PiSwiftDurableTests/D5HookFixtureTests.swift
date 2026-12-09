@@ -9,7 +9,7 @@ import Testing
 @Suite(.serialized)
 struct D5HookFixtureTests {
     private struct Fixture: Decodable {
-        enum Backend: String, Decodable { case sqlite, jsonl }
+        enum Backend: String, Decodable { case sqlite, prefix, jsonl }
         enum Phase: String, Decodable { case afterTools, yield }
         enum Step: String, Decodable { case park, finish }
         enum Mode: String, Decodable { case sleeping, running }
@@ -110,7 +110,7 @@ struct D5HookFixtureTests {
         let path = running != nil && item.step == .park ? try #require(item.workPath) : item.path
         let storage: any DurableStorage
         switch item.backend {
-        case .sqlite: storage = try await SqliteStorage.open(path: path)
+        case .sqlite, .prefix: storage = try await SqliteStorage.open(path: path, prefix: item.backend == .prefix ? "pi_" : nil)
         case .jsonl:
             storage = try await JsonlStorage.open(directory: path, fileSystem: LocalExecutionEnv(cwd: path))
         }
@@ -184,7 +184,7 @@ struct D5HookFixtureTests {
     private func copyRunningStore(from source: String, to destination: String, backend: Fixture.Backend) throws {
         let files = FileManager.default
         try files.copyItem(atPath: source, toPath: destination)
-        if backend == .sqlite && files.fileExists(atPath: source + "-wal") {
+        if backend != .jsonl && files.fileExists(atPath: source + "-wal") {
             try files.copyItem(atPath: source + "-wal", toPath: destination + "-wal")
         }
     }

@@ -1,5 +1,6 @@
 // Reopen the same durable files across Swift and the unmodified v1.7.0 tag.
 import assert from 'node:assert/strict';
+import { fixtureBackends, sqliteOptions } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { mirrorV170, upstreamTag } from './mirror-v170.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -36,9 +38,7 @@ const finalUsage = {
   cost: { ...initialUsage.cost, output: 3, total: 3 },
 };
 
-let source;
-try {
-  source = await mirrorV170();
+async function runtime(source) {
   const { BACKGROUND_CONTEXT: context, withAbortSignal } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
   const { defineExtension } = await source.import('packages/durable/src/harness/define.ts');
@@ -90,7 +90,7 @@ try {
     }), ctx),
   });
 
-  const open = item => item.backend === 'sqlite' ? openNodeSqliteStorage(item.path)
+  const open = item => item.backend !== 'jsonl' ? openNodeSqliteStorage(item.path, sqliteOptions(item.backend))
     : openNodeJsonlStorage(item.path, context);
   const readTasks = async store => (await store.scanTasks({ kind: task.definition.name, order: 'ascending' },
     3, undefined, context)).items;
@@ -162,12 +162,19 @@ try {
     }
   }
 
-  function sqliteSchema(path) {
+  return { tagStep, records, signal };
+}
+const reference = await mirrorV170();
+const reader = await mirrorV180();
+try {
+  const legacy = await runtime(reference);
+  const current = await runtime(reader);
+  function sqliteSchema({ path, backend }) {
     const db = new DatabaseSync(path, { readOnly: true });
     try {
       return {
         schema: db.prepare('SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name').all(),
-        versions: db.prepare('SELECT * FROM durable_schema').all(),
+        versions: db.prepare(`SELECT * FROM ${sqliteOptions(backend).prefix ?? ''}durable_schema`).all(),
       };
     } finally {
       db.close();
@@ -184,11 +191,11 @@ try {
     }
   }
   async function parkedBytes(item, taskId) {
-    if (item.backend === 'sqlite') {
+    if (item.backend !== 'jsonl') {
       const db = new DatabaseSync(item.path, { readOnly: true });
       try {
         return db.prepare(
-          "SELECT json_extract(record, '$.state.checkpoint') AS checkpoint, json_extract(record, '$.memos') AS memos FROM tasks WHERE id = ?"
+          `SELECT json_extract(record, '$.state.checkpoint') AS checkpoint, json_extract(record, '$.memos') AS memos FROM ${sqliteOptions(item.backend).prefix ?? ''}tasks WHERE id = ?`
         ).get(taskId);
       } finally {
         db.close();
@@ -204,25 +211,29 @@ try {
   }
 
   const cases = [];
-  for (const backend of ['sqlite', 'jsonl']) {
+  for (const backend of fixtureBackends) {
     const file = name => ({ backend, path: join(directory, `${backend}-${name}`) });
     const oracle = file('tag'), tagToSwift = file('tag-to-swift'), swiftToTag = file('swift-to-tag');
-    await tagStep(oracle, 'seed');
-    const before = await records(oracle);
+    await legacy.tagStep(oracle, 'seed');
+    const before = await legacy.records(oracle);
     const pending = before.tasks[1];
     assert.deepEqual(pending.state, {
-      status: 'sleeping', checkpoint: { phase: 'finish' }, signals: [signal.key('continue')],
+      status: 'sleeping', checkpoint: { phase: 'finish' }, signals: [legacy.signal.key('continue')],
     });
     assert.deepEqual(pending.memos, {
       'pi.signal.fixture.dv3.answer/value': { version: 1, value: payload, consumed: true },
       'pi.signal.fixture.dv3.answer/expiry': { expired: true },
     });
     const cut = await parkedBytes(oracle, pending.id);
-    const wireBefore = backend === 'jsonl' ? await mainMarkers(oracle) : sqliteSchema(oracle.path);
+    if (backend !== 'jsonl') assert.equal(sqliteSchema(oracle).versions[0].version, 2, 'v1.7.0 input schema');
     await cp(oracle.path, tagToSwift.path, { recursive: backend === 'jsonl' });
-    await tagStep(oracle, 'extend');
-    const after = await records(oracle);
-    const wireAfter = backend === 'jsonl' ? await mainMarkers(oracle) : sqliteSchema(oracle.path);
+    // Migrate the oracle copy with the current tag before comparing its schema with Swift.
+    await current.records(oracle);
+    const wireBefore = backend === 'jsonl' ? await mainMarkers(oracle) : sqliteSchema(oracle);
+    if (backend !== 'jsonl') assert.equal(wireBefore.versions[0].version, 3, 'v1.8.0 migrated schema');
+    await current.tagStep(oracle, 'extend');
+    const after = await current.records(oracle);
+    const wireAfter = backend === 'jsonl' ? await mainMarkers(oracle) : sqliteSchema(oracle);
     cases.push({ backend, tagToSwift, swiftToTag, before, after, cut, wireBefore, wireAfter });
   }
 
@@ -237,17 +248,20 @@ try {
   if (child.status !== 0) throw new Error(`Swift DV3 fixture checks exited ${child.status}`);
 
   for (const { backend, tagToSwift, swiftToTag, before, after, cut, wireBefore, wireAfter } of cases) {
-    assert.deepEqual(await records(swiftToTag), before, `${backend}: Swift seed records`);
-    assert.deepEqual(await records(tagToSwift), after, `${backend}: tag to Swift records`);
-    assert.deepEqual(await parkedBytes(swiftToTag, before.tasks[1].id), cut, `${backend}: checkpoint and memo bytes`);
-    const swiftWireBefore = backend === 'jsonl' ? await mainMarkers(swiftToTag) : sqliteSchema(swiftToTag.path);
-    await tagStep(swiftToTag, 'extend');
-    assert.deepEqual(await records(swiftToTag), after, `${backend}: Swift to tag records`);
-    if (backend === 'sqlite') {
+    const swiftWireBefore = backend === 'jsonl' ? await mainMarkers(swiftToTag) : sqliteSchema(swiftToTag);
+    if (backend !== 'jsonl') {
       assert.deepEqual(swiftWireBefore, wireBefore, 'Swift seed SQLite schema bytes');
+      assert.deepEqual(sqliteSchema(tagToSwift), wireAfter, 'Swift continuation SQLite schema bytes');
+    }
+    assert.deepEqual(await current.records(swiftToTag), before, `${backend}: Swift seed records`);
+    assert.deepEqual(await current.records(tagToSwift), after, `${backend}: tag to Swift records`);
+    assert.deepEqual(await parkedBytes(swiftToTag, before.tasks[1].id), cut, `${backend}: checkpoint and memo bytes`);
+    await current.tagStep(swiftToTag, 'extend');
+    assert.deepEqual(await current.records(swiftToTag), after, `${backend}: Swift to tag records`);
+    if (backend !== 'jsonl') {
       assert.deepEqual(wireAfter, wireBefore, 'Tag changed the SQLite schema');
       for (const item of [tagToSwift, swiftToTag]) {
-        assert.deepEqual(sqliteSchema(item.path), wireBefore, `${item.path}: SQLite schema`);
+        assert.deepEqual(sqliteSchema(item), wireBefore, `${item.path}: SQLite schema`);
       }
     } else {
       compareMarkers(swiftWireBefore, wireBefore, 'Swift seed JSONL');
@@ -258,8 +272,9 @@ try {
     console.log(`DV3 ${backend} before (both directions): ${JSON.stringify(before)}`);
     console.log(`DV3 ${backend} after (both directions): ${JSON.stringify(after)}`);
   }
-  console.log(`DV3 fixtures passed: ${upstreamTag} and Swift, two directions on SQLite and JSONL.`);
+  console.log(`DV3 fixtures passed: ${upstreamTag} seed, v1.8.0 and Swift, two directions on SQLite and JSONL.`);
 } finally {
-  await source?.close();
+  await reference.close();
+  await reader.close();
   await rm(directory, { recursive: true, force: true });
 }

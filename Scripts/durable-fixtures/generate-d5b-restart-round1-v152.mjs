@@ -1,4 +1,5 @@
 // Tagged v1.5.2 restart states and canonical continuation records.
+import { openContinuationSqlite } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,18 +8,22 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath, ['--experimental-strip-types', fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit' });
   process.exit(child.status ?? 1);
 }
 const check = process.argv.includes('--check');
+const v180 = process.argv.includes('--v180');
 const v160 = process.argv.includes('--v160');
+const continuationTag = v180 ? 'v1.8.0' : 'v1.6.0';
+const continuationVersion = v180 ? 'v180' : 'v160';
 const output = fileURLToPath(new URL('./d5b-restart-round1-v152/', import.meta.url));
-const oracleOutput = fileURLToPath(new URL('./d5b-restart-round1-v160/manifest.json.gz', import.meta.url));
+const oracleOutput = fileURLToPath(new URL(`./d5b-restart-round1-${continuationVersion}/manifest.json.gz`, import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-d5b-restart-round1-'));
 const swiftSeeds = join(temporary, 'swift-seeds');
-const source = await (v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const source = await (v180 ? mirrorV180 : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
 const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
 const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -51,7 +56,7 @@ function equal(actual, expected, label) {
   }
 }
 async function storage(backend, path) {
-  return backend === 'sqlite' ? openNodeSqliteStorage(path) : openNodeJsonlStorage(path, context);
+  return backend === 'sqlite' ? openContinuationSqlite(openNodeSqliteStorage, path) : openNodeJsonlStorage(path, context);
 }
 async function snapshot(store, rootId) {
   const tasks = await store.scanTasks({ order: 'ascending' }, 100, undefined, context);
@@ -173,17 +178,44 @@ async function resume(backend, path, item) {
   await harness.close(context);
   return { afterOpen, ...(sleeping ? { sleeping } : {}), post, calls: json(calls) };
 }
+async function checkSwiftExport(manifest) {
+  const swiftExport = join(temporary, 'swift-export');
+  await mkdir(swiftExport);
+  const child = spawnSync('swift', ['test', '--skip-build', '--filter',
+    'D5bRestartMatrixTests.exportsSwiftWrittenRestartPreFiles'], {
+    cwd: fileURLToPath(new URL('../../', import.meta.url)), stdio: 'inherit', timeout: 180_000,
+    env: { ...process.env, PISWIFT_D12_RESTART_SEEDS: swiftSeeds, PISWIFT_D12_RESTART_EXPORT: swiftExport },
+  });
+  if (child.error) throw child.error;
+  if (child.status !== 0) throw new Error(`Swift restart export exited ${child.status}`);
+  for (const [name, item] of Object.entries(manifest.cases)) {
+    const suffix = item.backend === 'sqlite' ? '.sqlite' : '';
+    const path = join(temporary, `swift-${name}${suffix}`);
+    await cp(join(swiftExport, name, item.backend === 'sqlite' ? 'pre.sqlite' : 'pre'), path, { recursive: true });
+    const store = await storage(item.backend, path);
+    equal(await snapshot(store, item.rootId), item.pre, `${name} Swift-written pre records`);
+    await store.close(context);
+    const actual = await resume(item.backend, path, item);
+    equal(actual, { afterOpen: item.afterOpen, ...(item.sleeping ? { sleeping: item.sleeping } : {}),
+      post: item.post, calls: item.calls }, `${name} tagged reverse continuation`);
+  }
+}
 try {
-  if (v160) {
+  if (v160 || v180) {
     const frozen = JSON.parse(gunzipSync(await readFile(join(output, 'manifest.json.gz'))));
     if (frozen.tag !== 'v1.5.2') throw new Error('Frozen restart manifest differs');
-    const manifest = { sourceTag: 'v1.5.2', tag: 'v1.6.0', clock, normalization: frozen.normalization,
+    const manifest = { sourceTag: 'v1.5.2', tag: continuationTag, clock, normalization: frozen.normalization,
       notApplicable: frozen.notApplicable, cases: {} };
     for (const [name, item] of Object.entries(frozen.cases)) {
       const backend = item.backend, suffix = backend === 'sqlite' ? '.sqlite' : '';
       const copied = join(temporary, `${name}-frozen${suffix}`);
       if (backend === 'sqlite') await writeFile(copied, gunzipSync(await readFile(join(output, name, 'pre.sqlite.gz'))));
       else await cp(join(output, name, 'pre'), copied, { recursive: true });
+      if (v180 && check) {
+        const seed = join(swiftSeeds, name);
+        await mkdir(seed, { recursive: true });
+        await cp(copied, join(seed, backend === 'sqlite' ? 'pre.sqlite' : 'pre'), { recursive: true });
+      }
       const store = await storage(backend, copied);
       equal(await snapshot(store, item.rootId), item.pre, `${name} frozen pre`);
       await store.close(context);
@@ -200,12 +232,13 @@ try {
     const text = JSON.stringify(manifest) + '\n';
     if (check) {
       if (gunzipSync(await readFile(oracleOutput)).toString('utf8') !== text)
-        throw new Error('v1.6.0 restart continuation differs');
+        throw new Error(`${continuationTag} restart continuation differs`);
+      if (v180) await checkSwiftExport(manifest);
     } else {
-      await mkdir(join(output, '..', 'd5b-restart-round1-v160'), { recursive: true });
+      await mkdir(join(output, '..', `d5b-restart-round1-${continuationVersion}`), { recursive: true });
       await writeFile(oracleOutput, gzipSync(text));
     }
-    console.log(`D5b v1.6.0 frozen restart continuations ${check ? 'match' : 'written'}: ${Object.keys(manifest.cases).length} cases.`);
+    console.log(`D5b ${continuationTag} frozen restart continuations ${check ? 'match' : 'written'}: ${Object.keys(manifest.cases).length} cases.`);
   } else {
   const manifest = { tag: upstreamTag, clock, normalization: 'Provider session UUID and faux assistant API only',
     notApplicable: { '737': 'Normal-path settings resolution count has no restart state. Direct Swift test: normalRoundsDoNotResolveRestartLimitPerTask.' }, cases: {} };
@@ -226,9 +259,6 @@ try {
         const saved = await storage(backend, savedPath);
         equal(await snapshot(saved, item.rootId), item[stage], `${name} saved ${stage}`);
         await saved.close(context);
-        const seed = join(swiftSeeds, name);
-        await mkdir(seed, { recursive: true });
-        await cp(savedPath, join(seed, backend === 'sqlite' ? 'pre.sqlite' : 'pre'), { recursive: true });
       }
       const checkPath = join(temporary, `${name}-check${suffix}`);
       if (backend === 'sqlite') await writeFile(checkPath, gunzipSync(await readFile(join(destination, 'pre.sqlite.gz'))));
@@ -248,26 +278,6 @@ try {
   const serialized = JSON.stringify(manifest, null, 2) + '\n';
   if (check) {
     equal(gunzipSync(await readFile(join(output, 'manifest.json.gz'))).toString('utf8'), serialized, 'Manifest');
-    const swiftExport = join(temporary, 'swift-export');
-    await mkdir(swiftExport);
-    const child = spawnSync('swift', ['test', '--skip-build', '--filter',
-      'D5bRestartMatrixTests.exportsSwiftWrittenRestartPreFiles'], {
-      cwd: fileURLToPath(new URL('../../', import.meta.url)), stdio: 'inherit', timeout: 180_000,
-      env: { ...process.env, PISWIFT_D12_RESTART_SEEDS: swiftSeeds, PISWIFT_D12_RESTART_EXPORT: swiftExport },
-    });
-    if (child.error) throw child.error;
-    if (child.status !== 0) throw new Error(`Swift restart export exited ${child.status}`);
-    for (const [name, item] of Object.entries(manifest.cases)) {
-      const suffix = item.backend === 'sqlite' ? '.sqlite' : '';
-      const path = join(temporary, `swift-${name}${suffix}`);
-      await cp(join(swiftExport, name, item.backend === 'sqlite' ? 'pre.sqlite' : 'pre'), path, { recursive: true });
-      const store = await storage(item.backend, path);
-      equal(await snapshot(store, item.rootId), item.pre, `${name} Swift-written pre records`);
-      await store.close(context);
-      const actual = await resume(item.backend, path, item);
-      equal(actual, { afterOpen: item.afterOpen, ...(item.sleeping ? { sleeping: item.sleeping } : {}),
-        post: item.post, calls: item.calls }, `${name} tagged reverse continuation`);
-    }
   } else { await writeFile(join(output, 'manifest.json.gz'), gzipSync(serialized)); await rm(join(output, 'manifest.json'), { force: true }); }
   }
 } finally {

@@ -112,7 +112,7 @@ struct D4SharedFileCloseoutTests {
         let prefix = backend == "prefix" ? "pi_" : ""
         let db = try AppleSqliteDatabase(path: path.path)
         defer { try? db.close() }
-        #expect(try db.get("SELECT version FROM \(prefix)durable_schema") == ["version": .integer(2)])
+        #expect(try db.get("SELECT version FROM \(prefix)durable_schema") == ["version": .integer(3)])
         for (table, rows) in try #require(expected["rows"]?.objectValue) {
             let actual = try jsonRows(db, sql: "SELECT * FROM \(prefix)\(table) ORDER BY 1, 2")
             if table == "tasks", let rewrittenTask {
@@ -140,8 +140,8 @@ struct D4SharedFileCloseoutTests {
         let manifest = try JSONValue(jsonData: Data(contentsOf: directory.appendingPathComponent("migration.json")))
         let before = try #require(manifest["before"]), after = try #require(manifest["after"])
         #expect(before["version"] == 1)
-        #expect(after["version"] == 2)
-        #expect(after["rows"] == before["rows"])
+        #expect(after["version"] == 3)
+        // Compare both files below against rows from the independent v1.8 Node migration.
         #expect(after["indexes"] == before["indexes"])
         #expect(after["indexes"]?.arrayValue?.count == 5)
         #expect(after["temporary"] == [])

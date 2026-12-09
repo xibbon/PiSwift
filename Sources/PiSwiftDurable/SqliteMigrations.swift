@@ -127,7 +127,32 @@ INSERT INTO \#(schema.tables.tasks)_v2 (id, conversation_id, kind, status, abort
         #"CREATE INDEX \#(schema.indexes.tasksByKind) ON \#(schema.tables.tasks) (kind, id)"#,
         #"CREATE INDEX \#(schema.indexes.tasksByAbortRequested) ON \#(schema.tables.tasks) (abort_requested, id)"#,
         #"CREATE INDEX \#(schema.indexes.tasksByBackground) ON \#(schema.tables.tasks) (background, id)"#,
-    ])]
+    ]), SqliteMigration(version: 3, statements: plainIndexedStrings(for: schema.tables))]
+}
+
+private func plainIndexedStrings(for tables: SqliteSchema.Tables) -> [String] {
+    let check = tables.durableSchema + "_v3_check"
+    // Remove escaped backslash pairs only in the check. Decode the original cell.
+    func hasEscape(_ column: String) -> String {
+        let unescaped = #"replace(\#(column), '\\', '')"#
+        return #"(\#(unescaped) GLOB '*\ud[89a-f]*' OR \#(unescaped) GLOB '*\u0000*')"#
+    }
+    return [
+"""
+CREATE TABLE \(check) (refused INTEGER
+			CONSTRAINT "an indexed string holds a lone surrogate or NUL, which plain text cannot keep" CHECK (refused = 0))
+""",
+"""
+INSERT INTO \(check) SELECT
+			(SELECT count(*) FROM \(tables.tasks) WHERE \(hasEscape("kind")))
+			+ (SELECT count(*) FROM \(tables.submissions) WHERE request_id IS NOT NULL AND \(hasEscape("request_id")))
+			+ (SELECT count(*) FROM \(tables.documents) WHERE \(hasEscape("kind")) OR \(hasEscape("key_value")))
+""",
+        "DROP TABLE \(check)",
+        "UPDATE \(tables.tasks) SET kind = json_extract(kind, '$')",
+        "UPDATE \(tables.submissions) SET request_id = json_extract(request_id, '$') WHERE request_id IS NOT NULL",
+        "UPDATE \(tables.documents) SET kind = json_extract(kind, '$'), key_value = json_extract(key_value, '$')",
+    ]
 }
 
 internal let currentSqliteSchemaVersion = sqliteMigrations.last?.version ?? 0

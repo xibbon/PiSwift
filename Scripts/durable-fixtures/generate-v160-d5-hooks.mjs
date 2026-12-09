@@ -1,5 +1,6 @@
 // Continue the tag's hook checkpoints in Swift and Swift's checkpoints in the tag.
 import assert from 'node:assert/strict';
+import { fixtureBackends, sqliteOptions } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV160, upstreamTag } from './mirror-v160.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -19,9 +21,7 @@ if (!process.argv.includes('--check')) throw new Error('Use --check for temporar
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const directory = await mkdtemp(join(tmpdir(), 'piswift-v160-d5-hooks-'));
 const clock = 1_000;
-let source;
-try {
-  source = await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+async function runtime(source, modern) {
   const { BACKGROUND_CONTEXT: context, withAbortSignal } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
   const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -39,7 +39,7 @@ try {
   const taskKind = 'fixture.d5-hook';
   const signalKey = 'decision';
   const model = { provider: 'faux', modelId: 'faux-1' };
-  const open = item => item.backend === 'sqlite' ? openNodeSqliteStorage(item.path)
+  const open = item => item.backend !== 'jsonl' ? openNodeSqliteStorage(item.path, sqliteOptions(item.backend))
     : openNodeJsonlStorage(item.path, context);
 
   function registryFor({ phase, mode }, hold) {
@@ -69,7 +69,7 @@ try {
       tools: phase === 'afterTools' ? [step] : [],
       hooks: [hook(GenerationTask, phase === 'afterTools' ? { afterTools: request } : {
         onYield: answer => answer.content.some(part => part.type === 'text' && part.text === 'fixture draft')
-          ? request() : undefined,
+          ? { ...(modern ? { kind: 'tasks' } : {}), ...request() } : undefined,
       })],
     }));
     return registry;
@@ -105,7 +105,7 @@ try {
   // its shared-memory index from the copied WAL when it opens the snapshot.
   async function copyFiles(source, destination, backend) {
     await cp(source, destination, { recursive: backend === 'jsonl' });
-    if (backend === 'sqlite') {
+    if (backend !== 'jsonl') {
       try {
         await cp(`${source}-wal`, `${destination}-wal`);
       } catch (error) {
@@ -139,7 +139,8 @@ try {
       if (step === 'seed') {
         const root = await harness.root(context, { agent: { model } });
         assert.equal(root.id, 1);
-        await root.commit(tx => root.submit(tx, { type: 'input', content: 'fixture question' }), context);
+        const draft = { type: 'input', content: 'fixture question' };
+        await root.commit(tx => modern ? root.admit(tx, draft) : root.submit(tx, draft), context);
         return;
       }
       if (item.mode === 'running' && step === 'finish') {
@@ -188,9 +189,18 @@ try {
     } finally { await store.close(context); }
   }
 
+  return { run, snapshot, copyFiles };
+}
+
+const reader = await mirrorV180();
+const v180 = process.argv.includes('--v180');
+const reference = v180 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+try {
+  const { run, snapshot, copyFiles } = await runtime(reference, v180);
+  const current = await runtime(reader, true);
   const plan = [], checks = [];
   for (const mode of ['sleeping', 'running']) {
-    for (const backend of ['sqlite', 'jsonl']) {
+    for (const backend of fixtureBackends) {
       for (const phase of ['afterTools', 'yield']) {
         const item = suffix => ({ backend, phase, mode, path: join(directory, `${mode}-${backend}-${phase}-${suffix}`) });
         const oracle = item('oracle'), swiftPark = item('swift-park'), swiftFinish = item('swift-finish');
@@ -251,14 +261,15 @@ try {
   }
   for (const { swiftPark, swiftFinish, parked, finished } of checks) {
     const cell = `${swiftPark.backend} ${swiftPark.phase} ${swiftPark.mode} child`;
-    equal(await snapshot(swiftPark), parked, `${cell}: Swift hook checkpoint`);
-    await run(swiftPark, 'finish');
-    equal(await snapshot(swiftPark), finished, `${cell}: Swift to TypeScript`);
-    equal(await snapshot(swiftFinish), finished, `${cell}: TypeScript to Swift`);
+    equal(await current.snapshot(swiftPark), parked, `${cell}: Swift hook checkpoint`);
+    await current.run(swiftPark, 'finish');
+    equal(await current.snapshot(swiftPark), finished, `${cell}: Swift to TypeScript`);
+    equal(await current.snapshot(swiftFinish), finished, `${cell}: TypeScript to Swift`);
     console.log(`D5 ${cell}: both directions passed`);
   }
-  console.log(`D5 hooks passed: ${upstreamTag} and Swift, both phases and directions on SQLite and JSONL.`);
+  console.log(`D5 hooks passed: ${process.argv.includes('--v180') ? 'v1.8.0' : upstreamTag} seed and v1.8.0 reader with Swift, both phases and directions on SQLite and JSONL.`);
 } finally {
-  await source?.close();
+  await reference.close();
+  await reader.close();
   await rm(directory, { recursive: true, force: true });
 }

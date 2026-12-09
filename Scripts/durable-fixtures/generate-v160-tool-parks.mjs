@@ -1,5 +1,6 @@
 // Run the tagged and Swift tool schedulers against both file formats.
 import assert from 'node:assert/strict';
+import { fixtureBackends, sqliteOptions } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { mirrorV160, upstreamTag } from './mirror-v160.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -26,9 +28,7 @@ const rootId = 1;
 const key = 'ready';
 const checkpoint = { cursor: 2 };
 const payload = { text: 'ready' };
-let source;
-try {
-  source = await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+async function runtime(source, modern) {
   const { BACKGROUND_CONTEXT: context, withAbortSignal } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
   const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -44,6 +44,8 @@ try {
   const { openNodeJsonlStorage } = await source.import('packages/durable/src/storage/jsonl/node.ts');
   const { obj, str } = await source.import('packages/schema/src/index.ts');
 
+  // The tag changed the tool's return type from a keyed object to a tagged union.
+  const park = (kind, fields) => modern ? { kind, ...fields } : { [kind]: fields };
   const answer = defineSignal({ name: 'fixture.park-ready', version: 1, schema: obj({ text: str() }) });
   const child = defineTask({
     name: 'fixture.park-child', version: 1, initial: () => ({ phase: 'sleep' }),
@@ -71,9 +73,9 @@ try {
           if (scenario === 'any') {
             const options = { ownership: { kind: 'task', taskId: api.taskId } };
             const on = [await api.createTask(child, null, options, ctx), await api.createTask(child, null, options, ctx)];
-            return { wait: { on, policy: 'any', checkpoint: { on } } };
+            return park('wait', { on, policy: 'any', checkpoint: { on } });
           }
-          return { sleep: { signals: [answer.key(key)], checkpoint } };
+          return park('sleep', { signals: [answer.key(key)], checkpoint });
         }
         let text;
         if (scenario === 'any') {
@@ -86,7 +88,7 @@ try {
           assert.deepEqual(api.wake, { reason: 'signal', ...answer.key(key) });
           assert.deepEqual(api.checkpoint, checkpoint);
           const signal = await api.readSignal(answer, key, ctx);
-          assert.deepEqual(signal, { value: payload });
+          assert.deepEqual(signal, modern ? { kind: 'value', value: payload } : { value: payload });
           text = signal.value.text;
         }
         return { output: [{ type: 'text', text }], details: { checkpoint: api.checkpoint, wake: api.wake } };
@@ -99,7 +101,7 @@ try {
     return registry;
   }
 
-  const open = ({ backend, path }) => backend === 'sqlite' ? openNodeSqliteStorage(path) : openNodeJsonlStorage(path, context);
+  const open = ({ backend, path }) => backend !== 'jsonl' ? openNodeSqliteStorage(path, sqliteOptions(backend)) : openNodeJsonlStorage(path, context);
   const readTool = async store => {
     const page = await store.scanTasks({ kind: 'pi.tool' }, 10, undefined, context);
     assert.equal(page.items.length, 1);
@@ -196,9 +198,18 @@ try {
     }
   }
 
+  return { taggedStep, snapshot };
+}
+
+const reader = await mirrorV180();
+const v180 = process.argv.includes('--v180');
+const reference = v180 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+try {
+  const { taggedStep, snapshot } = await runtime(reference, v180);
+  const current = await runtime(reader, true);
   const plan = [];
   const checks = [];
-  for (const backend of ['sqlite', 'jsonl']) {
+  for (const backend of fixtureBackends) {
     for (const scenario of ['signal', 'any', 'cancel', 'duration']) {
       const item = direction => ({ backend, scenario, path: join(directory, `${backend}-${scenario}-${direction}`) });
       const oracle = item('oracle'), swiftPark = item('swift-park'), tagPark = item('tag-park');
@@ -224,13 +235,14 @@ try {
   if (swift.status !== 0) throw new Error(`Swift tool park fixture checks exited ${swift.status}`);
   for (const { swiftPark, tagPark, parked, settled } of checks) {
     const label = `${swiftPark.backend}/${swiftPark.scenario}`;
-    assert.deepEqual(await snapshot(swiftPark), parked, `${label}: park made by Swift`);
-    await taggedStep(swiftPark, 'finish');
-    assert.deepEqual(await snapshot(swiftPark), settled, `${label}: Swift to tag continuation`);
-    assert.deepEqual(await snapshot(tagPark), settled, `${label}: tag to Swift continuation`);
+    assert.deepEqual(await current.snapshot(swiftPark), parked, `${label}: park made by Swift`);
+    await current.taggedStep(swiftPark, 'finish');
+    assert.deepEqual(await current.snapshot(swiftPark), settled, `${label}: Swift to tag continuation`);
+    assert.deepEqual(await current.snapshot(tagPark), settled, `${label}: tag to Swift continuation`);
   }
-  console.log(`Tool park fixtures passed: ${upstreamTag} and Swift, four cases in each direction on SQLite and JSONL.`);
+  console.log(`Tool park fixtures passed: ${process.argv.includes('--v180') ? 'v1.8.0' : upstreamTag} seed and v1.8.0 reader with Swift, four cases in each direction on SQLite and JSONL.`);
 } finally {
-  await source?.close();
+  await reference.close();
+  await reader.close();
   await rm(directory, { recursive: true, force: true });
 }

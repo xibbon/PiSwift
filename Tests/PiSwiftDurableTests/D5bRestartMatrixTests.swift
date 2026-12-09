@@ -25,10 +25,10 @@ struct D5bRestartMatrixTests {
         return data
     }
     private func item(_ name: String) throws -> JSONValue {
-        // v1.6.0 D1: generate-d5b-restart-round1-v152.mjs --v160 resumes
+        // v1.8.0: generate-d5b-restart-round1-v152.mjs --v180 resumes
         // each frozen pre file with generation.ts:188 v3 and tool.ts:159 v4.
         let oracle = fixtureDirectory.deletingLastPathComponent()
-            .appendingPathComponent("d5b-restart-round1-v160/manifest.json.gz")
+            .appendingPathComponent("d5b-restart-round1-v180/manifest.json.gz")
         let data = try readGzip(oracle)
         return try #require(JSONValue(jsonData: data)["cases"]?[name])
     }
@@ -36,7 +36,7 @@ struct D5bRestartMatrixTests {
         if backend == "jsonl" {
             return try await JsonlStorage.open(directory: path.path, fileSystem: LocalExecutionEnv(cwd: path.path))
         }
-        return try await SqliteStorage.open(path: path.path)
+        return try await openContinuationSqlite(path: path.path)
     }
     private func snapshot(_ storage: any DurableStorage, root: ConversationID) async throws -> JSONValue {
         let tasks = try await storage.scanTasks(.init(order: .ascending), limit: 100, cursor: nil, context: .background)

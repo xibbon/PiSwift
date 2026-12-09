@@ -20,9 +20,9 @@ struct SqlitePendingWrites {
             case .entry(let value, _):
                 entries.append([.integer(value.id.rawValue), .integer(value.conversationId.rawValue), value.head.map { .integer($0.rawValue) } ?? .null, .integer(seq.rawValue), try sqliteJSON(value)])
             case .task(let value, _):
-                tasks[value.id.rawValue] = [.integer(value.id.rawValue), .integer(value.conversationId.rawValue), try indexed(value.kind), .text(value.state.status), .integer(value.abortRequested ? 1 : 0), .integer(value.background ? 1 : 0), try sqliteJSON(value)]
+                tasks[value.id.rawValue] = [.integer(value.id.rawValue), .integer(value.conversationId.rawValue), .text(value.kind), .text(value.state.status), .integer(value.abortRequested ? 1 : 0), .integer(value.background ? 1 : 0), try sqliteJSON(value)]
             case .submission(let value, _):
-                submissions[value.id.rawValue] = [.integer(value.id.rawValue), .integer(value.conversationId.rawValue), try value.requestId.map(indexed) ?? .null, .text(value.status), try sqliteJSON(value)]
+                submissions[value.id.rawValue] = [.integer(value.id.rawValue), .integer(value.conversationId.rawValue), value.requestId.map(SqliteValue.text) ?? .null, .text(value.status), try sqliteJSON(value)]
             default: break
             }
         }
@@ -51,7 +51,7 @@ struct SqlitePendingWrites {
         try sqliteInsertRows(executor, table: tables.tasks, columns: ["id", "conversation_id", "kind", "status", "abort_requested", "background", "record"], rows: tasks.sorted { $0.key < $1.key }.map(\.value), conflict: "ON CONFLICT(id) DO UPDATE SET conversation_id = excluded.conversation_id, kind = excluded.kind, status = excluded.status, abort_requested = excluded.abort_requested, background = excluded.background, record = excluded.record")
         try sqliteInsertRows(executor, table: tables.submissions, columns: ["id", "conversation_id", "request_id", "status", "record"], rows: submissions.sorted { $0.key < $1.key }.map(\.value), conflict: "ON CONFLICT(id) DO UPDATE SET conversation_id = excluded.conversation_id, request_id = excluded.request_id, status = excluded.status, record = excluded.record")
         let rows: [[SqliteValue]] = try documents.sorted { $0.key < $1.key }.map { id, record in
-            let parts = try addressValues(kind: record.kind, scope: record.scope, key: record.key)
+            let parts = addressValues(kind: record.kind, scope: record.scope, key: record.key)
             return [.integer(id.rawValue), parts[0], parts[3], parts[4], parts[1], parts[2], .integer(record.createdAt.rawValue), record.retiredAt.map { .integer($0.rawValue) } ?? .null, try sqliteJSON(record)]
         }
         try sqliteInsertRows(executor, table: tables.documents, columns: ["id", "kind", "family", "key_value", "scope_kind", "owner_id", "created_at", "retired_at", "record"], rows: rows, conflict: "ON CONFLICT(id) DO UPDATE SET retired_at = excluded.retired_at, record = excluded.record")

@@ -23,8 +23,8 @@ struct D5aRestartFixtureTests {
     }
 
     private func item(_ name: String) throws -> JSONValue {
-        let manifest = try JSONValue(jsonData: Data(contentsOf: fixtureDirectory.appendingPathComponent("manifest.json")))
-        #expect(manifest["tag"] == "v1.5.2")
+        let manifest = try JSONValue(jsonData: Data(contentsOf: fixtureDirectory.deletingLastPathComponent().appendingPathComponent("restart-endings-v180.json")))
+        #expect(manifest["sourceTag"] == "v1.5.2" && manifest["tag"] == "v1.8.0")
         return try #require(manifest["cases"]?[name])
     }
 
@@ -53,7 +53,7 @@ struct D5aRestartFixtureTests {
         if backend == "jsonl" {
             return try await JsonlStorage.open(directory: path.path, fileSystem: LocalExecutionEnv(cwd: path.path))
         }
-        return try await SqliteStorage.open(path: path.path)
+        return try await openContinuationSqlite(path: path.path)
     }
 
     private func snapshot(_ storage: any DurableStorage, item: JSONValue) async throws -> JSONValue {
@@ -107,7 +107,7 @@ struct D5aRestartFixtureTests {
         let item = try item(name), directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("swift-pre.sqlite")
-        let storage = try await SqliteStorage.open(path: path.path)
+        let storage = try await openContinuationSqlite(path: path.path)
         let task = definition()
         let harness = try await Harness.open(storage: storage,
             options: .init(models: FakeDurableModels(), registry: registry(task),
@@ -131,7 +131,7 @@ struct D5aRestartFixtureTests {
         defer { try? handle.close() }
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        child.arguments = ["node", generator.path, "--resume-swift", name, path.path]
+        child.arguments = ["node", generator.path, "--v180", "--resume-swift", name, path.path]
         child.standardOutput = handle; child.standardError = handle
         try child.run(); child.waitUntilExit()
         let output = try String(contentsOf: log, encoding: .utf8)

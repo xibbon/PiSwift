@@ -32,6 +32,12 @@ private func sqliteScalar(_ path: String, _ sql: String) throws -> Int64 {
 }
 private enum SqliteTestError: Error { case notInteger, callback }
 
+private extension SqliteStorage {
+    func compileCount() throws -> Int {
+        try #require(db as? AppleSqliteDatabase).compileCount
+    }
+}
+
 @Suite("PiSwiftDurableTests.SqliteStorage")
 struct SqliteStorageTests {
     private func withFile(_ body: (SqliteStorage, String) async throws -> Void) async throws {
@@ -149,10 +155,10 @@ struct SqliteStorageTests {
         let queries: [(String, [SqliteValue], String)] = [
             ("SELECT record FROM documents WHERE kind = ? AND scope_kind = ? AND owner_id = ? AND family = ? AND key_value = ? AND retired_at IS NULL ORDER BY created_at DESC LIMIT 1", [.text("kind"), .text("session"), .integer(0), .integer(0), .text("")], "documents_by_address"),
             ("SELECT record FROM documents WHERE kind = ? AND scope_kind = ? AND owner_id = ? AND family = ? AND key_value = ? AND created_at <= ? AND (retired_at IS NULL OR retired_at > ?) ORDER BY created_at DESC LIMIT 1", [.text("kind"), .text("conversation"), .integer(1), .integer(0), .text(""), .integer(10), .integer(10)], "documents_by_address"),
-            ("SELECT record FROM documents WHERE scope_kind = ? AND owner_id = ? AND kind = ? AND id > ? ORDER BY id LIMIT ?", [.text("task"), .integer(1), .text("kind"), .integer(0), .integer(10)], "documents_by_scope_kind"),
-            ("SELECT record FROM entries WHERE conversation_id = ? AND id <= ? ORDER BY id DESC LIMIT ?", [.integer(1), .integer(10), .integer(10)], "entries_by_conversation"),
+            ("SELECT record FROM documents WHERE scope_kind = ? AND owner_id = ? AND kind = ? AND id > ? ORDER BY id LIMIT +?", [.text("task"), .integer(1), .text("kind"), .integer(0), .integer(10)], "documents_by_scope_kind"),
+            ("SELECT record FROM entries WHERE conversation_id = ? AND id <= ? ORDER BY id DESC LIMIT +?", [.integer(1), .integer(10), .integer(10)], "entries_by_conversation"),
             ("SELECT record FROM entries WHERE conversation_id = ? AND head IS NOT NULL AND id <= ? ORDER BY id DESC LIMIT 1", [.integer(1), .integer(10)], "entry_heads_by_conversation"),
-            ("SELECT record FROM tasks WHERE status = ? AND id > ? ORDER BY id LIMIT ?", [.text("pending"), .integer(0), .integer(10)], "tasks_by_status"),
+            ("SELECT record FROM tasks WHERE status = ? AND id > ? ORDER BY id LIMIT +?", [.text("pending"), .integer(0), .integer(10)], "tasks_by_status"),
             ("SELECT seq, kind, version, content FROM document_revisions WHERE document_id = ? AND kind = 'base' AND seq <= ? ORDER BY seq DESC LIMIT 1", [.integer(1), .integer(10)], "document_revisions_by_kind"),
             ("SELECT seq, kind, version, content FROM document_revisions WHERE document_id = ? AND seq > ? AND seq <= ? ORDER BY seq", [.integer(1), .integer(5), .integer(10)], "sqlite_autoindex_document_revisions_1")
         ]
@@ -162,6 +168,36 @@ struct SqliteStorageTests {
             #expect(details.contains(index), "Query plan: \(details)")
             #expect(!details.contains("SCAN documents"))
             #expect(!details.contains("SCAN document_revisions"))
+        }
+    }
+
+    // v1.8.0 durable/test/sqlite-storage.test.ts:506. Seed one row for each scan.
+    @Test func changingPageSizeReusesAllSixScanStatements() async throws {
+        try await withFile { storage, _ in
+            try await root(storage)
+            _ = try await commit(storage, [
+                sqliteEntry(2), sqliteCreate(3, value: ["count": 1]),
+                ["type": "task", "value": ["id": 4, "conversationId": 1, "kind": "test",
+                    "version": 1, "input": nil, "state": ["status": "pending", "checkpoint": [:]],
+                    "abortRequested": false, "background": false]],
+                ["type": "submission", "value": ["id": 5, "conversationId": 1, "type": "input", "status": "queued"]],
+            ])
+            let scans: [(Int) async throws -> Int] = [
+                { try await storage.scanConversations(.init(), limit: $0, cursor: nil, context: .background).items.count },
+                { try await storage.scanEntries(.init(conversationId: rootConversationID), limit: $0, cursor: nil, context: .background).items.count },
+                { try await storage.scanEntries(.init(conversationId: rootConversationID, order: .ascending), limit: $0, cursor: nil, context: .background).items.count },
+                { try await storage.scanTasks(.init(status: .pending), limit: $0, cursor: nil, context: .background).items.count },
+                { try await storage.scanSubmissions(.init(), limit: $0, cursor: nil, context: .background).items.count },
+                { try await storage.scanDocuments(.init(scope: .session(), at: .current), limit: $0, cursor: nil, context: .background).items.count },
+            ]
+            for scan in scans {
+                #expect(try await scan(1) == 1)
+                let before = try await storage.compileCount()
+                let count = try await scan(5)
+                let compiles = try await storage.compileCount() - before
+                let observed: [Int] = [count, compiles]
+                #expect(observed == [1, 0])
+            }
         }
     }
 

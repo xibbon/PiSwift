@@ -14,6 +14,16 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(run.status ?? 1);
 }
 
+if (process.argv.includes('--verify-sqlite')) {
+  const [flag, path, ...extra] = process.argv.slice(2);
+  if (flag !== '--verify-sqlite' || !path || extra.length) throw new Error('Expected --verify-sqlite <export>');
+  const reader = fileURLToPath(new URL('read-sqlite.mjs', import.meta.url));
+  const records = fileURLToPath(new URL('../../Tests/PiSwiftDurableTests/Fixtures/records.json', import.meta.url));
+  const run = spawnSync(process.execPath, [...process.execArgv, reader, path, '--compare', records, '--v180'], { stdio: 'inherit' });
+  if (run.error) throw run.error;
+  process.exit(run.status ?? 1);
+}
+
 const source = await mirror({ dependencies: ['typebox@1.3.27'] });
 try {
   const { MemoryStorage } = await source.import('packages/durable/src/storage/memory.ts');

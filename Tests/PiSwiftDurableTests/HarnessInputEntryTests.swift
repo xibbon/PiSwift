@@ -184,7 +184,8 @@ private func inputPlaced(_ record: SubmissionRecord) -> EntryID? {
         for item in plan {
             let storage: any DurableStorage
             switch item.backend {
-            case "sqlite": storage = try await SqliteStorage.open(path: item.path)
+            case "sqlite", "prefix":
+                storage = try await SqliteStorage.open(path: item.path, prefix: item.backend == "prefix" ? "pi_" : nil)
             case "jsonl": storage = try await JsonlStorage.open(directory: item.path,
                 fileSystem: LocalExecutionEnv(cwd: item.path))
             default: throw SessionError.message("Unknown input fixture backend \(item.backend)")

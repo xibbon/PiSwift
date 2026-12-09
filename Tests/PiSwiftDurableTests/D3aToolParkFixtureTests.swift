@@ -9,7 +9,7 @@ import Testing
 @Suite("PiSwiftDurableTests.D3aToolParkFixtures", .serialized)
 struct D3aToolParkFixtureTests {
     private struct Fixture: Decodable {
-        enum Backend: String, Decodable { case sqlite, jsonl }
+        enum Backend: String, Decodable { case sqlite, prefix, jsonl }
         enum Scenario: String, Decodable { case signal, any, cancel, duration }
         enum Step: String, Decodable { case park, finish }
 
@@ -117,7 +117,7 @@ struct D3aToolParkFixtureTests {
     private func run(_ item: Fixture, answer: SignalToken<JSONValue>, child: Child) async throws {
         let storage: any DurableStorage
         switch item.backend {
-        case .sqlite: storage = try await SqliteStorage.open(path: item.path)
+        case .sqlite, .prefix: storage = try await SqliteStorage.open(path: item.path, prefix: item.backend == .prefix ? "pi_" : nil)
         case .jsonl: storage = try await JsonlStorage.open(directory: item.path, fileSystem: LocalExecutionEnv(cwd: item.path))
         }
         let clock = TestClock(now: item.step == .park ? 1_000 : item.finishTime)

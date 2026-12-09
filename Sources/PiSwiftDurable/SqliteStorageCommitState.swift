@@ -17,7 +17,7 @@ struct SqliteCommitState {
                 switch write {
                 case .documentCreate(let record, _, _), .documentCopy(let record, _, _):
                     documentIds.insert(record.id.rawValue)
-                    addresses[MemoryAddressKey(kind: record.kind, scope: record.scope, key: record.key)] = try addressValues(kind: record.kind, scope: record.scope, key: record.key)
+                    addresses[MemoryAddressKey(kind: record.kind, scope: record.scope, key: record.key)] = addressValues(kind: record.kind, scope: record.scope, key: record.key)
                 case .documentChange(let id, let content, _):
                     documentIds.insert(id.rawValue)
                     if case .delta = content { deltaIds.insert(id.rawValue) }

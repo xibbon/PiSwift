@@ -19,8 +19,8 @@ struct D12MigrationChainTests {
             let path = try #require(item["path"]?.stringValue)
             let backend = try #require(item["backend"]?.stringValue)
             let step = try #require(item["step"]?.intValue)
-            let storage: any DurableStorage = backend == "sqlite"
-                ? try await SqliteStorage.open(path: path)
+            let storage: any DurableStorage = backend != "jsonl"
+                ? try await SqliteStorage.open(path: path, prefix: backend == "prefix" ? "pi_" : nil)
                 : try await JsonlStorage.open(directory: path, fileSystem: LocalExecutionEnv(cwd: path))
             var response = chatAssistant("migration-step-\(step)")
             response.timestamp = 1_000

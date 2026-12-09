@@ -1,6 +1,9 @@
 import Foundation
 import SQLite3
 
+// The unary plus prevents SQLite from compiling a new plan when the limit changes.
+internal let sqliteBoundLimit = "LIMIT +?"
+
 /// A SQLite error with the result code and the connection's error text.
 public struct SqliteError: Error, Equatable, CustomStringConvertible {
     /// The SQLite result code reported by the failed operation.
@@ -105,6 +108,13 @@ internal final class AppleSqliteDatabase: SqliteExecutor {
     private var transactionActive = false
     /// Test hook: count successful prepares by SQL text, including cache misses only.
     private(set) var prepareCounts: [String: Int] = [:]
+
+    /// Count explicit prepares and automatic recompiles of the cached statements.
+    var compileCount: Int {
+        statements.values.reduce(prepareCounts.values.reduce(0, +)) { count, statement in
+            count + Int(sqlite3_stmt_status(statement, SQLITE_STMTSTATUS_REPREPARE, 0))
+        }
+    }
 
     init(path: String, walAutoCheckpointPages: Int = 1_000, busyTimeoutMilliseconds: Int32 = 5_000) throws {
         let version = sqlite3_libversion_number()

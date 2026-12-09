@@ -1,5 +1,6 @@
 // Start from copies of frozen v1.3.0 and v1.4.0 files. Each language writes
 // one v1.5.2 Harness turn, then the other language opens and writes the next.
+import { fixtureBackends, prefixLegacyCopy, sqliteOptions } from './prefix-continuation.mjs';
 import { spawnSync } from 'node:child_process';
 import { cp, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV152 } from './mirror-v152.mjs';
+import { mirrorV180 } from './mirror-v180.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -15,6 +17,7 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(child.status ?? 1);
 }
 if (!process.argv.includes('--check')) throw new Error('The migration chain only writes temporary copies; use --check');
+const v180 = process.argv.includes('--v180');
 const v160 = process.argv.includes('--v160');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const frozen = join(root, 'Tests/PiSwiftDurableTests/Fixtures');
@@ -45,7 +48,7 @@ function difference(actual, expected, path = '$') {
   return `${path}: ${JSON.stringify(actual)} != ${JSON.stringify(expected)}`;
 }
 try {
-  source = await (v160 ? mirrorV160 : mirrorV152)(
+  source = await (v180 ? mirrorV180 : v160 ? mirrorV160 : mirrorV152)(
     { dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
@@ -58,7 +61,7 @@ try {
   Object.defineProperty(performance, 'now', { configurable: true, value: () => 0 });
   Math.random = () => 0.5;
   crypto.getRandomValues = value => value.fill(0x42);
-  const open = (backend, path) => backend === 'sqlite' ? openNodeSqliteStorage(path) : openNodeJsonlStorage(path, context);
+  const open = (backend, path) => backend !== 'jsonl' ? openNodeSqliteStorage(path, sqliteOptions(backend)) : openNodeJsonlStorage(path, context);
   async function snapshot(item) {
     const store = await open(item.backend, item.path);
     const conversations = (await store.scanConversations({ order: 'ascending' }, 1000, undefined, context)).items;
@@ -101,13 +104,14 @@ try {
   }
   const cases = [];
   for (const [tag, base] of [['v130', 'restart-upstream'], ['v140', 'lifecycle-upstream']]) {
-    for (const backend of ['sqlite', 'jsonl']) {
+    for (const backend of fixtureBackends) {
       for (const order of ['swift-first', 'tag-first']) {
         const name = `${tag}-${backend}-${order}`;
-        const file = backend === 'sqlite' ? `${base}-${tag}.sqlite` : `${base}-jsonl-${tag}`;
-        const path = join(temporary, name + (backend === 'sqlite' ? '.sqlite' : ''));
-        if (backend === 'sqlite') await copyFile(join(frozen, file), path);
+        const file = backend !== 'jsonl' ? `${base}-${tag}.sqlite` : `${base}-jsonl-${tag}`;
+        const path = join(temporary, name + (backend !== 'jsonl' ? '.sqlite' : ''));
+        if (backend !== 'jsonl') await copyFile(join(frozen, file), path);
         else await cp(join(frozen, file), path, { recursive: true });
+        if (backend === 'prefix') prefixLegacyCopy(path);
         cases.push({ name, tag, backend, order, path });
       }
     }
@@ -127,7 +131,7 @@ try {
   for (const item of cases) first.set(item.name, await snapshot(item));
   for (const item of cases.filter(item => item.order === 'swift-first')) await taggedStep({ ...item, step: 2 });
   await swiftStep(cases.filter(item => item.order === 'tag-first'), 2);
-  for (const tag of ['v130', 'v140']) for (const backend of ['sqlite', 'jsonl']) {
+  for (const tag of ['v130', 'v140']) for (const backend of fixtureBackends) {
     const a = cases.find(item => item.tag === tag && item.backend === backend && item.order === 'swift-first');
     const b = cases.find(item => item.tag === tag && item.backend === backend && item.order === 'tag-first');
     for (const [label, left, right] of [['step one', first.get(a.name), first.get(b.name)],
@@ -136,7 +140,7 @@ try {
       if (mismatch) throw new Error(`${tag}-${backend} ${label}: ${mismatch}`);
     }
   }
-  console.log(`D12 migration chains pass: v1.3.0 and v1.4.0, both language orders, SQLite and JSONL; two stored turns each; tag ${v160 ? 'v1.6.0' : 'v1.5.2'}.`);
+  console.log(`D12 migration chains pass: v1.3.0 and v1.4.0, both language orders, SQLite and JSONL; two stored turns each; tag ${v180 ? 'v1.8.0' : v160 ? 'v1.6.0' : 'v1.5.2'}.`);
 } finally {
   Date.now = oldDateNow;
   if (oldPerformanceNow) Object.defineProperty(performance, 'now', oldPerformanceNow);

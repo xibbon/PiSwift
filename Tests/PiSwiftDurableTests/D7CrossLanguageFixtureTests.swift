@@ -11,7 +11,7 @@ struct D7CrossLanguageFixtureTests {
     private let scenarios = ["text", "thinking", "arguments", "output", "crash", "close"]
 
     private func openStorage(_ backend: String, path: String) async throws -> any DurableStorage {
-        if backend == "sqlite" { return try await SqliteStorage.open(path: path) }
+        if backend == "sqlite" { return try await openContinuationSqlite(path: path) }
         return try await JsonlStorage.open(directory: path)
     }
 

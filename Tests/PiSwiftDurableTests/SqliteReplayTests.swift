@@ -27,14 +27,7 @@ extension PiSwiftDurableTests {
     }
 
     @Test func sqliteReadsUpstreamFile() async throws {
-        let directory = try sqliteTestDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let source = try #require(Bundle.module.url(forResource: "upstream", withExtension: "sqlite", subdirectory: "Fixtures"))
-        let target = directory.appendingPathComponent("upstream.sqlite")
-        try FileManager.default.copyItem(at: source, to: target)
-        let storage = try await SqliteStorage.open(path: target.path)
-        try await compareSqliteReads(storage, records: fixture())
-        try await storage.close(context: .background)
+        try await checkFrozenSqliteIdentity("upstream", version: 2)
     }
 
     @Test func sqliteExportForUpstreamRead() async throws {
