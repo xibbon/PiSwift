@@ -722,7 +722,7 @@ private func convertCompletionsMessages(
             var assistantMessage = ChatQuery.ChatCompletionMessageParam.AssistantMessageParam()
             let textBlocks = assistant.content.compactMap { block -> String? in
                 if case .text(let textContent) = block {
-                    let trimmed = textContent.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let trimmed = trimJavaScriptWhitespace(textContent.text)
                     return trimmed.isEmpty ? nil : sanitizeSurrogates(textContent.text)
                 }
                 return nil
@@ -733,7 +733,7 @@ private func convertCompletionsMessages(
 
             let thinkingBlocks = assistant.content.compactMap { block -> ThinkingContent? in
                 if case .thinking(let thinking) = block {
-                    let trimmed = thinking.thinking.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let trimmed = trimJavaScriptWhitespace(thinking.thinking)
                     return trimmed.isEmpty ? nil : thinking
                 }
                 return nil
@@ -2148,10 +2148,7 @@ private func decodeCompletionsReasoningDetails(from choices: Any?) -> [[String: 
     guard let choice = (choices as? [[String: Any]])?.first,
           let delta = choice["delta"] as? [String: Any],
           let details = delta["reasoning_details"] as? [Any] else { return [] }
-    return details.compactMap { value in
-        guard let detail = value as? [String: Any], isOpenAIReasoningDetail(detail) else { return nil }
-        return detail.mapValues(AnyCodable.init)
-    }
+    return details.compactMap(parseOpenAIReasoningDetail)
 }
 
 private func completionsReplayFields(
@@ -2171,7 +2168,7 @@ private func completionsReplayFields(
     }
     var fields: [String: AnyCodable] = [:]
     if !requiresThinkingAsText {
-        let nonEmpty = thinkingBlocks.filter { !$0.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let nonEmpty = thinkingBlocks.filter { !trimJavaScriptWhitespace($0.thinking).isEmpty }
         let field: String?
         switch replay {
         case .field(let name): field = name

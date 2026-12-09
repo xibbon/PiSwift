@@ -25,6 +25,8 @@ private let overflowPatterns: [NSRegularExpression] = [
     try! NSRegularExpression(pattern: "too large for model with \\d+ maximum context length", options: [.caseInsensitive]),
     // Match the complete Anthropic error code, not a longer plugin identifier.
     try! NSRegularExpression(pattern: "(?<![a-z0-9_])request_too_large(?![a-z0-9_])", options: [.caseInsensitive]),
+    // OpenCode Go returns HTTP 400 when the decoded request body exceeds its byte limit.
+    try! NSRegularExpression(pattern: "decoded body exceeds [0-9]+ bytes", options: [.caseInsensitive]),
     // v0.63.1: Ollama explicit overflow when prompt exceeds max context length.
     try! NSRegularExpression(pattern: "prompt too long; exceeded max context length", options: [.caseInsensitive]),
     // DS4: "Prompt has X tokens, but the configured context size is Y tokens".

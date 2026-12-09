@@ -475,7 +475,7 @@ public func streamOpenAICodexResponses(
                             throw OpenAICodexStreamError.apiError(message)
                         }
 
-                        if useCachedContext, let responseId = output.responseId {
+                        if useCachedContext, let responseId = output.responseId, !responseId.isEmpty {
                             let replay = try convertCodexMessages(model: model,
                                 context: Context(messages: [.assistant(output)]),
                                 grammarToolInputProperties: grammarToolInputProperties)
@@ -1113,18 +1113,19 @@ private func processCodexWebSocketStream(
     }
 }
 
-/// A delta is safe only when every earlier input item and every other request field match.
+/// A continued request can change its output limit while reusing the same input prefix.
 func codexCachedDeltaBody(fullBody: [String: Any], continuation: CodexWebSocketContinuation) -> [String: Any]? {
-    guard let prior = try? JSONSerialization.jsonObject(with: continuation.lastRequestBody) as? [String: Any],
+    guard !continuation.lastResponseId.isEmpty,
+          let prior = try? JSONSerialization.jsonObject(with: continuation.lastRequestBody) as? [String: Any],
           let responseItems = try? JSONSerialization.jsonObject(with: continuation.lastResponseItems) as? [[String: Any]],
           let priorInput = prior["input"] as? [[String: Any]],
           let input = fullBody["input"] as? [[String: Any]] else { return nil }
     var oldFields = prior
     var newFields = fullBody
-    oldFields.removeValue(forKey: "input")
-    newFields.removeValue(forKey: "input")
-    oldFields.removeValue(forKey: "previous_response_id")
-    newFields.removeValue(forKey: "previous_response_id")
+    for field in ["input", "previous_response_id", "max_output_tokens"] {
+        oldFields.removeValue(forKey: field)
+        newFields.removeValue(forKey: field)
+    }
     guard oldFields as NSDictionary == newFields as NSDictionary else { return nil }
     let prefix = priorInput + responseItems
     guard input.count >= prefix.count,

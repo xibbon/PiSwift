@@ -25,6 +25,8 @@ struct RetryOverflowV170Tests {
         #"{"type":"error","error":{"details":null,"type":"api_error","message":"Unable to complete this request right now. Please try again."}}"#,
         "Provider finish_reason: error",
         "Provider stopped with: error",
+        // v1.8.0 retry.test.ts:260–263, "retries temporary provider failures: %s".
+        "Provider stopped with: MALFORMED_RESPONSE",
         "Provider returned an empty response",
         "Upstream error from Relace: The model stopped before completing the response.",
     ])
@@ -32,10 +34,25 @@ struct RetryOverflowV170Tests {
         #expect(isRetryableAssistantError(v170Failure(text)))
     }
 
+    // v1.8.0 retry.test.ts:268–273, "retries Bedrock throttling: %s".
+    @Test(arguments: [
+        "Throttling error: Too many tokens, please wait before trying again.",
+        "Throttling error: Too many requests, please wait before trying again.",
+    ])
+    func retriesBedrockThrottling(_ text: String) {
+        let message = v170Failure(text)
+        #expect(isRetryableAssistantError(message))
+        #expect(!isContextOverflow(message))
+    }
+
     @Test(arguments: [
         "Provider unavailable for this model",
         "The provider is unavailable in your region",
         "The operation was aborted",
+        // v1.8.0 retry.test.ts:275–289, "does not retry: %s".
+        "Validation error: unexpected Throttling error: prefix",
+        "Provider stopped with: MALFORMED_FUNCTION_CALL",
+        "Provider stopped with: SAFETY",
         #"{"type":"error","error":{"type":"invalid_request_error","message":"messages: at least one message is required"}}"#,
         "Provider finish_reason: content_filter",
         #"{"type":"error","error":{"type":"api_error","message":"Monthly quota exceeded"}}"#,

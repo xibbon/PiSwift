@@ -51,7 +51,7 @@ func encodeThinkingSignature(_ signature: CompletionsThinkingSignature) -> Strin
     }
 }
 
-func isOpenAIReasoningDetail(_ detail: [String: Any]) -> Bool {
+private func isOpenAIReasoningDetail(_ detail: [String: Any]) -> Bool {
     if let id = detail["id"], !(id is NSNull), !(id is String) { return false }
     if let format = detail["format"], !(format is String) { return false }
     if let index = detail["index"] {
@@ -68,14 +68,29 @@ func isOpenAIReasoningDetail(_ detail: [String: Any]) -> Bool {
     }
 }
 
+func parseOpenAIReasoningDetail(_ value: Any) -> [String: AnyCodable]? {
+    guard var detail = value as? [String: Any] else { return nil }
+    if detail["type"] as? String == "reasoning.text",
+       detail["text"] == nil || detail["text"] is NSNull,
+       let signature = detail["signature"] as? String, !signature.isEmpty {
+        detail["text"] = ""
+    }
+    guard isOpenAIReasoningDetail(detail) else { return nil }
+    return detail.mapValues(AnyCodable.init)
+}
+
 func appendOpenAIReasoningDetail(_ detail: [String: AnyCodable], to details: inout [[String: AnyCodable]]) {
     let type = detail["type"]?.value as? String
+    let index = detail["index"]?.value as? NSNumber
+    let lastIndex = details.last?["index"]?.value as? NSNumber
     if let last = details.indices.last, details[last]["type"]?.value as? String == type,
+       index == nil || lastIndex == nil || index == lastIndex,
        type == "reasoning.text" || type == "reasoning.summary" {
         let field = type == "reasoning.text" ? "text" : "summary"
         details[last][field] = AnyCodable((details[last][field]?.value as? String ?? "") + (detail[field]?.value as? String ?? ""))
-        if type == "reasoning.text", (details[last]["signature"]?.value as? String ?? "").isEmpty {
-            details[last]["signature"] = detail["signature"]
+        if type == "reasoning.text", (details[last]["signature"]?.value as? String ?? "").isEmpty,
+           let signature = detail["signature"]?.value as? String, !signature.isEmpty {
+            details[last]["signature"] = AnyCodable(signature)
         }
         for key in ["id", "index"] where details[last][key] == nil || details[last][key]?.value is NSNull {
             details[last][key] = detail[key]
@@ -107,7 +122,7 @@ func resolveReasoningReplay(thinkingBlocks: [ThinkingContent], toolCalls: [ToolC
     if let opaque = signatures.reversed().compactMap({ signature -> CompletionsThinkingSignature? in
         if case .opaque = signature { return signature }; return nil
     }).first { return opaque }
-    if let index = thinkingBlocks.firstIndex(where: { !$0.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+    if let index = thinkingBlocks.firstIndex(where: { !trimJavaScriptWhitespace($0.thinking).isEmpty }),
        let signature = signatures[index], case .field = signature { return signature }
     return nil
 }

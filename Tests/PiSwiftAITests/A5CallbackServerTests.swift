@@ -38,20 +38,81 @@ private func a5Request(_ uri: String, method: String = "GET") async throws -> (I
     return ((response as? HTTPURLResponse)?.statusCode ?? 0, String(decoding: data, as: UTF8.self))
 }
 
+private func a5OpenSpareSocket(port: UInt16) throws -> Int32 {
+    let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+    try #require(fd >= 0)
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    address.sin_port = port.bigEndian
+    let connected = withUnsafePointer(to: &address) { pointer in
+        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        }
+    }
+    if connected != 0 { Darwin.close(fd) }
+    try #require(connected == 0)
+    return fd
+}
+
+private func a5PeerObservedClose(_ fd: Int32) async throws -> Bool {
+    let clock = ContinuousClock()
+    let deadline = clock.now + .seconds(2)
+    var byte: UInt8 = 0
+    repeat {
+        let count = Darwin.recv(fd, &byte, 1, MSG_DONTWAIT)
+        if count == 0 || (count < 0 && errno == ECONNRESET) { return true }
+        guard count < 0, errno == EAGAIN else { return false }
+        try await Task.sleep(for: .milliseconds(10))
+    } while clock.now < deadline
+    return false
+}
+
 private func a5Start(
-    state: String? = "state", timeoutMs: Int? = nil,
+    port: UInt16 = 0, state: String? = "state", timeoutMs: Int? = nil,
     complete: @escaping @Sendable (URLComponents) async throws -> String = { components in
         "completed:\(components.queryItems?.first { $0.name == "code" }?.value ?? "")"
     }
 ) async throws -> OAuthCallbackServer<String> {
     try await OAuthCallbackServer.start(
-        providerName: "Example", port: 0, path: "/callback", state: state,
+        providerName: "Example", port: port, path: "/callback", state: state,
         timeoutMs: timeoutMs, complete: complete
     )
 }
 
 @Suite("A5 shared OAuth callback server", .timeLimit(.minutes(1)))
 struct A5SharedCallbackServerTests {
+    // v1.8.0 oauth-callback-server.test.ts:176
+    @Test("closes a browser's unused connection so a later login on the same port gets its callback")
+    func closesSpareConnectionBeforeSecondLogin() async throws {
+        let first = try await a5Start(state: "state-1", timeoutMs: 10_000)
+        defer { Task { await first.close() } }
+        let uri = await first.redirectUri()
+        let port = try #require(URL(string: uri)?.port.flatMap { UInt16(exactly: $0) })
+        let spare = try a5OpenSpareSocket(port: port)
+        defer { Darwin.close(spare) }
+        let waiter = Task {
+            let result = try await first.wait()
+            await first.close()
+            return result
+        }
+        let (status, page) = try await a5Request(uri + "?code=first&state=state-1")
+        #expect(status == 200)
+        #expect(page == OAuthPage.success("Signed in to Example. You may now close this page."))
+        #expect(try await waiter.value == "completed:first")
+        #expect(try await a5PeerObservedClose(spare))
+
+        let second = try await a5Start(port: port, state: "state-2", timeoutMs: 10_000)
+        defer { Task { await second.close() } }
+        let secondUri = await second.redirectUri()
+        #expect(secondUri == uri)
+        let (secondStatus, secondPage) = try await a5Request(secondUri + "?code=second&state=state-2")
+        #expect(secondStatus == 200)
+        #expect(!secondPage.contains("State mismatch."))
+        #expect(try await second.wait() == "completed:second")
+    }
+
     @Test func fixedFreePortCompletesCallback() async throws {
         let socket = try #require(a5BoundSocket())
         let port = socket.port
@@ -66,6 +127,43 @@ struct A5SharedCallbackServerTests {
         #expect(URL(string: uri)?.port == Int(port))
         #expect((try await a5Request(uri + "?state=state&code=fixed-port")).0 == 200)
         #expect(try await server.wait() == "fixed-port")
+    }
+
+    @Test func closesConnectionDeliveredToActorAfterClose() async throws {
+        // Hold an accepted socket at the point where newConnectionHandler creates its actor task.
+        let server = try await a5Start()
+        defer { Task { await server.close() } }
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        let listener = try NWListener(using: parameters)
+        defer { listener.cancel() }
+        let ports = AsyncThrowingStream<UInt16, Error>.makeStream()
+        let connections = AsyncStream<NWConnection>.makeStream()
+        listener.newConnectionHandler = { connection in
+            connections.continuation.yield(connection)
+            connections.continuation.finish()
+        }
+        listener.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                if let port = listener.port { ports.continuation.yield(port.rawValue) }
+                ports.continuation.finish()
+            case .failed(let error):
+                ports.continuation.finish(throwing: error)
+                connections.continuation.finish()
+            default: break
+            }
+        }
+        listener.start(queue: .global())
+        var portIterator = ports.stream.makeAsyncIterator()
+        let port = try #require(try await portIterator.next())
+        let spare = try a5OpenSpareSocket(port: port)
+        defer { Darwin.close(spare) }
+        var accepted = connections.stream.makeAsyncIterator()
+        let connection = try #require(await accepted.next())
+        await server.close()
+        await server.handle(connection)
+        #expect(try await a5PeerObservedClose(spare))
     }
 
     @Test func fixedOccupiedPortFailsToStart() async throws {

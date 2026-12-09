@@ -120,12 +120,27 @@ private func googlePortResult(client: GooglePortHTTP, vertex: Bool, headers: Pro
 
 @Test(.timeLimit(.minutes(1)), arguments: [false, true])
 func googleRawErrorReasonsWithoutContent(_ vertex: Bool) async throws {
+    // v1.8.0 google-raw-stop-reason.test.ts:125,141, "preserves raw Gemini finish reasons for Google Generative AI errors"
+    // and "preserves raw Gemini finish reasons for Google Vertex errors".
     let reason = vertex ? "SAFETY" : "MALFORMED_FUNCTION_CALL"
     let client = try GooglePortHTTP(finish: reason, includeParts: false)
     let result = await googlePortResult(client: client, vertex: vertex)
     #expect(result.stopReason == .error)
     #expect(result.rawStopReason == reason)
     #expect(result.errorMessage == "Provider stopped with: \(reason)")
+    #expect(!isRetryableAssistantError(result))
+}
+
+// v1.8.0 google-raw-stop-reason.test.ts:177, "marks MALFORMED_RESPONSE as a retryable error for $name".
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func googleMalformedResponseIsRetryable(_ vertex: Bool) async throws {
+    let client = try GooglePortHTTP(finish: "MALFORMED_RESPONSE", includeParts: false)
+    let result = await googlePortResult(client: client, vertex: vertex)
+    #expect(result.stopReason == .error)
+    #expect(result.rawStopReason == "MALFORMED_RESPONSE")
+    #expect(result.errorMessage == "Provider stopped with: MALFORMED_RESPONSE")
+    #expect(isRetryableAssistantError(result))
+    #expect(await client.requestCount == 1)
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [false, true])

@@ -3,6 +3,55 @@ import Testing
 import PiSwiftAI
 @testable import PiSwiftAgent
 
+private final class SignedThinkingURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let body = #"""
+            data: {"type":"start"}
+
+            data: {"type":"thinking_start","contentIndex":0}
+
+            data: {"type":"thinking_end","contentIndex":0,"contentSignature":"[{\"type\":\"reasoning.text\", \"index\":0,\"text\":\"\",\"signature\":\"S0\"}]"}
+
+            data: {"type":"done","reason":"stop","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}
+
+
+            """#
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "text/event-stream"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@Test func proxyPreservesReasoningSignatureThroughReplay() async throws {
+    let model = getModel(provider: .openai, modelId: "gpt-4o-mini")
+    let signature = #"[{"type":"reasoning.text", "index":0,"text":"","signature":"S0"}]"#
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [SignedThinkingURLProtocol.self]
+    let session = URLSession(configuration: configuration)
+    defer { session.invalidateAndCancel() }
+    let options = ProxyStreamOptions(authToken: "test", proxyUrl: "https://proxy.invalid")
+    let result = await streamProxy(model: model, context: normalizeContext(Context(messages: [])), options: options,
+                                   session: session).result()
+    #expect(result.stopReason == .stop)
+    guard case .thinking(let thinking) = result.content.first else {
+        Issue.record("Missing thinking block")
+        return
+    }
+    #expect(thinking.thinkingSignature == signature)
+    let context = normalizeContext(Context(messages: [.assistant(result)]))
+    let data = try encodeProxyRequestPayload(model: model, context: context, options: options)
+    let payload = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let replay = try #require(payload["context"] as? [String: Any])
+    let messages = try #require(replay["messages"] as? [[String: Any]])
+    let content = try #require(messages.first?["content"] as? [[String: Any]])
+    #expect(content.first?["thinkingSignature"] as? String == signature)
+}
+
 @Test func proxyRequestPayloadPreservesStreamOptionSubset() throws {
     let model = Model(
         id: "gpt-test",

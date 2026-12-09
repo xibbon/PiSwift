@@ -211,6 +211,31 @@ func a5GoogleNamedErrorStopReasons(_ reason: String) {
     #expect(parts?.first?["thoughtSignature"] as? String == "skip_thought_signature_validator")
 }
 
+// google-shared-gemini3-unsigned-tool-call.test.ts:143, "preserves URL-safe base64 thoughtSignature for the same provider and model".
+@Test(arguments: [Api.googleGenerativeAI, .googleVertex])
+func googleReplaysURLSafeSignature(_ api: Api) async throws {
+    let model = a5GoogleModel(api, id: "gemini-3-pro")
+    let signature = "AY89a18tFAnVDb0ig_7rIyoV"
+    let assistant = AssistantMessage(content: [
+        .thinking(ThinkingContent(thinking: "", thinkingSignature: "-_8=")),
+        .toolCall(ToolCall(id: "call-1", name: "read", arguments: [:], thoughtSignature: signature)),
+    ], api: api, provider: model.provider, model: model.id,
+       usage: Usage(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0), stopReason: .toolUse)
+    let context = Context(messages: [.user(UserMessage(content: .text("Read"))), .assistant(assistant),
+        .toolResult(ToolResultMessage(toolCallId: "call-1", toolName: "read",
+            content: [.text(TextContent(text: "OK"))], isError: false))])
+    let client = A5GoogleClient(body: a5SSE(#"{"candidates":[{"content":{"parts":[{"text":"OK"}]},"finishReason":"STOP"}]}"#))
+    let reply = await a5GoogleStream(model: model, client: client, context: context).result()
+    #expect(reply.stopReason == .stop)
+    let data = try #require(await client.request?.httpBody)
+    let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let contents = try #require(body["contents"] as? [[String: Any]])
+    let turn = try #require(contents.first { $0["role"] as? String == "model" })
+    let parts = try #require(turn["parts"] as? [[String: Any]])
+    #expect(parts.first { $0["thought"] as? Bool == true }?["thoughtSignature"] as? String == "-_8=")
+    #expect(parts.first { $0["functionCall"] != nil }?["thoughtSignature"] as? String == signature)
+}
+
 // Port of google-shared-image-tool-result-routing.test.ts for a prefixed Gemini 4 ID.
 @Test(arguments: ["randomprefix-gemini-4-argon", "argon-latest"])
 func a5GooglePrefixedGemini4NestsToolImages(id: String) {

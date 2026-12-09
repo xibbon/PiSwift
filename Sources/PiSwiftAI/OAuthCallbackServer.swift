@@ -35,6 +35,7 @@ public actor OAuthCallbackServer<Value: Sendable> {
     private var timeoutTask: Task<Void, Never>?
     private var removeCancellationHandler: (@Sendable () -> Void)?
     private var connections: [NWConnection] = []
+    private var closed = false
     private var boundPort: UInt16?
 
     private init(
@@ -116,6 +117,7 @@ public actor OAuthCallbackServer<Value: Sendable> {
     }
 
     public func close() {
+        closed = true
         finish(.failure(OAuthCallbackFailure(message: "OAuth callback server closed")))
         listener.cancel()
         for connection in connections { connection.cancel() }
@@ -193,7 +195,8 @@ public actor OAuthCallbackServer<Value: Sendable> {
                 }
             }
             listener.newConnectionHandler = { [weak self] connection in
-                Task { await self?.handle(connection) }
+                guard let self else { connection.cancel(); return }
+                Task { await self.handle(connection) }
             }
             listener.start(queue: queue)
         }
@@ -205,7 +208,12 @@ public actor OAuthCallbackServer<Value: Sendable> {
         let buffer = LockedState(Data())
     }
 
-    private func handle(_ connection: NWConnection) {
+    func handle(_ connection: NWConnection) {
+        // The listener can accept a connection before close() and deliver it to this actor later.
+        guard !closed else {
+            connection.cancel()
+            return
+        }
         connections.append(connection)
         connection.start(queue: queue)
         receive(connection, state: ConnectionState())

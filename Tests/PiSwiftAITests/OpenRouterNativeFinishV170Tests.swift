@@ -90,7 +90,28 @@ private func nativeFinishResult(
     #expect(message.errorMessage == nil)
 }
 
-@Test func openRouterRetriesEmptyReasoningFailure() async throws {
+@Test(arguments: ["\u{FEFF}", "\u{0085}"]) func openRouterUsesWireWhitespaceForMalformedResponse(_ text: String) async throws {
+    let message = await nativeFinishResult([
+        try nativeFinishFrame(delta: ["content": text]),
+        try nativeFinishFrame(finishReason: "stop", nativeReason: "MALFORMED_RESPONSE"),
+    ])
+    #expect(message.stopReason == (text == "\u{FEFF}" ? .error : .stop))
+}
+
+@Test func openRouterKeepsMalformedStopWithToolCall() async throws {
+    let message = await nativeFinishResult([
+        try nativeFinishFrame(delta: ["tool_calls": [[
+            "index": 0, "id": "call", "type": "function", "function": ["name": "read", "arguments": "{}"],
+        ]]]),
+        try nativeFinishFrame(finishReason: "stop", nativeReason: "MALFORMED_RESPONSE"),
+    ])
+    #expect(message.stopReason == .stop)
+    #expect(message.rawStopReason == "stop.MALFORMED_RESPONSE")
+    #expect(message.errorMessage == nil)
+}
+
+// v1.8.0 openai-completions-raw-stop-reason.test.ts:125, retries a stop after reasoning only when the native reason is MALFORMED_RESPONSE.
+@Test func openRouterRetriesReasoningOnlyMalformedResponse() async throws {
     let message = await nativeFinishResult([
         try nativeFinishFrame(delta: ["reasoning": "Let me think."]),
         try nativeFinishFrame(finishReason: "stop", nativeReason: "MALFORMED_RESPONSE"),
@@ -101,21 +122,25 @@ private func nativeFinishResult(
     #expect(isRetryableAssistantError(message))
 }
 
-@Test(arguments: ["OTHER", "insufficient_system_resource"])
-func openRouterRetriesEmptyProviderFailure(_ nativeReason: String) async throws {
+// v1.8.0 openai-completions-raw-stop-reason.test.ts:144, matches MALFORMED_RESPONSE case-insensitively on whitespace-only stops.
+@Test func openRouterRetriesWhitespaceOnlyMalformedResponse() async throws {
     let message = await nativeFinishResult([
         try nativeFinishFrame(delta: ["content": "  "]),
-        try nativeFinishFrame(finishReason: "stop", nativeReason: nativeReason),
+        try nativeFinishFrame(finishReason: "stop", nativeReason: "malformed_response"),
     ])
     #expect(message.stopReason == .error)
+    #expect(message.rawStopReason == "stop.malformed_response")
+    #expect(message.errorMessage == "OpenRouter returned an empty response (native_finish_reason: malformed_response)")
     #expect(isRetryableAssistantError(message))
 }
 
+// v1.8.0 openai-completions-raw-stop-reason.test.ts:159, keeps an empty stop with native_finish_reason %s as stop.
 @Test(arguments: [
-    "stop", "END_TURN", "stop_sequence", "eos", "complete", "completed",
+    "end_turn", "OTHER", "SAFETY", "insufficient_system_resource", "stop",
+    "END_TURN", "stop_sequence", "eos", "complete", "completed",
     "pause_turn", "compaction", "end_of_stream",
 ])
-func openRouterAllowsCleanEmptyStop(_ nativeReason: String) async throws {
+func openRouterKeepsOtherEmptyStops(_ nativeReason: String) async throws {
     let message = await nativeFinishResult([
         try nativeFinishFrame(finishReason: "stop", nativeReason: nativeReason),
     ])

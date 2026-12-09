@@ -442,6 +442,20 @@ func a2CodexSendsMaxAsInitialEffortForSupportedModels(_ id: String) async throws
     #expect(codexCachedDeltaBody(fullBody: nextBody, continuation: continuation) == nil)
 }
 
+// v1.8.0 openai-codex-responses.ts:1473–1502.
+@Test func codexContinuationRequiresResponseIDAndMatchingResponseItems() throws {
+    let request = Data(#"{"input":[{"role":"user","content":"One"}]}"#.utf8)
+    let response = Data(#"[{"role":"assistant","content":"Two"}]"#.utf8)
+    let input = [["role": "user", "content": "One"], ["role": "assistant", "content": "Two"]]
+    let noID = CodexWebSocketContinuation(lastRequestBody: request, lastResponseId: "", lastResponseItems: response)
+    #expect(codexCachedDeltaBody(fullBody: ["input": input], continuation: noID) == nil)
+
+    let prior = CodexWebSocketContinuation(lastRequestBody: request, lastResponseId: "resp_1", lastResponseItems: response)
+    var edited = input
+    edited[1]["content"] = "Edited"
+    #expect(codexCachedDeltaBody(fullBody: ["input": edited], continuation: prior) == nil)
+}
+
 private actor A2RetryFixture: ProviderHTTPClient {
     private var count = 0
     let first: Data
@@ -499,6 +513,41 @@ private func a2WebSocketSuccess(_ id: String, text: String = "Recovered") -> [[S
 // openai-codex-stream.test.ts:2024–2151, all three provider-start cases.
 @Suite("Codex WebSocket lifetime v1.6.0", .serialized)
 struct A2CodexWebSocketLifetimeTests {
+    // v1.8.0 openai-codex-responses.ts:1445–1503, #12444.
+    @Test func continuesWithSmallerMaxOutputTokens() async throws {
+        let io = A2ScriptedWebSocketIO(scripts: try [
+            a2WebSocketScript(a2WebSocketSuccess("resp_1", text: "First answer")),
+            a2WebSocketScript(a2WebSocketSuccess("resp_2")),
+        ])
+        let cache = CodexWebSocketCache(connectionFactory: {
+            URLSession.shared.webSocketTask(with: URL(string: "wss://example.invalid/codex")!)
+        }, isReusable: { _ in true })
+        defer { cache.close(sessionId: nil) }
+        let model = a2Model(api: .openAICodexResponses)
+        let options = OpenAICodexResponsesOptions(maxTokens: 512, apiKey: try a2Token(),
+            sessionId: "output-limit", transport: .websocketCached, maxRetries: 0)
+        await CodexWebSocketEnvironment.$current.withValue(CodexWebSocketEnvironment(cache: cache, io: io)) {
+            let first = await streamOpenAICodexResponses(model: model,
+                context: normalizeContext(Context(messages: [a2User("One")])), options: options).result()
+            #expect(first.stopReason == .stop)
+            var reduced = options
+            reduced.maxTokens = 128
+            let second = await streamOpenAICodexResponses(model: model,
+                context: normalizeContext(Context(messages: [a2User("One"), .assistant(first), a2User("Two")])),
+                options: reduced).result()
+            #expect(second.stopReason == .stop)
+        }
+        let bodies = try await io.sentBodies().map { try #require(JSONSerialization.jsonObject(with: $0) as? [String: Any]) }
+        try #require(bodies.count == 2)
+        #expect(bodies[0]["max_output_tokens"] as? Int == 512)
+        #expect(bodies[1]["max_output_tokens"] as? Int == 128)
+        #expect(bodies[1]["previous_response_id"] as? String == "resp_1")
+        let input = try #require(bodies[1]["input"] as? [[String: Any]])
+        try #require(input.count == 1)
+        #expect(input[0]["role"] as? String == "user")
+        #expect(input[0]["content"] as? [[String: String]] == [["type": "input_text", "text": "Two"]])
+    }
+
     // openai-codex-stream.test.ts:2909, cached response ID rejection restarts with the full prompt.
     @Test func resendsFullPromptAfterMissingCachedResponse() async throws {
         let missing: [[String: Any]] = [

@@ -13,6 +13,28 @@ private func boundaryRunner(_ api: HookAPI) -> HookRunner {
 private enum BoundaryTestError: Error { case invalid }
 
 @Suite struct HookBoundariesV087Tests {
+    @Test func contextHookPreservesReasoningSignature() async {
+        let signature = #"[{"type":"reasoning.text", "index":0,"text":"","signature":"S0"}]"#
+        let message = AssistantMessage(content: [.thinking(ThinkingContent(thinking: "", thinkingSignature: signature))],
+            api: .openAICompletions, provider: "openrouter", model: "test",
+            usage: Usage(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0), stopReason: .stop)
+        let api = HookAPI()
+        api.on("context") { (event: ContextEvent, _: HookContext) in
+            guard case .assistant(let copy) = event.messages.first, case .thinking(let block) = copy.content.first else {
+                Issue.record("Missing signed thinking in the context hook")
+                return nil
+            }
+            #expect(block.thinkingSignature == signature)
+            return ContextEventResult(messages: event.messages)
+        }
+        let result = await boundaryRunner(api).emitContext([.assistant(message)])
+        guard case .assistant(let copy) = result.first, case .thinking(let block) = copy.content.first else {
+            Issue.record("Missing signed thinking in the returned context")
+            return
+        }
+        #expect(block.thinkingSignature == signature)
+    }
+
     @Test func boundaryPreviewsEachDraftAndPassesContinuation() async throws {
         let api = HookAPI()
         let observations = LockedState<[String]>([])

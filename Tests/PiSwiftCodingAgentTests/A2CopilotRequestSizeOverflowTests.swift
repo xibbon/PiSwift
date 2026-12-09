@@ -4,24 +4,25 @@ import PiSwiftAI
 import PiSwiftAgent
 import PiSwiftCodingAgent
 
-private enum A2CopilotRequestError: LocalizedError {
-    case requestTooLarge
-
-    var errorDescription: String? {
-        "github-copilot API error (413): {\"message\":\"failed to parse request\",\"code\":\"\"}"
-    }
+private struct RequestSizeError: LocalizedError {
+    let text: String
+    var errorDescription: String? { text }
 }
 
 @Suite(.timeLimit(.minutes(1)))
 struct A2CopilotRequestSizeOverflowTests {
-    // Upstream v1.4.0: coding-agent/test/suite/regressions/copilot-request-size-overflow.test.ts:67.
-    @Test func compactsImageHeavyHistoryAndRetriesAfterReal413() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("pi-a2-copilot-\(UUID().uuidString)")
+    // v1.8.0 request-size-overflow.test.ts:70–109, "compacts an image-heavy history and retries after the real $provider error".
+    @Test(arguments: [
+        ("github-copilot", #"github-copilot API error (413): {"message":"failed to parse request","code":""}"#),
+        ("opencode-go", #"400: {"param":null,"type":"invalid_request_error","code":"invalid_request_error","message":"Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes (request_id: gw-ede9672ddf8c-33635dd)"}"#),
+    ])
+    func compactsImageHeavyHistoryAndRetries(_ provider: String, errorMessage: String) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("pi-request-size-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let model = Model(id: "faux-copilot", name: "Copilot request-size test", api: .openAICompletions,
-            provider: "github-copilot", baseUrl: "https://example.invalid", reasoning: false, input: [.text, .image],
+        let model = Model(id: "faux-\(provider)", name: "Request size test", api: .openAICompletions,
+            provider: provider, baseUrl: "https://example.invalid", reasoning: false, input: [.text, .image],
             cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0), contextWindow: 1_000_000, maxTokens: 16_384)
         let calls = LockedState(0)
         let requestSizes = LockedState<[Int]>([])
@@ -30,9 +31,9 @@ struct A2CopilotRequestSizeOverflowTests {
             let body = try JSONSerialization.data(withJSONObject: ["messages": context.messages.map(messageToJSONObject)])
             requestSizes.withLock { $0.append(body.count) }
             if call == 1 {
-                #expect(body.count > 32 * 1024 * 1024)
+                #expect(body.count > 50_331_648)
                 // Throw as upstream does. The agent makes the zero-usage failed assistant message.
-                throw A2CopilotRequestError.requestTooLarge
+                throw RequestSizeError(text: errorMessage)
             }
             #expect(call == 2 || call == 3)
             #expect(!String(decoding: body, as: UTF8.self).contains("\"type\":\"image\""))
@@ -64,7 +65,7 @@ struct A2CopilotRequestSizeOverflowTests {
             stopReason: .toolUse, timestamp: timestamp)))
         let image = ImageContent(data: String(repeating: "A", count: 384 * 1024), mimeType: "image/png")
         manager.appendMessage(.toolResult(ToolResultMessage(toolCallId: "read-images", toolName: "read",
-            content: Array(repeating: .image(image), count: 89), isError: false, timestamp: timestamp)))
+            content: Array(repeating: .image(image), count: 140), isError: false, timestamp: timestamp)))
         manager.appendMessage(assistant("Finished reviewing the old images"))
         // The completed recent turn keeps the image history outside the default 20k-token tail.
         manager.appendMessage(.user(UserMessage(content: .text("Recent task notes: " + String(repeating: "x", count: 80_000)), timestamp: timestamp)))
@@ -97,6 +98,13 @@ struct A2CopilotRequestSizeOverflowTests {
             return nil
         } }
         #expect(starts == ["overflow"])
+        let triedTransientRetry = events.withLock { events in
+            events.contains { event in
+                if case .autoRetryStart = event { return true }
+                return false
+            }
+        }
+        #expect(!triedTransientRetry)
         #expect(ends.count == 1)
         let end = try #require(ends.last)
         #expect(end.0?.summary.hasPrefix("The old images have been reviewed. Continue with the recent task.") == true)

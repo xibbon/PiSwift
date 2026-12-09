@@ -1,7 +1,7 @@
 import Foundation
 import CoreFoundation
 
-private let base64SignaturePattern = "^[A-Za-z0-9+/]+={0,2}$"
+private let base64SignaturePattern = #"^[A-Za-z0-9+/_-]+={0,2}\z"#
 
 func isThinkingPart(thought: Bool?) -> Bool {
     thought == true

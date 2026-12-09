@@ -33,6 +33,7 @@ private let retryableProviderErrorPatterns = [
     "admission ceiling",
     "rate.?limit",
     "too many requests",
+    "^throttling error:",
     "rate increased too quickly",
     // Do not match status codes inside request IDs or byte counts.
     "(?<![a-z0-9])(?:429|500|502|503|504|520|524|525)(?![a-z0-9])",
@@ -52,8 +53,10 @@ private let retryableProviderErrorPatterns = [
     "upstream_stream_read_error",
     "stream was interrupted",
     "http/?2 stream failed",
+    "upstream.?sse.?stream.?failed",
     "provider finish_reason: error",
     "provider stopped with: error",
+    "provider stopped with: malformed_response",
 
     // Network, proxy, and fetch transport failures.
     "network.?error",

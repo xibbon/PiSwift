@@ -26,6 +26,8 @@ private func v140Failure(_ text: String, provider: String = "test") -> Assistant
         "upstream_error: Upstream request failed",
         "upstream_stream_read_error: Upstream response stream was interrupted",
         "Upstream HTTP/2 stream failed",
+        // v1.8.0 retry.test.ts:135–136, "matches gateway upstream failure wording: %s".
+        "upstream_error: upstream SSE stream failed",
         "upstream_stream_read_error",
         "stream was interrupted",
         "Upstream HTTP2 stream failed",
@@ -91,6 +93,18 @@ private func v140Failure(_ text: String, provider: String = "test") -> Assistant
     func providerIndependentRequestSizeOverflow(_ text: String) {
         #expect(isContextOverflow(v140Failure(text), contextWindow: 1_000_000))
         #expect(isContextOverflow(v140Failure(text)))
+    }
+
+    // v1.8.0 overflow.test.ts:49, "detects OpenCode Go request body size overflow sent as HTTP 400".
+    @Test func openCodeGoRequestBodySizeOverflow() {
+        let text = #"400: {"param":null,"type":"invalid_request_error","code":"invalid_request_error","message":"Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes (request_id: gw-ede9672ddf8c-33635dd)"}"#
+        let message = v140Failure(text, provider: "opencode-go")
+        #expect(isContextOverflow(message, contextWindow: 1_000_000))
+        #expect(isRetryableAssistantError(message))
+        #expect(isContextOverflow(v140Failure("DECODED BODY EXCEEDS 24 BYTES")))
+        // JavaScript \d requires ASCII digits.
+        #expect(!isContextOverflow(v140Failure("decoded body exceeds ２４ bytes")))
+        #expect(!isContextOverflow(v140Failure("400: Upstream request failed: invalid field", provider: "opencode-go")))
     }
 
     // overflow.test.ts:47: only a leading HTTP 413 can match the status pattern.

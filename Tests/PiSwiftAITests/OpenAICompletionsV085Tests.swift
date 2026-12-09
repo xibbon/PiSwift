@@ -94,6 +94,101 @@ private func completions085AssistantPayload(_ message: AssistantMessage) async t
     return try #require(messages.first { $0["role"] as? String == "assistant" })
 }
 
+private func expectStreamedReasoningReplay(_ deltas: [[String: Any]], expected: [[String: Any]]) async throws {
+    var frames = Data()
+    for delta in deltas {
+        frames += try completions085Frame(["reasoning_details": [delta]])
+    }
+    frames += try completions085ToolFrame() + completions085Frame([:], finish: "tool_calls")
+    let client = Completions085Client(frames: frames)
+    let result = await streamOpenAICompletions(model: completions085Model(), context: normalizeContext(Context(messages: [])),
+        options: OpenAICompletionsOptions(apiKey: "test", httpClient: client)).result()
+    #expect(result.stopReason == .toolUse)
+    #expect(try completions085Thinking(result).thinking == "")
+    let expectedDetails = expected.map { $0.mapValues(AnyCodable.init) }
+    #expect(try completions085Details(result) == expectedDetails)
+    let replay = try await completions085AssistantPayload(result)
+    let details = try #require(replay["reasoning_details"] as? [[String: Any]])
+    #expect(details.map { $0.mapValues(AnyCodable.init) } == expectedDetails)
+}
+
+// v1.8.0 openai-completions-reasoning-details.test.ts:256, preserves a signature delivered in a text-less reasoning.text delta.
+@Test func completionsPreservesLateReasoningSignature() async throws {
+    let text: [String: Any] = ["type": "reasoning.text", "text": "I should call the read tool.", "index": 0]
+    let signature: [String: Any] = ["type": "reasoning.text", "signature": "sha256:late-signature",
+                                     "format": "anthropic-claude-v1", "index": 0]
+    try await expectStreamedReasoningReplay([text, signature], expected: [text.merging(signature) { first, _ in first }])
+}
+
+// v1.8.0 openai-completions-reasoning-details.test.ts:298, normalizes standalone signature-only reasoning.text deltas with null or missing text.
+@Test(arguments: [false, true]) func completionsNormalizesStandaloneReasoningSignature(nullText: Bool) async throws {
+    var delta: [String: Any] = ["type": "reasoning.text", "signature": "sha256:standalone-signature",
+                                "format": "anthropic-claude-v1", "index": 0]
+    if nullText { delta["text"] = NSNull() }
+    var expected = delta
+    expected["text"] = ""
+    try await expectStreamedReasoningReplay([delta], expected: [expected])
+}
+
+// v1.8.0 openai-completions-reasoning-details.test.ts:328, keeps reasoning.text entries with different indexes separate so both signatures survive.
+@Test func completionsPreservesSeparateIndexedReasoningSignatures() async throws {
+    let first: [String: Any] = ["type": "reasoning.text", "index": 0, "text": "",
+                                "signature": "S0", "format": "anthropic-claude-v1"]
+    let second: [String: Any] = ["type": "reasoning.text", "index": 1, "text": "Checking the calendar.",
+                                 "format": "anthropic-claude-v1"]
+    let signed: [String: Any] = ["type": "reasoning.text", "index": 1, "signature": "S1", "format": "anthropic-claude-v1"]
+    var expectedSecond = second
+    expectedSecond["signature"] = "S1"
+    try await expectStreamedReasoningReplay([first, second, signed], expected: [first, expectedSecond])
+}
+
+@Test func completionsMergesAdjacentDetailsWithoutAnIndex() async throws {
+    let deltas: [[String: Any]] = [
+        ["type": "reasoning.text", "text": "A", "signature": "first"],
+        ["type": "reasoning.text", "text": "B", "index": 1, "signature": "second"],
+        ["type": "reasoning.summary", "summary": "C", "index": 1],
+        ["type": "reasoning.summary", "summary": "D"],
+        ["type": "reasoning.summary", "summary": "E", "index": 2],
+        ["type": "reasoning.encrypted", "data": "one", "index": 2],
+        ["type": "reasoning.encrypted", "data": "two", "index": 2],
+    ]
+    let expected: [[String: Any]] = [
+        ["type": "reasoning.text", "text": "AB", "index": 1, "signature": "first"],
+        ["type": "reasoning.summary", "summary": "CD", "index": 1],
+    ] + deltas.suffix(3)
+    try await expectStreamedReasoningReplay(deltas, expected: expected)
+}
+
+@Test func completionsChecksSignatureOnlyDetailsOnStreamAndReplay() {
+    let invalid: [[String: Any]] = [
+        ["type": "reasoning.text", "text": 1, "signature": "S"],
+        ["type": "reasoning.text", "text": NSNull(), "signature": ""],
+        ["type": "reasoning.text", "signature": 1],
+        ["type": "reasoning.text", "signature": "S", "index": true],
+        ["type": "reasoning.text", "signature": "S", "id": 1],
+        ["type": "reasoning.text", "signature": "S", "format": NSNull()],
+    ]
+    for delta in invalid {
+        #expect(parseOpenAIReasoningDetail(delta) == nil)
+    }
+    #expect(decodeThinkingSignature(#"[{"type":"reasoning.text","signature":"S"}]"#) == nil)
+    #expect(decodeThinkingSignature(#"[{"type":"reasoning.text","text":null,"signature":"S"}]"#) == nil)
+}
+
+@Test func completionsReplaysLegacyFieldOfFirstNonblankThinkingBlock() async throws {
+    let model = completions085Model()
+    let result = AssistantMessage(content: [
+        .thinking(ThinkingContent(thinking: "\u{FEFF}", thinkingSignature: "reasoning")),
+        .thinking(ThinkingContent(thinking: "\u{0085}", thinkingSignature: "reasoning_text")),
+        .text(TextContent(text: "\u{0085}")),
+    ], api: model.api, provider: model.provider, model: model.id,
+        usage: Usage(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0), stopReason: .stop)
+    let payload = try await completions085AssistantPayload(result)
+    #expect(payload["reasoning"] == nil)
+    #expect(payload["content"] as? String == "\u{0085}")
+    #expect(payload["reasoning_text"] as? String == "\u{0085}")
+}
+
 @Test(.timeLimit(.minutes(1))) func completions085PreservesEncryptedReasoningInThinkingSignature() async throws {
     let detail: [String: Any] = ["type": "reasoning.encrypted", "id": "call_1", "data": "encrypted-signature"]
     let frames = try completions085Frame(["reasoning_details": [detail]]) + completions085ToolFrame() + completions085Frame([:], finish: "tool_calls")

@@ -17,23 +17,16 @@ func applyOpenRouterNativeFinishReason(
     }
 }
 
-// OpenRouter can report an upstream failure as finish_reason "stop". This
-// allowlist accepts native reasons that indicate a clean stop.
-private let cleanOpenRouterNativeStopReasons: Set<String> = [
-    "stop", "end_turn", "stop_sequence", "eos", "complete", "completed",
-    "pause_turn", "compaction", "end_of_stream",
-]
-
-/// Make an empty failed stop retryable. Thinking is not visible output.
+/// Flag a malformed response if it has no text or tool call to show.
 func flagOpenRouterEmptyStop(_ message: inout AssistantMessage, nativeReason: String) {
     guard message.stopReason == .stop,
-          !cleanOpenRouterNativeStopReasons.contains(nativeReason.lowercased()) else { return }
+          nativeReason.lowercased() == "malformed_response" else { return }
     let hasVisibleOutput = message.content.contains { block in
         switch block {
         case .toolCall:
             return true
         case .text(let text):
-            return !text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return !trimJavaScriptWhitespace(text.text).isEmpty
         default:
             return false
         }
@@ -42,5 +35,4 @@ func flagOpenRouterEmptyStop(_ message: inout AssistantMessage, nativeReason: St
     message.stopReason = .error
     message.errorMessage = "OpenRouter returned an empty response (native_finish_reason: \(nativeReason))"
 }
-import Foundation
 
