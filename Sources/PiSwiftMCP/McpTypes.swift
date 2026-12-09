@@ -11,6 +11,33 @@ public enum McpProtocolVersion: String, CaseIterable, Sendable {
     case v2024_11_05 = "2024-11-05"
 }
 
+/// Select the opening request (tag `protocol/types.ts:17–22`: `"auto" | "2026-07-28"`).
+/// A legacy connection offers its configured protocol version.
+public enum McpProtocolMode: String, Sendable {
+    /// Send initialize first. Try discovery if the server rejects initialize.
+    case auto
+    /// Start with server/discover on revision 2026-07-28.
+    case stateless20260728 = "2026-07-28"
+}
+
+public enum McpLoggingLevel: String, Sendable, CaseIterable {
+    case debug, info, notice, warning, error, critical, alert, emergency
+}
+
+/// Both errors from an automatic connection attempt that received an initialize rejection.
+public struct McpInitializeRejectedError: LocalizedError, Sendable {
+    public let message: String
+    public let rejection: any Error
+    public let discoverError: any Error
+    public var errorDescription: String? { message }
+
+    public init(message: String, rejection: any Error, discoverError: any Error) {
+        self.message = message
+        self.rejection = rejection
+        self.discoverError = discoverError
+    }
+}
+
 public struct McpImplementation: Codable, Sendable, Equatable {
     public var name: String
     public var version: String

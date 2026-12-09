@@ -229,16 +229,22 @@ struct TransportTests {
     }
 }
 
-private struct FixtureRequest: Sendable {
+struct FixtureRequest: Sendable {
     let method: String
     let headers: [String: String]
     let body: String
 }
 
-private struct FixtureReply: Sendable {
+struct FixtureReply: Sendable {
+    enum Hold: Sendable {
+        case beforeHeaders, afterBody
+    }
+
     let status: Int
     let headers: [String: String]
     let body: String
+    var hold: Hold?
+    var onPeerClose: (@Sendable () async -> Void)?
 
     init(_ status: Int, headers: [String: String] = [:], body: String = "") {
         self.status = status
@@ -314,7 +320,7 @@ private actor RotatingAuthProvider: McpAuthProvider {
     }
 }
 
-private actor LoopbackHTTPServer {
+actor LoopbackHTTPServer {
     private let listener: NWListener
     private let handler: @Sendable (FixtureRequest) async -> FixtureReply
     private var readyWaiter: CheckedContinuation<Void, Never>?
@@ -359,11 +365,22 @@ private actor LoopbackHTTPServer {
         case 405: "Method Not Allowed"
         default: "Error"
         }
-        var response = "HTTP/1.1 \(reply.status) \(reason)\r\nContent-Length: \(reply.body.utf8.count)\r\nConnection: close\r\n"
+        var response = "HTTP/1.1 \(reply.status) \(reason)\r\nConnection: close\r\n"
+        if reply.hold == nil { response += "Content-Length: \(reply.body.utf8.count)\r\n" }
         for (key, value) in reply.headers { response += "\(key): \(value)\r\n" }
         response += "\r\n\(reply.body)"
-        await withCheckedContinuation { continuation in
-            connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in continuation.resume() })
+        if reply.hold != .beforeHeaders {
+            await withCheckedContinuation { continuation in
+                connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in continuation.resume() })
+            }
+        }
+        if reply.hold != nil {
+            let closed = await withCheckedContinuation { continuation in
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, complete, error in
+                    continuation.resume(returning: complete || error != nil)
+                }
+            }
+            if closed { await reply.onPeerClose?() }
         }
         connection.cancel()
     }
@@ -384,7 +401,7 @@ private actor LoopbackHTTPServer {
             let method = lines[0].split(separator: " ").first.map(String.init) ?? ""
             var headers: [String: String] = [:]
             for line in lines.dropFirst() {
-                let parts = line.split(separator: ":", maxSplits: 1)
+                let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
                 if parts.count == 2 { headers[String(parts[0]).lowercased()] = parts[1].trimmingCharacters(in: .whitespaces) }
             }
             let length = Int(headers["content-length"] ?? "0") ?? 0

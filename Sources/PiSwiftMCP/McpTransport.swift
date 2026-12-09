@@ -10,20 +10,24 @@ import Darwin
 /// The largest JSON-RPC message accepted by the upstream MCP transports.
 public let mcpDefaultMaxMessageBytes = 16 * 1024 * 1024
 
-public struct McpTransportSendOptions: Sendable {
-    /// Cancel this token when the sender stops waiting for a reply. A transport
-    /// must then prevent a later dispatch or retry. This does not stop work for
-    /// a message that was already sent.
-    public var signal: CancellationToken?
+public let STATELESS_PROTOCOL_VERSION = "2026-07-28"
 
-    public init(signal: CancellationToken? = nil) {
+public struct McpTransportSendOptions: Sendable {
+    /// Cancel this token to stop dispatch and retries. Stateless HTTP also
+    /// closes the POST or its response stream.
+    public var signal: CancellationToken?
+    public var headers: [String: String]
+
+    public init(signal: CancellationToken? = nil, headers: [String: String] = [:]) {
         self.signal = signal
+        self.headers = headers
     }
 }
 
 /// A pull-based transport. Framing is transport-specific: stdio uses newline
 /// delimiters; HTTP sends a single JSON value in each request body.
 public protocol McpTransport: Sendable {
+    var sendsHeaders: Bool { get }
     func start() async throws
     func send(_ data: Data) async throws
     func send(_ data: Data, options: McpTransportSendOptions) async throws
@@ -33,6 +37,7 @@ public protocol McpTransport: Sendable {
 }
 
 public extension McpTransport {
+    var sendsHeaders: Bool { false }
     func start() async throws {}
     func setProtocolVersion(_ version: String) async {}
 
@@ -69,10 +74,33 @@ public struct McpHTTPError: Error, Sendable, Equatable {
     }
 }
 
-public struct McpAuthRequiredError: Error, Sendable, Equatable {
+/// A stateless JSON-RPC error with server data or a code outside the Swift Int range.
+public struct McpRPCResponseError: LocalizedError, Sendable, Equatable, Codable {
+    public let code: Double
+    public let message: String
+    public let data: AnyCodable?
+
+    public init(code: Double, message: String, data: AnyCodable? = nil) {
+        self.code = code
+        self.message = message
+        self.data = data
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        code = try values.decode(Double.self, forKey: .code)
+        message = try values.decode(String.self, forKey: .message)
+        data = values.contains(.data) ? try values.decode(AnyCodable.self, forKey: .data) : nil
+    }
+
+    public var errorDescription: String? { message }
+}
+
+public struct McpAuthRequiredError: LocalizedError, Sendable, Equatable {
     public let status: Int
     public let body: String
     public let wwwAuthenticate: String?
+    public var errorDescription: String? { "MCP server requires authentication" }
 
     public init(status: Int, body: String, wwwAuthenticate: String?) {
         self.status = status

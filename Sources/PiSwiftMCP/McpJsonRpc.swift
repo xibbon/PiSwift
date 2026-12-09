@@ -74,6 +74,17 @@ public struct JsonRpcResponse: Codable, Sendable {
     public var error: JsonRpcError?
 }
 
+extension JsonRpcResponse {
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        jsonrpc = try values.decode(String.self, forKey: .jsonrpc)
+        id = try values.decodeIfPresent(JsonRpcId.self, forKey: .id)
+        // A JSON null is a result. Only an absent key means no result.
+        result = values.contains(.result) ? try values.decode(AnyCodable.self, forKey: .result) : nil
+        error = try values.decodeIfPresent(JsonRpcError.self, forKey: .error)
+    }
+}
+
 public typealias JsonRpcServerRequest = JsonRpcRequest
 
 public struct JsonRpcServerResponse: Codable, Sendable {
@@ -100,6 +111,13 @@ public struct JsonRpcError: Codable, Sendable {
 
     public init(code: Int, message: String, data: AnyCodable? = nil) {
         self.code = code; self.message = message; self.data = data
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        code = try values.decode(Int.self, forKey: .code)
+        message = try values.decode(String.self, forKey: .message)
+        data = values.contains(.data) ? try values.decode(AnyCodable.self, forKey: .data) : nil
     }
 }
 

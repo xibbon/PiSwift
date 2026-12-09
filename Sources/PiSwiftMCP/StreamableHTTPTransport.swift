@@ -1,4 +1,5 @@
 import Foundation
+import PiSwiftAI
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -17,6 +18,7 @@ public struct McpHTTPReconnectOptions: Sendable {
 
 /// MCP Streamable HTTP with optional GET notifications and event-ID resume.
 public actor StreamableHTTPTransport: McpSessionAwareTransport {
+    public nonisolated let sendsHeaders = true
     private let url: URL
     private let headers: [String: String]
     private let session: URLSession
@@ -59,7 +61,16 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
 
     public var sessionID: String? { sessionIdentifier }
     public func hasSessionIdentifier() -> Bool { sessionIdentifier != nil }
-    public func setProtocolVersion(_ version: String) async { protocolVersion = version }
+    private var isStateless: Bool { protocolVersion == STATELESS_PROTOCOL_VERSION }
+
+    public func setProtocolVersion(_ version: String) async {
+        protocolVersion = version
+        if isStateless {
+            sessionIdentifier = nil
+            getTask?.cancel()
+            getTask = nil
+        }
+    }
 
     public func send(_ data: Data) async throws {
         try await send(data, options: .init())
@@ -89,10 +100,16 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
 
     private func performSend(_ data: Data, options: McpTransportSendOptions) async throws {
         try checkOpen()
-        let info = try Self.messageInfo(data)
-        let (bytes, response) = try await authorizedRequest(method: "POST", accept: "application/json, text/event-stream", body: data, options: options)
+        let info = try JSONDecoder().decode(OutgoingMessageInfo.self, from: data)
+        if isStateless, info.id == nil, info.method == "notifications/cancelled" { return }
+        let statelessRequest = isStateless && info.isRequest
+        let (bytes, response) = try await authorizedRequest(
+            method: "POST", accept: "application/json, text/event-stream", body: data,
+            options: options, statelessRequest: statelessRequest ? info : nil
+        )
         try await withTaskCancellationHandler {
-            try await handleSendResponse(bytes, response: response, info: info)
+            try await handleSendResponse(bytes, response: response, info: info,
+                                         statelessRequest: statelessRequest, options: options)
         } onCancel: {
             bytes.task.cancel()
         }
@@ -101,16 +118,36 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
     private func handleSendResponse(
         _ bytes: URLSession.AsyncBytes,
         response: HTTPURLResponse,
-        info: (id: JsonRpcId?, method: String?)
+        info: OutgoingMessageInfo,
+        statelessRequest: Bool,
+        options: McpTransportSendOptions
     ) async throws {
+        let signal = statelessRequest ? options.signal : nil
+        let stopObserving = signal?.onCancel { bytes.task.cancel() }
         var streamOwnsResponse = false
-        defer { if !streamOwnsResponse { bytes.task.cancel() } }
+        defer {
+            if !streamOwnsResponse {
+                stopObserving?()
+                bytes.task.cancel()
+            }
+        }
         try checkOpen()
+        if signal?.isCancelled == true { throw McpError.aborted }
+        if statelessRequest, let id = info.id, (400..<500).contains(response.statusCode), response.statusCode != 401 {
+            let body = await errorBody(bytes)
+            try checkOpen()
+            if signal?.isCancelled == true { throw McpError.aborted }
+            guard let error = mcpHTTPResponseError(in: body) else {
+                throw Self.httpError(status: response.statusCode, body: body, stateless: true)
+            }
+            enqueue(try JSONEncoder().encode(McpStatelessErrorResponse(id: id, error: error)))
+            return
+        }
         try await check(response: response, bytes: bytes)
         try checkOpen()
         captureSession(response)
 
-        if info.id == nil {
+        if info.id == nil || (isStateless && info.method == nil) {
             // Notifications and client responses have no reply. The server may
             // acknowledge them with an empty 202 body.
             if info.method == "notifications/initialized" { startGetStreamIfNeeded() }
@@ -123,6 +160,7 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         if type == "application/json" {
             let body = try await readJSONBody(bytes)
             try checkOpen()
+            if signal?.isCancelled == true { throw McpError.aborted }
             try enqueueJSON(body)
             return
         }
@@ -130,7 +168,8 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
             let taskID = UUID()
             let requestID = info.id
             responseTasks[taskID] = Task { [weak self] in
-                await self?.consumeResponseStream(bytes, requestID: requestID)
+                defer { stopObserving?() }
+                await self?.consumeResponseStream(bytes, requestID: requestID, options: options)
                 await self?.removeResponseTask(taskID)
             }
             streamOwnsResponse = true
@@ -200,35 +239,45 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         }
     }
 
-    private func applyHeaders(to request: inout URLRequest, accept: String? = nil, lastEventID: String? = nil) async throws -> String? {
-        let token = try await authProvider?.token()
-        lastToken = token
-        applyFixedHeaders(to: &request, token: token, accept: accept, lastEventID: lastEventID)
-        return token
-    }
-
-    private func applyFixedHeaders(to request: inout URLRequest, token: String?, accept: String? = nil, lastEventID: String? = nil) {
+    private func applyFixedHeaders(
+        to request: inout URLRequest, token: String?, accept: String? = nil, lastEventID: String? = nil,
+        extra: [String: String] = [:], statelessRequest: OutgoingMessageInfo? = nil
+    ) {
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         if let accept { request.setValue(accept, forHTTPHeaderField: "Accept") }
+        if let statelessRequest {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            for (key, value) in extra { request.setValue(value, forHTTPHeaderField: key) }
+            request.setValue(statelessRequest.method, forHTTPHeaderField: "Mcp-Method")
+            if let name = statelessRequest.name {
+                request.setValue(mcpEncodedHeaderValue(name), forHTTPHeaderField: "Mcp-Name")
+            }
+        }
         if let sessionIdentifier { request.setValue(sessionIdentifier, forHTTPHeaderField: "Mcp-Session-Id") }
         if let protocolVersion { request.setValue(protocolVersion, forHTTPHeaderField: "MCP-Protocol-Version") }
         if let lastEventID { request.setValue(lastEventID, forHTTPHeaderField: "Last-Event-ID") }
         if let token, !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
     }
 
-    private func authorizedRequest(method: String, accept: String, body: Data? = nil, lastEventID: String? = nil, options: McpTransportSendOptions = .init()) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+    private func authorizedRequest(
+        method: String, accept: String, body: Data? = nil, lastEventID: String? = nil,
+        options: McpTransportSendOptions = .init(), statelessRequest: OutgoingMessageInfo? = nil
+    ) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
         for attempt in 0...1 {
             try checkOpen()
             var request = URLRequest(url: url)
             request.httpMethod = method
             request.httpBody = body
             if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-            let token = try await applyHeaders(to: &request, accept: accept, lastEventID: lastEventID)
+            let token = try await authProvider?.token()
+            lastToken = token
+            applyFixedHeaders(to: &request, token: token, accept: accept, lastEventID: lastEventID,
+                              extra: options.headers, statelessRequest: statelessRequest)
             try checkOpen()
-            // This token stops future dispatch only. Do not attach it to the
-            // HTTP task or to shared authorization recovery.
             guard options.signal?.isCancelled != true else { throw McpError.aborted }
-            let (bytes, response) = try await session.bytes(for: request)
+            // Cancel only this fetch. Another caller can still need the token refresh.
+            let signal = statelessRequest == nil ? nil : options.signal
+            let (bytes, response) = try await fetch(request, signal: signal)
             do { try checkOpen() }
             catch { bytes.task.cancel(); throw error }
             guard let response = response as? HTTPURLResponse else {
@@ -236,7 +285,8 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
                 throw McpTransportError.invalidResponse("Non-HTTP response")
             }
             let challenge = response.value(forHTTPHeaderField: "WWW-Authenticate")
-            let needsAuth = response.statusCode == 401 || (response.statusCode == 403 && challenge?.range(of: "insufficient_scope", options: .caseInsensitive) != nil)
+            let needsAuth = response.statusCode == 401 || (response.statusCode == 403 &&
+                Self.requiresScope(challenge: challenge, stateless: isStateless))
             if attempt == 0, needsAuth, let authProvider {
                 // Upstream discards the rejected response before the next fetch.
                 defer { bytes.task.cancel() }
@@ -252,21 +302,66 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         throw McpTransportError.invalidResponse("Authorization retry did not return a response")
     }
 
+    private static func requiresScope(challenge: String?, stateless: Bool) -> Bool {
+        guard let challenge else { return false }
+        if stateless {
+            return challenge.range(of: #"(?:^|[\s,])error="?insufficient_scope"?"#,
+                                   options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        return challenge.range(of: "insufficient_scope", options: .caseInsensitive) != nil
+    }
+
+    private func fetch(_ request: URLRequest, signal: CancellationToken?) async throws -> (URLSession.AsyncBytes, URLResponse) {
+        guard let signal else { return try await session.bytes(for: request) }
+        let fetchTask = Task { [session] in
+            try Task.checkCancellation()
+            return try await session.bytes(for: request)
+        }
+        let stopObserving = signal.onCancel { fetchTask.cancel() }
+        defer { stopObserving() }
+        do {
+            return try await withTaskCancellationHandler {
+                try await fetchTask.value
+            } onCancel: {
+                fetchTask.cancel()
+            }
+        } catch {
+            if signal.isCancelled { throw McpError.aborted }
+            throw error
+        }
+    }
+
     private func check(response: HTTPURLResponse, bytes: URLSession.AsyncBytes) async throws {
         guard !(200..<300).contains(response.statusCode) else { return }
-        let data = (try? await readErrorBody(bytes)) ?? Data()
+        let body = await errorBody(bytes)
         try checkOpen()
-        let body = String(decoding: data, as: UTF8.self)
         if response.statusCode == 401 {
             throw McpAuthRequiredError(status: 401, body: body, wwwAuthenticate: response.value(forHTTPHeaderField: "WWW-Authenticate"))
         }
         if response.statusCode == 404, sessionIdentifier != nil { throw McpSessionExpiredError(body: body) }
-        let snippet = String(body.prefix(500))
-        let message = "MCP HTTP request failed with status \(response.statusCode)\(snippet.isEmpty ? "" : ": \(snippet)")"
-        throw McpHTTPError(status: response.statusCode, body: body, message: message)
+        throw Self.httpError(status: response.statusCode, body: body, stateless: isStateless)
+    }
+
+    // ECMAScript WhiteSpace and LineTerminator, used by String.trim().
+    private static let errorWhitespace = CharacterSet(charactersIn:
+        "\u{0009}\u{000A}\u{000B}\u{000C}\u{000D}\u{0020}\u{00A0}\u{1680}" +
+        "\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}"
+    ).union(CharacterSet(charactersIn: "\u{2000}"..."\u{200A}"))
+
+    private static func httpError(status: Int, body: String, stateless: Bool) -> McpHTTPError {
+        let snippet: String
+        if stateless {
+            let text = body.trimmingCharacters(in: errorWhitespace)
+            snippet = text.utf16.count > 500 ? String(decoding: text.utf16.prefix(497), as: UTF16.self) + "..." : text
+        } else {
+            snippet = String(body.prefix(500))
+        }
+        let message = "MCP HTTP request failed with status \(status)\(snippet.isEmpty ? "" : ": \(snippet)")"
+        return McpHTTPError(status: status, body: body, message: message)
     }
 
     private func captureSession(_ response: HTTPURLResponse) {
+        guard !isStateless else { return }
         if let identifier = response.value(forHTTPHeaderField: "Mcp-Session-Id"), !identifier.isEmpty {
             sessionIdentifier = identifier
         }
@@ -284,24 +379,25 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         return body
     }
 
-    private func readErrorBody(_ bytes: URLSession.AsyncBytes) async throws -> Data {
-        try await withTaskCancellationHandler {
+    private func errorBody(_ bytes: URLSession.AsyncBytes) async -> String {
+        let data = try? await withTaskCancellationHandler {
             var body = Data()
             for try await byte in bytes {
+                body.append(byte)
                 if body.count == 8 * 1024 {
                     bytes.task.cancel()
                     break
                 }
-                body.append(byte)
             }
             return body
         } onCancel: {
             bytes.task.cancel()
         }
+        return String(decoding: data ?? Data(), as: UTF8.self)
     }
 
     private func startGetStreamIfNeeded() {
-        guard openGetStream, getTask == nil, !closed else { return }
+        guard !isStateless, openGetStream, getTask == nil, !closed else { return }
         getTask = Task { [weak self] in await self?.runGetStream() }
     }
 
@@ -334,7 +430,8 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         }
     }
 
-    private func consumeResponseStream(_ initialBytes: URLSession.AsyncBytes, requestID: JsonRpcId?) async {
+    private func consumeResponseStream(_ initialBytes: URLSession.AsyncBytes, requestID: JsonRpcId?,
+                                       options: McpTransportSendOptions) async {
         defer { initialBytes.task.cancel() }
         var cursor = SSECursor()
         var bytes: URLSession.AsyncBytes? = initialBytes
@@ -352,14 +449,17 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
                     if !Self.isRetryable(error) { break }
                 }
             }
-            guard let lastID = cursor.lastEventID, attempts < reconnect.maxRetries else { break }
+            guard !isStateless, options.signal?.isCancelled != true,
+                  let lastID = cursor.lastEventID, attempts < reconnect.maxRetries else { break }
             if cursor.received { attempts = 0 }
             cursor.received = false
             let delay = reconnectDelay(attempt: attempts, serverDelay: cursor.retry)
             attempts += 1
             do {
                 try await Task.sleep(for: delay)
-                let (next, response) = try await authorizedRequest(method: "GET", accept: "text/event-stream", lastEventID: lastID)
+                guard !isStateless else { break }
+                let (next, response) = try await authorizedRequest(method: "GET", accept: "text/event-stream",
+                                                                   lastEventID: lastID, options: options)
                 if response.statusCode == 405 { next.task.cancel(); break }
                 do {
                     try await check(response: response, bytes: next)
@@ -373,7 +473,7 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
                 bytes = nil
             }
         }
-        guard !closed, !Task.isCancelled, let requestID else { return }
+        guard !closed, !Task.isCancelled, options.signal?.isCancelled != true, let requestID else { return }
         let reason = failure.map { String(describing: $0) } ?? "stream ended without a response"
         let message: [String: Any] = [
             "jsonrpc": "2.0", "id": Self.idValue(requestID),
@@ -466,6 +566,8 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         guard let dictionary = object as? [String: Any] else { return false }
         enqueue(data)
         if let responseID,
+           dictionary["method"] == nil,
+           dictionary["result"] != nil || dictionary["error"] != nil,
            let id = try? JSONDecoder().decode(SSEMessageID.self, from: data).id {
             return id.normalizedOwnRequestID == responseID.normalizedOwnRequestID
         }
@@ -488,11 +590,6 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
         response.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
     }
 
-    private static func messageInfo(_ data: Data) throws -> (id: JsonRpcId?, method: String?) {
-        let info = try JSONDecoder().decode(OutgoingMessageInfo.self, from: data)
-        return (info.id, info.method)
-    }
-
     private static func idValue(_ id: JsonRpcId) -> Any {
         switch id {
         case .integer(let value): value
@@ -505,6 +602,28 @@ public actor StreamableHTTPTransport: McpSessionAwareTransport {
 private struct OutgoingMessageInfo: Decodable {
     let id: JsonRpcId?
     let method: String?
+    let name: String?
+
+    var isRequest: Bool { id != nil && method != nil }
+
+    private enum CodingKeys: CodingKey { case id, method, params }
+    private enum ParamKeys: CodingKey { case name, uri }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decodeIfPresent(JsonRpcId.self, forKey: .id)
+        method = try values.decodeIfPresent(String.self, forKey: .method)
+        let key: ParamKeys
+        switch method {
+        case "tools/call", "prompts/get": key = .name
+        case "resources/read": key = .uri
+        default:
+            name = nil
+            return
+        }
+        let params = try? values.nestedContainer(keyedBy: ParamKeys.self, forKey: .params)
+        name = try? params?.decode(String.self, forKey: key)
+    }
 }
 
 private struct SSEMessageID: Decodable {

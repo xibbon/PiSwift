@@ -41,6 +41,7 @@ public typealias McpRootsProvider = @Sendable () async -> [McpRoot]
 private struct PendingRequest: Sendable {
     let continuation: CheckedContinuation<AnyCodable?, any Error>
     let dispatchSignal: CancellationToken
+    let stateless: Bool
     let method: String
     let timeoutMs: Int?
     let legacyTimeout: Bool
@@ -65,13 +66,18 @@ public actor McpClient {
     private var roots: [McpRoot]?
     private let rootsProvider: McpRootsProvider?
     private let requestedProtocolVersion: McpProtocolVersion
+    private let protocolMode: McpProtocolMode
+    private let logLevel: McpLoggingLevel?
+    private let openingTimeoutMs: Int
+    private let usesLegacyOpeningTimeoutError: Bool
+    private var stateless = false
     private var incomingTasks: [JsonRpcId: Task<Void, Never>] = [:]
     private let clientInfo: McpImplementation
     private let requestTimeoutMs: Int?
     private let serverRequestHandler: McpServerRequestHandler?
     private let serverNotificationHandler: McpServerNotificationHandler?
     private let connectionClosedHandler: (@Sendable () async -> Void)?
-    private let capabilities: McpClientCapabilities
+    private var capabilities: McpClientCapabilities
 
     public init(
         connectionID: UUID = UUID(),
@@ -83,10 +89,15 @@ public actor McpClient {
         roots: [McpRoot]? = nil,
         clientInfo: McpImplementation = McpImplementation(name: "pi", version: "1.0.0"),
         protocolVersion: McpProtocolVersion = .v2025_11_25,
-        rootsProvider: McpRootsProvider? = nil
+        rootsProvider: McpRootsProvider? = nil,
+        protocolMode: McpProtocolMode = .auto,
+        logLevel: McpLoggingLevel? = nil,
+        connectTimeoutMs: Int? = nil
     ) {
         self.connectionID = connectionID
         self.requestTimeoutMs = requestTimeoutMs.flatMap { $0 > 0 ? $0 : nil }
+        self.openingTimeoutMs = connectTimeoutMs ?? requestTimeoutMs ?? 30_000
+        self.usesLegacyOpeningTimeoutError = connectTimeoutMs == nil
         self.serverRequestHandler = serverRequestHandler
         self.serverNotificationHandler = serverNotificationHandler
         self.connectionClosedHandler = connectionClosedHandler
@@ -94,6 +105,8 @@ public actor McpClient {
         self.roots = roots
         self.clientInfo = clientInfo
         self.requestedProtocolVersion = protocolVersion
+        self.protocolMode = protocolMode
+        self.logLevel = logLevel
         self.rootsProvider = rootsProvider
     }
 
@@ -104,46 +117,79 @@ public actor McpClient {
             throw McpError.connectionFailed("MCP client is already connected or closed")
         }
         self.transport = transport
+        if roots != nil || rootsProvider != nil { capabilities.roots = true }
 
         do {
             try await transport.start()
+            guard !isClosed else { throw McpError.connectionClosed }
 
             receiveTask = Task { [weak self] in
                 await self?.receiveLoop()
             }
 
-            var advertised = capabilities.value
-            if roots != nil || rootsProvider != nil { advertised["roots"] = advertised["roots"] ?? [String: Any]() }
-            let initResult = try await sendRequest("initialize", params: AnyCodable([
-                "protocolVersion": requestedProtocolVersion.rawValue,
-                "capabilities": advertised,
-                "clientInfo": ["name": clientInfo.name, "version": clientInfo.version],
-            ] as [String: Any]))
-
-            guard let resultDict = initResult?.value as? [String: Any] else {
-                throw McpError.initializationFailed("Invalid MCP initialize result")
-            }
-            // Legacy PiMCPAdapter fixtures omit these fields. Explicit unsupported
-            // versions are still rejected. Upstream requires all fields.
-            let selectedVersion = resultDict["protocolVersion"] as? String ?? "2024-11-05"
-            guard SUPPORTED_PROTOCOL_VERSIONS.contains(selectedVersion) else {
-                throw McpError.initializationFailed("MCP server selected unsupported protocol version \(selectedVersion)")
-            }
-            negotiatedVersion = selectedVersion
-            serverCapabilities = AnyCodable(resultDict["capabilities"] ?? [String: Any]())
-            serverInfo = AnyCodable(resultDict["serverInfo"] ?? ["name": "", "version": ""])
-            instructions = resultDict["instructions"] as? String
-            await transport.setProtocolVersion(selectedVersion)
-
-            let notification = JsonRpcNotification(method: "notifications/initialized")
-            try await transport.send(JsonRpc.encodeNotificationToLine(notification))
+            let result = try await openConnection(transport)
+            guard !isClosed else { throw McpError.connectionClosed }
+            negotiatedVersion = result.version
+            serverCapabilities = result.capabilities
+            serverInfo = result.serverInfo
+            instructions = result.instructions
         } catch {
             await close()
             throw error
         }
     }
 
+    private var clientIdentity: [String: String] {
+        var identity = ["name": clientInfo.name, "version": clientInfo.version]
+        identity["title"] = clientInfo.title
+        return identity
+    }
+
+    private func openConnection(_ transport: any McpTransport) async throws -> McpConnectionResult {
+        if protocolMode == .stateless20260728 {
+            return try await discover(transport, timeoutMs: openingTimeoutMs)
+        }
+        let result: McpConnectionResult
+        do {
+            let params = AnyCodable([
+                "protocolVersion": requestedProtocolVersion.rawValue,
+                "capabilities": capabilities.value,
+                "clientInfo": clientIdentity,
+            ] as [String: Any])
+            let value = try await openingRequest("initialize", params: params, timeoutMs: openingTimeoutMs)
+            result = try McpConnectionResult.initialize(value)
+        } catch {
+            guard protocolMode == .auto, let rejection = McpInitializeRejection(error) else { throw error }
+            let timeout = rejection == .stateless ? openingTimeoutMs : min(openingTimeoutMs, 10_000)
+            do {
+                return try await discover(transport, timeoutMs: timeout)
+            } catch let discoveryError {
+                throw rejection.failure(rejection: error, discovery: discoveryError)
+            }
+        }
+        await transport.setProtocolVersion(result.version)
+        try await notify("notifications/initialized")
+        return result
+    }
+
+    private func discover(_ transport: any McpTransport, timeoutMs: Int) async throws -> McpConnectionResult {
+        stateless = true
+        await transport.setProtocolVersion(STATELESS_PROTOCOL_VERSION)
+        let value = try await openingRequest("server/discover", params: nil, timeoutMs: timeoutMs)
+        return try McpConnectionResult.discover(value)
+    }
+
+    private func openingRequest(_ method: String, params: AnyCodable?, timeoutMs: Int) async throws -> AnyCodable? {
+        try await sendRequest(method, params: params, timeoutMs: timeoutMs,
+                              useLegacyTimeoutError: usesLegacyOpeningTimeoutError, allowConnecting: true)
+    }
+
     // MARK: - MCP Operations
+
+    /// Check that the connected server answers a request.
+    public func ping() async throws {
+        _ = try await sendRequest(stateless ? "server/discover" : "ping", params: nil)
+    }
 
     public func listTools(cursor: String? = nil) async throws -> (tools: [McpTool], nextCursor: String?) {
         var params: [String: Any] = [:]
@@ -384,7 +430,7 @@ public actor McpClient {
         }
     }
 
-    /// Optional server-provided usage instructions from the initialize result.
+    /// The instructions that the server supplied when the connection opened.
     public func serverInstructions() -> String? { instructions }
     public func negotiatedProtocolVersion() -> String? { negotiatedVersion }
     public func serverImplementation() -> AnyCodable? { serverInfo }
@@ -400,7 +446,7 @@ public actor McpClient {
     }
 
     public func notify(_ method: String, params: AnyCodable? = nil) async throws {
-        guard let transport else { throw McpError.transportClosed }
+        guard let transport, !isClosed else { throw McpError.transportClosed }
         try await transport.send(JsonRpc.encodeNotificationToLine(JsonRpcNotification(method: method, params: params)))
     }
 
@@ -444,19 +490,31 @@ public actor McpClient {
         params: AnyCodable?,
         signal: CancellationToken? = nil,
         timeoutMs: Int? = nil,
-        onProgress: McpProgressHandler? = nil
+        onProgress: McpProgressHandler? = nil,
+        useLegacyTimeoutError: Bool = false,
+        allowConnecting: Bool = false
     ) async throws -> AnyCodable? {
         guard let transport, !isClosed else { throw McpError.transportClosed }
+        // A legacy caller can send a second request while initialize is pending.
+        if !allowConnecting, negotiatedVersion == nil, stateless || protocolMode == .stateless20260728 {
+            throw McpError.connectionFailed("MCP client is connecting")
+        }
         if signal?.isCancelled == true { throw CancellationError() }
         try Task.checkCancellation()
 
         let id = JsonRpcId.integer(nextId)
         nextId += 1
         var requestParams = params
-        if onProgress != nil {
+        if stateless || onProgress != nil {
             var object = params?.value as? [String: Any] ?? [:]
             var meta = object["_meta"] as? [String: Any] ?? [:]
-            meta["progressToken"] = nextId - 1
+            if stateless {
+                meta["io.modelcontextprotocol/protocolVersion"] = STATELESS_PROTOCOL_VERSION
+                meta["io.modelcontextprotocol/clientInfo"] = clientIdentity
+                meta["io.modelcontextprotocol/clientCapabilities"] = capabilities.value
+                if let logLevel { meta["io.modelcontextprotocol/logLevel"] = logLevel.rawValue }
+            }
+            if onProgress != nil { meta["progressToken"] = nextId - 1 }
             object["_meta"] = meta
             requestParams = AnyCodable(object)
         }
@@ -473,9 +531,10 @@ public actor McpClient {
                 pendingRequests[id] = PendingRequest(
                     continuation: continuation,
                     dispatchSignal: dispatchSignal,
+                    stateless: stateless,
                     method: method,
                     timeoutMs: effectiveTimeout,
-                    legacyTimeout: timeoutMs == nil,
+                    legacyTimeout: timeoutMs == nil || useLegacyTimeoutError,
                     onProgress: onProgress,
                     timer: nil,
                     signalWatcher: nil
@@ -581,7 +640,12 @@ public actor McpClient {
                 guard let id = response.id?.normalizedOwnRequestID,
                       let entry = takePendingRequest(id) else { return }
                 if let error = response.error {
-                    entry.continuation.resume(throwing: McpError.rpcError(code: error.code, message: error.message))
+                    if entry.stateless, let data = error.data {
+                        entry.continuation.resume(throwing: McpRPCResponseError(
+                            code: Double(error.code), message: error.message, data: data))
+                    } else {
+                        entry.continuation.resume(throwing: McpError.rpcError(code: error.code, message: error.message))
+                    }
                 } else {
                     entry.continuation.resume(returning: response.result)
                 }
@@ -602,8 +666,13 @@ public actor McpClient {
                 await serverNotificationHandler?(notification.method, notification.params)
             }
         } catch {
-            // Ignore malformed server notifications. Pending client requests
-            // remain active until their response, timeout, or close.
+            // The tagged client accepts numeric error codes outside the legacy Int range.
+            if let response = mcpStatelessResponseError(in: data) {
+                let id = response.id.normalizedOwnRequestID
+                if let entry = pendingRequests[id], entry.stateless || entry.method == "initialize" {
+                    failPendingRequest(id: id, error: response.error)
+                }
+            }
         }
     }
 
