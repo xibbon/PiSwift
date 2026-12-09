@@ -73,6 +73,7 @@ public func envConformanceCases(
         ("directory reader reports the end and refuses use after close", nil, EnvChecks.case6),
         ("directory reader refuses missing paths and files", nil, EnvChecks.case7),
         ("directory reader skips entries removed during enumeration", nil, EnvChecks.case8),
+        ("flushDir syncs a directory and reports file, missing and cancelled requests", nil, EnvChecks.flushDir),
     ]
     if capabilities.watch {
         checks += [
@@ -148,6 +149,14 @@ internal struct EnvChecks: Sendable {
     }
     static func code<T>(_ value: Result<T, ExecutionError>) -> ExecutionErrorCode? {
         if case .failure(let error) = value { return error.code }; return nil
+    }
+    static func flushDir(_ checks: Self) async throws {
+        try await checks.directory("dir")
+        try await checks.write("file", "data")
+        try await checks.env.flushDir("dir", context: context).get()
+        try EnvAssertions.equal(code(await checks.env.flushDir("file", context: context)), .notDirectory)
+        try EnvAssertions.equal(code(await checks.env.flushDir("missing", context: context)), .notFound)
+        try EnvAssertions.equal(code(await checks.env.flushDir("dir", context: abortedContext())), .aborted)
     }
     static func decode(_ bytes: [UInt8], offset: Int64 = 0) -> String {
         let value = offset == 0 && bytes.starts(with: [0xef, 0xbb, 0xbf]) ? Array(bytes.dropFirst(3)) : bytes

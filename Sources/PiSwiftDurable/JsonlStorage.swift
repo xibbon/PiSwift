@@ -15,6 +15,8 @@ public actor JsonlStorage: DurableStorage {
     let memory = MemoryStorage()
     var currentOnlyDocuments = Set<Int64>()
     var liveTaskSidecars = Set<Int64>()
+    // A successful directory flush confirms these sidecar names.
+    var durableSidecars = Set<String>()
     private var closed = false
     private var poisonError: JsonlStoragePoisonedError?
     private var occupied = false
@@ -29,7 +31,14 @@ public actor JsonlStorage: DurableStorage {
     public static func open(directory: String, fileSystem: any FileSystem, options: JsonlStorageOptions = .init(), context: ChordContext = .background) async throws -> JsonlStorage {
         let absolute = try jsonlFileResult(await fileSystem.absolutePath(directory, context: context), action: "path resolution")
         if !options.readOnly {
+            let missing = options.fsync
+                ? try await missingDirectories(absolute, fileSystem: fileSystem, context: context)
+                : []
             try jsonlFileResult(await fileSystem.createDir(absolute, options: .init(recursive: true), context: context), action: "directory creation")
+            for directory in missing {
+                let parent = try await parentDirectory(of: directory, fileSystem: fileSystem, context: context)
+                try jsonlFileResult(await fileSystem.flushDir(parent, context: context), action: "flush of a new directory's parent")
+            }
         }
         let main = try jsonlFileResult(await fileSystem.joinPath([absolute, "main.jsonl"], context: context), action: "path join")
         // A writer can reclaim a sidecar after recovery reads an older main file.
@@ -51,6 +60,25 @@ public actor JsonlStorage: DurableStorage {
     /// Opens or creates storage through the local file system.
     public static func open(directory: String, options: JsonlStorageOptions = .init(), context: ChordContext = .background) async throws -> JsonlStorage {
         try await open(directory: directory, fileSystem: LocalExecutionEnv(), options: options, context: context)
+    }
+
+    private static func missingDirectories(_ directory: String, fileSystem: any FileSystem, context: ChordContext) async throws -> [String] {
+        var missing: [String] = []
+        var path = directory
+        while true {
+            let exists = try jsonlFileResult(await fileSystem.exists(path, context: context), action: "directory check")
+            if exists { break }
+            missing.append(path)
+            let parent = try await parentDirectory(of: path, fileSystem: fileSystem, context: context)
+            if parent == path { break }
+            path = parent
+        }
+        return missing
+    }
+
+    private static func parentDirectory(of path: String, fileSystem: any FileSystem, context: ChordContext) async throws -> String {
+        let joined = try jsonlFileResult(await fileSystem.joinPath([path, ".."], context: context), action: "path join")
+        return try jsonlFileResult(await fileSystem.absolutePath(joined, context: context), action: "path resolution")
     }
 
     // Hold this gate across each suspension. The actor alone permits reentrant I/O.
@@ -194,6 +222,10 @@ public actor JsonlStorage: DurableStorage {
 
     func resolveFile(_ file: String, context: ChordContext) async throws -> String {
         try jsonlFileResult(await fileSystem.joinPath([directory, file], context: context), action: "path join")
+    }
+
+    func flushStorageDirectory(context: ChordContext) async throws {
+        try jsonlFileResult(await fileSystem.flushDir(directory, context: context), action: "flush of the storage directory")
     }
 }
 

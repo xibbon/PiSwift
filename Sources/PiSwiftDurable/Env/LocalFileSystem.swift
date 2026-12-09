@@ -159,6 +159,7 @@ internal enum LocalFS {
 /// Test hooks keep I/O failures and cancellation tests independent of timing.
 internal struct LocalFileIO: Sendable {
     var beforeRead: (@Sendable () async -> Void)?
+    var openDirectory: @Sendable (String, Int32) -> Int32 = { open($0, $1) }
     var fullSync: @Sendable (Int32) -> Int32 = LocalFS.fullSyncError
     var sync: @Sendable (Int32) -> Int32 = LocalFS.syncError
 }

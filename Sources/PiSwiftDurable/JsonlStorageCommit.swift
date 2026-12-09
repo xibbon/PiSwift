@@ -23,6 +23,10 @@ extension JsonlStorage {
             for sidecar in sidecars {
                 try jsonlFileResult(await fileSystem.flushFile(sidecar.path, context: context), action: "flush of \(sidecar.file)")
             }
+            if sidecars.contains(where: { !durableSidecars.contains($0.file) }) {
+                try await flushStorageDirectory(context: context)
+                durableSidecars.formUnion(sidecars.map(\.file))
+            }
         }
         try jsonlFileResult(await fileSystem.appendFile(mainPath, content: .text(commits.map(\.marker).joined()), context: context), action: "append to main.jsonl")
     }
@@ -117,6 +121,8 @@ extension JsonlStorage {
         if fsync, case .failure = await fileSystem.flushFile(mainPath, context: context) { return }
         for replacement in replacements {
             guard case .success(let path) = await fileSystem.joinPath([directory, replacement.file], context: context) else { continue }
+            // A later append must confirm the name again, even if reclamation fails.
+            durableSidecars.remove(replacement.file)
             if replacement.content.isEmpty {
                 _ = await fileSystem.remove(path, options: .init(force: true), context: context)
                 continue

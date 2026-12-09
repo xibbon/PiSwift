@@ -12,6 +12,8 @@ public final class FaultInjectingFileSystem: FileSystem {
         case append
         /// Flushes a file to storage.
         case flush
+        /// Flushes the names in a directory to storage.
+        case flushDir
         /// Writes file content.
         case write
         /// Renames a file.
@@ -74,7 +76,8 @@ public final class FaultInjectingFileSystem: FileSystem {
             let call = (state.calls[operation] ?? 0) + 1
             state.calls[operation] = call
             let suffix = destination.map { "->" + URL(fileURLWithPath: $0).lastPathComponent } ?? ""
-            state.operations.append("\(operation.rawValue):\(URL(fileURLWithPath: path).lastPathComponent)\(suffix)")
+            let name = URL(fileURLWithPath: path).lastPathComponent
+            state.operations.append(operation == .flushDir ? "flushDir" : "\(operation.rawValue):\(name)\(suffix)")
             guard let failure = state.failure, failure.operation == operation, failure.call == call else { return nil }
             return failure.mode
         }
@@ -149,6 +152,15 @@ public final class FaultInjectingFileSystem: FileSystem {
         let result = await base.flushFile(path, context: context)
         if case .failure = result { return result }
         if let mode { return .failure(error(.flush, path: path, mode: mode)) }
+        return result
+    }
+    /// Flushes a directory and counts the call separately from file flushes.
+    public func flushDir(_ path: String, context: ChordContext) async -> Result<Void, FileError> {
+        let mode = observe(.flushDir, path: path)
+        if let action = beforeOperation { await action(.flushDir, path) }
+        if let mode, mode != .after { return .failure(error(.flushDir, path: path, mode: mode)) }
+        let result = await base.flushDir(path, context: context)
+        if case .success = result, let mode { return .failure(error(.flushDir, path: path, mode: mode)) }
         return result
     }
     /// Renames a file to the destination path.

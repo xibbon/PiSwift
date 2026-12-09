@@ -153,11 +153,11 @@ struct LocalExecutionConformanceTests {
     }
     #endif
 
-    @Test("capabilities select 24 complete cases and 18 file-side cases")
+    @Test("capabilities select 25 complete cases and 19 file-side cases")
     func capabilitySelection() {
         let provider: @Sendable (@Sendable (any ExecutionEnv) async throws -> Void) async throws -> Void = { _ in }
-        #expect(envConformanceCases(withEnv: provider).count == 24)
-        #expect(envConformanceCases(capabilities: .init(exec: false), withEnv: provider).count == 18)
-        #expect(envConformanceCases(capabilities: .init(exec: false, symlinks: false, watch: false), withEnv: provider).count == 8)
+        #expect(envConformanceCases(withEnv: provider).count == 25)
+        #expect(envConformanceCases(capabilities: .init(exec: false), withEnv: provider).count == 19)
+        #expect(envConformanceCases(capabilities: .init(exec: false, symlinks: false, watch: false), withEnv: provider).count == 9)
     }
 }

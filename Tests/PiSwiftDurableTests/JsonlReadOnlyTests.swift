@@ -212,6 +212,7 @@ private final class JsonlReadOnlyEnv: FileSystem {
     func appendFile(_ path: String, content: FileContent, context: ChordContext) async -> Result<Void, FileError> { mutation("appendFile") }
     func truncateFile(_ path: String, size: Int64, context: ChordContext) async -> Result<Void, FileError> { mutation("truncateFile") }
     func flushFile(_ path: String, context: ChordContext) async -> Result<Void, FileError> { mutation("flushFile") }
+    func flushDir(_ path: String, context: ChordContext) async -> Result<Void, FileError> { mutation("flushDir") }
     func renameFile(_ sourcePath: String, destinationPath: String, context: ChordContext) async -> Result<Void, FileError> { mutation("renameFile") }
     func fileInfo(_ path: String, context: ChordContext) async -> Result<FileInfo, FileError> { await base.fileInfo(path, context: context) }
     func listDir(_ path: String, context: ChordContext) async -> Result<[FileInfo], FileError> { await base.listDir(path, context: context) }

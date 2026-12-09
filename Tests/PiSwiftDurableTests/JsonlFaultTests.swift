@@ -21,6 +21,30 @@ private let removeModes: [FaultInjectingFileSystem.Mode] = [.before, .after]
 
 @Suite("PiSwiftDurableTests.JsonlFaults")
 struct JsonlFaultTests {
+    @Test func stopsOpenAtTheFirstFailedFlush() async throws {
+        let base = try jsonlTestDirectory()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = base.appendingPathComponent("store")
+        let fs = FaultInjectingFileSystem(LocalExecutionEnv(cwd: base.path))
+        fs.fail(.init(operation: .flushDir, call: 1, mode: .before))
+        try await jsonlExpectError("JSONL flush of a new directory's parent failed:") {
+            _ = try await jsonlOpen(store, fsync: true, fileSystem: fs)
+        }
+        #expect(fs.operations == ["flushDir"])
+        #expect(!jsonlExists(store, "main.jsonl"))
+
+        fs.fail(.init(operation: .append, call: 1, mode: .before))
+        try await jsonlExpectError("JSONL creation of main.jsonl failed:") {
+            _ = try await jsonlOpen(store, fsync: true, fileSystem: fs)
+        }
+        #expect(fs.operations == ["append:main.jsonl"])
+        fs.fail(.init(operation: .flushDir, call: 1, mode: .before))
+        try await jsonlExpectError("JSONL flush of the storage directory failed:") {
+            _ = try await jsonlOpen(store, fsync: true, fileSystem: fs)
+        }
+        #expect(fs.operations == ["append:main.jsonl", "flushDir"])
+    }
+
     @Test(arguments: appendFaults)
     func poisonsAppendAndRecoversConfirmedState(_ fault: JsonlFault) async throws {
         try await jsonlWithStorage { storage, directory, fs in
@@ -53,6 +77,28 @@ struct JsonlFaultTests {
             let reopened = try await jsonlOpen(directory)
             #expect(try await reopened.document(first, at: .current, context: .background) == nil)
             #expect(try await reopened.document(second, at: .current, context: .background) == nil)
+            try await reopened.close(context: .background)
+        }
+    }
+    @Test(arguments: [FaultInjectingFileSystem.Mode.before, .after])
+    func directoryFlushFailurePoisonsStorageBeforeMarker(_ mode: FaultInjectingFileSystem.Mode) async throws {
+        try await jsonlWithStorage(fsync: true) { storage, directory, fs in
+            try await jsonlRoot(storage)
+            let id: DocumentID = try await storage.mintId()
+            let name = jsonlDocName(id)
+            let markers = try Data(contentsOf: directory.appendingPathComponent("main.jsonl"))
+            fs.fail(.init(operation: .flushDir, call: 1, mode: mode))
+            await #expect(throws: JsonlStoragePoisonedError.self) {
+                _ = try await storage.commitOne([jsonlCreate(id)], context: .background)
+            }
+            await #expect(throws: JsonlStoragePoisonedError.self) {
+                _ = try await storage.document(id, at: .current, context: .background)
+            }
+            #expect(fs.operations == ["append:\(name)", "flush:\(name)", "flushDir"])
+            #expect(try Data(contentsOf: directory.appendingPathComponent("main.jsonl")) == markers)
+            try await storage.close(context: .background)
+            let reopened = try await jsonlOpen(directory)
+            #expect(try await reopened.document(id, at: .current, context: .background) == nil)
             try await reopened.close(context: .background)
         }
     }
@@ -110,7 +156,7 @@ struct JsonlFaultTests {
             recoveryFS.fail(.init(operation: .flush, call: 1, mode: mode))
             let deferred = try await jsonlOpen(directory, fsync: true, fileSystem: recoveryFS)
             #expect(try await deferred.document(id, at: .current, context: .background)?.value == ["count": 2])
-            #expect(recoveryFS.operations == ["flush:main.jsonl"])
+            #expect(recoveryFS.operations == ["append:main.jsonl", "flushDir", "flush:main.jsonl"])
             #expect(try jsonlLines(directory, name).count == 2)
             try await deferred.close(context: .background)
             let reclaimed = try await jsonlOpen(directory, fsync: true)

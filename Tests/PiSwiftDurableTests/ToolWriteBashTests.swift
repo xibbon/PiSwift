@@ -40,6 +40,7 @@ struct ToolFixtureEnv: ExecutionEnv {
     func appendFile(_ path: String, content: FileContent, context: ChordContext) async -> Result<Void, FileError> { return await base.appendFile(path, content: content, context: context) }
     func truncateFile(_ path: String, size: Int64, context: ChordContext) async -> Result<Void, FileError> { return await base.truncateFile(path, size: size, context: context) }
     func flushFile(_ path: String, context: ChordContext) async -> Result<Void, FileError> { return await base.flushFile(path, context: context) }
+    func flushDir(_ path: String, context: ChordContext) async -> Result<Void, FileError> { return await base.flushDir(path, context: context) }
     func renameFile(_ sourcePath: String, destinationPath: String, context: ChordContext) async -> Result<Void, FileError> { return await base.renameFile(sourcePath, destinationPath: destinationPath, context: context) }
     func fileInfo(_ path: String, context: ChordContext) async -> Result<FileInfo, FileError> { return await base.fileInfo(path, context: context) }
     func listDir(_ path: String, context: ChordContext) async -> Result<[FileInfo], FileError> { return await base.listDir(path, context: context) }

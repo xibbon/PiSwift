@@ -223,6 +223,19 @@ public final class LocalExecutionEnv: ExecutionEnv {
             try LocalFS.check(context, path: resolved)
         }
     }
+    /// Flushes the entries in one directory through its read-only descriptor.
+    public func flushDir(_ path: String, context: ChordContext) async -> Result<Void, FileError> {
+        let resolved = resolve(path)
+        return LocalFS.result {
+            try LocalFS.check(context, path: resolved)
+            let fd = io.openDirectory(resolved, O_RDONLY | O_DIRECTORY)
+            guard fd >= 0 else { throw LocalFS.error(path: resolved) }
+            defer { _ = close(fd) }
+            let number = io.sync(fd)
+            guard number == 0 else { throw LocalFS.error(number, path: resolved) }
+            try LocalFS.check(context, path: resolved)
+        }
+    }
     /// Renames with rename(2), which can replace an existing destination atomically.
     public func renameFile(_ sourcePath: String, destinationPath: String, context: ChordContext) async -> Result<Void, FileError> {
         let base = cwd

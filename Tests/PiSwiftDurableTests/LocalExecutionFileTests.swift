@@ -31,6 +31,7 @@ private struct LocalSyncHandle: Sendable {
     let fd: Int32
     let device: Int64
     let inode: UInt64
+    let isDirectory: Bool
 
     init?(_ fd: Int32) {
         var info = stat()
@@ -38,6 +39,7 @@ private struct LocalSyncHandle: Sendable {
         self.fd = fd
         device = Int64(info.st_dev)
         inode = UInt64(info.st_ino)
+        isDirectory = info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR)
     }
 }
 
@@ -222,6 +224,9 @@ struct LocalExecutionFileTests {
         try localFileAborted(await env.appendFile("file.txt", content: .text(" world"), context: context))
         try localFileAborted(await env.truncateFile("file.txt", size: 1, context: context))
         try localFileAborted(await env.flushFile("file.txt", context: context))
+        let directoryError = try localFileFailure(await env.flushDir(".", context: context))
+        #expect(directoryError.code == .aborted)
+        #expect(directoryError.path == root)
         try localFileAborted(await env.renameFile("file.txt", destinationPath: "renamed.txt", context: context))
         try localFileAborted(await env.fileInfo("file.txt", context: context))
         try localFileAborted(await env.listDir(".", context: context))
@@ -281,6 +286,81 @@ struct LocalExecutionFileTests {
         #expect(try await !env.exists("missing.txt", context: .background).get())
         try await env.createDir("dir", options: nil, context: .background).get()
         #expect(try localFileFailure(await env.flushFile("dir", context: .background)).code == .isDirectory)
+    }
+
+    @Test("flushes a directory and refuses a file and a missing path")
+    func flushDirectory() async throws {
+        let root = try localFileRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let descriptors = Mutex<[LocalSyncHandle]>([])
+        let io = LocalFileIO(fullSync: { _ in
+            Issue.record("Directory flush used full sync")
+            return EIO
+        }, sync: { fd in
+            guard let handle = LocalSyncHandle(fd) else { return EBADF }
+            descriptors.withLock { $0.append(handle) }
+            return LocalFS.syncError(fd)
+        })
+        let env = LocalExecutionEnv(cwd: root, io: io)
+        try await env.writeFile("dir/file", content: .text("durable"), context: .background).get()
+        try await env.flushDir("dir", context: .background).get()
+        let handle = try #require(descriptors.withLock { $0.first })
+        #expect(handle.isDirectory)
+        let expected = try LocalFS.stats(root + "/dir")
+        #expect(handle.device == Int64(expected.st_dev))
+        #expect(handle.inode == UInt64(expected.st_ino))
+        localExpectSyncClosed(handle)
+        let file = try localFileFailure(await env.flushDir("dir/file", context: .background))
+        #expect(file.code == .notDirectory)
+        #expect(file.path == root + "/dir/file")
+        let missing = try localFileFailure(await env.flushDir("missing", context: .background))
+        #expect(missing.code == .notFound)
+        #expect(missing.path == root + "/missing")
+        #expect(descriptors.withLock { $0.count } == 1)
+    }
+
+    @Test("refuses a FIFO without waiting for a writer")
+    func flushDirectoryRefusesFIFO() async throws {
+        let root = try localFileRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        try #require(mkfifo(root + "/pipe", 0o600) == 0)
+        let io = LocalFileIO(openDirectory: { path, flags in
+            // Keep the test bounded if the directory flag is removed.
+            guard flags & O_DIRECTORY != 0 else {
+                Issue.record("Directory open omitted O_DIRECTORY")
+                return open(path, flags | O_NONBLOCK)
+            }
+            #expect(flags & O_ACCMODE == O_RDONLY)
+            return open(path, flags)
+        })
+        let env = LocalExecutionEnv(cwd: root, io: io)
+        let error = try localFileFailure(await env.flushDir("pipe", context: .background))
+        #expect(error.code == .notDirectory)
+        #expect(error.path == root + "/pipe")
+    }
+
+    @Test("closes the directory after a sync error or cancellation during sync")
+    func flushDirectoryFailure() async throws {
+        let root = try localFileRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        for cancel in [false, true] {
+            let controller = AbortController()
+            let descriptor = Mutex<LocalSyncHandle?>(nil)
+            let io = LocalFileIO(sync: { fd in
+                descriptor.withLock { $0 = LocalSyncHandle(fd) }
+                if cancel {
+                    controller.abort()
+                    return 0
+                }
+                return EIO
+            })
+            let env = LocalExecutionEnv(cwd: root, io: io)
+            let context = ChordContext.background.withAbortSignal(controller.signal)
+            let error = try localFileFailure(await env.flushDir(".", context: context))
+            #expect(error.code == (cancel ? .aborted : .unknown))
+            #expect(error.path == root)
+            localExpectSyncClosed(try #require(descriptor.withLock { $0 }))
+        }
     }
 
     @Test("syncs through an opened handle, returns sync failures, and always closes the handle")

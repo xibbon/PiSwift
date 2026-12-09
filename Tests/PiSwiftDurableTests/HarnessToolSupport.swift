@@ -72,6 +72,7 @@ final class HarnessToolEnvironment: ExecutionEnv, Sendable {
     func appendFile(_ path: String, content: FileContent, context: ChordContext) async -> Result<Void, FileError> { unavailable() }
     func truncateFile(_ path: String, size: Int64, context: ChordContext) async -> Result<Void, FileError> { unavailable() }
     func flushFile(_ path: String, context: ChordContext) async -> Result<Void, FileError> { unavailable() }
+    func flushDir(_ path: String, context: ChordContext) async -> Result<Void, FileError> { unavailable() }
     func renameFile(_ sourcePath: String, destinationPath: String, context: ChordContext) async -> Result<Void, FileError> { unavailable() }
     func fileInfo(_ path: String, context: ChordContext) async -> Result<FileInfo, FileError> { unavailable() }
     func listDir(_ path: String, context: ChordContext) async -> Result<[FileInfo], FileError> { unavailable() }

@@ -269,7 +269,7 @@ import PiSwiftDurableTesting
         }
         for testCase in cases { try await testCase.run() }
         // README: end
-        #expect(cases.count == 8)
+        #expect(cases.count == 9)
     }
 }
 

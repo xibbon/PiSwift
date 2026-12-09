@@ -15,6 +15,12 @@ extension JsonlStorage {
             _ = await fileSystem.remove(info.path, options: .init(force: true), context: context)
         }
         let files = listed.filter { $0.kind == .file && jsonlSidecarName($0.name) }.map(\.name).sorted()
+        if fsync && !readOnly {
+            // Confirm the main file name before a commit can use it for reclamation.
+            try jsonlFileResult(await fileSystem.appendFile(mainPath, content: .text(""), context: context), action: "creation of main.jsonl")
+            try await flushStorageDirectory(context: context)
+            durableSidecars.formUnion(files)
+        }
         var parsedFiles: [String: JsonlParsedFile<JsonlRecord>] = [:]
         var records: [JsonlRecordKey: JsonlRecord] = [:]
         for file in files {

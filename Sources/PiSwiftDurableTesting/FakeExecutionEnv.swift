@@ -163,6 +163,19 @@ public final class FakeExecutionEnv: ExecutionEnv {
     public func flushFile(_ path: String, context: ChordContext) async -> Result<Void, FileError> {
         await fileInfo(path, context: context).map { _ in () }
     }
+    /// Checks a directory in the in-memory file system.
+    public func flushDir(_ path: String, context: ChordContext) async -> Result<Void, FileError> {
+        let key = Self.resolve(path, cwd: cwd)
+        if context.abortSignal?.aborted == true {
+            return .failure(FileError(.aborted, message: "File operation aborted", path: key))
+        }
+        return state.withLock { value in
+            if value.files[key] != nil {
+                return .failure(FileError(.notDirectory, message: "Not a directory", path: key))
+            }
+            return value.directories.contains(key) ? .success(()) : missing(key)
+        }
+    }
     /// Moves an in-memory file to a new path whose parent directory must exist.
     public func renameFile(_ sourcePath: String, destinationPath: String, context: ChordContext) async -> Result<Void, FileError> {
         if let result: Result<Void, FileError> = cancelled(context) { return result }

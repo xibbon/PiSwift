@@ -90,6 +90,9 @@ final class ListingTestEnv: ExecutionEnv {
     func flushFile(_ path: String, context: ChordContext) async -> Result<Void, FileError> {
         await base.flushFile(path, context: context)
     }
+    func flushDir(_ path: String, context: ChordContext) async -> Result<Void, FileError> {
+        await base.flushDir(path, context: context)
+    }
     func renameFile(_ sourcePath: String, destinationPath: String, context: ChordContext) async -> Result<Void, FileError> {
         await base.renameFile(sourcePath, destinationPath: destinationPath, context: context)
     }

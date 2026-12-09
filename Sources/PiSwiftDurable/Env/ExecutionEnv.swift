@@ -296,6 +296,9 @@ public protocol FileSystem: Sendable {
     func truncateFile(_ path: String, size: Int64, context: ChordContext) async -> Result<Void, FileError>
     /// Flushes pending file data through the environment.
     func flushFile(_ path: String, context: ChordContext) async -> Result<Void, FileError>
+    /// Flushes this directory's entries to disk. A path to a file fails with `notDirectory`.
+    /// After you create a directory, flush its parent to persist the new directory's name.
+    func flushDir(_ path: String, context: ChordContext) async -> Result<Void, FileError>
     /// Renames a file to the destination path.
     func renameFile(_ sourcePath: String, destinationPath: String, context: ChordContext) async -> Result<Void, FileError>
     /// Returns metadata for the supplied path.
