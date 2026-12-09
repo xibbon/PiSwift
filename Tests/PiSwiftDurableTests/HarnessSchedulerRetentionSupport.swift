@@ -41,14 +41,14 @@ final class RetentionControl: Sendable {
         return try await result.value()
     }
     var hold: RetentionTask {
-        RetentionTask(name: "test.retention.hold", version: 1, initial: { _ in RetentionCheckpoint() }, phase: { [self] task, runtime, context in
+        try! RetentionTask(name: "test.retention.hold", version: 1, initial: { _ in RetentionCheckpoint() }, phase: { [self] task, runtime, context in
             runs.append(task.input.name)
             guard try await wait(task.input.name, runtime: runtime) else { return }
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }, abort: Self.abort)
     }
     var spawner: RetentionTask {
-        RetentionTask(name: "test.retention.spawner", version: 1, initial: { _ in RetentionCheckpoint() }, phase: { [self] task, runtime, context in
+        try! RetentionTask(name: "test.retention.spawner", version: 1, initial: { _ in RetentionCheckpoint() }, phase: { [self] task, runtime, context in
             guard try await wait(task.input.name, runtime: runtime) else { return }
             try await runtime.commit({ tx, current in
                 let input = try current.input.decode(RetentionInput.self)
@@ -59,7 +59,7 @@ final class RetentionControl: Sendable {
         }, abort: Self.abort)
     }
     var rejected: RetentionTask {
-        RetentionTask(name: "test.retention.rejected", version: 1, initial: { _ in RetentionCheckpoint() }, phase: { [self] _, runtime, context in
+        try! RetentionTask(name: "test.retention.rejected", version: 1, initial: { _ in RetentionCheckpoint() }, phase: { [self] _, runtime, context in
             guard try await wait("rejected", runtime: runtime) else { return }
             do {
                 try await runtime.commit({ tx, current in

@@ -22,7 +22,7 @@ private func waitForReopenedOwnerEdges(_ condition: @escaping @Sendable () async
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("late-owner-edge.sqlite").path
         let clock = TestClock()
-        let definition = harnessOneStep("test.late-owner-edge", run: { _, _, _ in
+        let definition = try harnessOneStep("test.late-owner-edge", run: { _, _, _ in
             Issue.record("Cancelled work ran")
         }, abort: { task, runtime, context in
             // scheduler.ts:2168: Keep this invocation active until the timer fires.
@@ -90,7 +90,7 @@ private func waitForReopenedOwnerEdges(_ condition: @escaping @Sendable () async
         _ = try await original.commitOne(writes, context: .background)
         try await original.close(context: .background)
         let clock = TestClock()
-        let definition = harnessOneStep("test.edge-recovery") { task, runtime, context in
+        let definition = try harnessOneStep("test.edge-recovery") { task, runtime, context in
             // scheduler.ts:2168: Keep this invocation active until the timer fires.
             try await holdInvocationUntil(task.input == 1 ? 100 : 1_000, runtime: runtime, context: context)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)

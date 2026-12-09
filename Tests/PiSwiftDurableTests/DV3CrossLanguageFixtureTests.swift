@@ -138,7 +138,7 @@ import Testing
     }
 
     private static func makeTask(_ signal: SignalToken<JSONValue>, legacy: Bool) -> SignalTask {
-        SignalTask(name: "fixture.dv3.signal", version: 1, initial: { _ in Checkpoint(phase: .waitValue) },
+        try! SignalTask(name: "fixture.dv3.signal", version: 1, initial: { _ in Checkpoint(phase: .waitValue) },
             phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .waitValue:

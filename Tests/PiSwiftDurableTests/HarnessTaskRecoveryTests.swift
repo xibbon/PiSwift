@@ -29,7 +29,7 @@ import PiSwiftDurableTesting
         _ = try await storage.commitOne([.conversation(value: ConversationRecord(id: rootID)), .task(value: record)], context: .background)
         try await storage.close(context: .background)
         let runs = SessionTestLog<String>()
-        let definition = harnessOneStep("test.recovery", run: { task, runtime, context in
+        let definition = try harnessOneStep("test.recovery", run: { task, runtime, context in
             runs.append("run")
             #expect(task.checkpoint.count == 1)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(8))) }, context: context)
@@ -60,7 +60,7 @@ import PiSwiftDurableTesting
                              input: .number(0), state: .pending(checkpoint: checkpoint)))], context: .background)
         let registry = Registry()
         if mode != "missing" {
-            let definition = harnessOneStep("test.blocked", version: mode == "no-migration" ? 2 : 1) { _, _, _ in Issue.record("Blocked handler ran") }
+            let definition = try harnessOneStep("test.blocked", version: mode == "no-migration" ? 2 : 1) { _, _, _ in Issue.record("Blocked handler ran") }
             try registry.install(Extension(name: "tasks", tasks: [AnyTaskDefinition(definition)]))
         }
         let harness = try await harnessOpen([], storage: storage, registry: registry)
@@ -84,7 +84,7 @@ import PiSwiftDurableTesting
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("marked-missing.sqlite").path
         let handlers = SessionTestLog<String>()
-        let definition = harnessOneStep("test.marked-missing", run: { _, _, _ in
+        let definition = try harnessOneStep("test.marked-missing", run: { _, _, _ in
             handlers.append("run"); Issue.record("A paused task ran")
         }, abort: { _, _, _ in
             handlers.append("abort"); Issue.record("A paused task aborted")
@@ -118,14 +118,14 @@ import PiSwiftDurableTesting
     @Test func migratesOnlyAtReservationAndRetriesWithNewDefinition() async throws {
         let attempts = SessionTestLog<Int>()
         let registry = Registry()
-        let failing = HarnessTestTask(name: "test.migrate", version: 2,
+        let failing = try HarnessTestTask(name: "test.migrate", version: 2,
             initial: { _ in HarnessTaskCheckpoint() },
             phase: { _, _, _ in Issue.record("Failed migration ran") },
             abort: { _, _, _ in }, migrate: { _, _, _ in attempts.append(1); throw TaskDefinitionError("migration rejected") })
         try registry.install(Extension(name: "tasks", tasks: [AnyTaskDefinition(failing)]))
         let harness = try await harnessOpen([], registry: registry)
         let root = try await harness.root(context: .background)
-        let old = TaskKind<Int, HarnessTaskCheckpoint>(name: "test.migrate", version: 1, initial: { _ in HarnessTaskCheckpoint() })
+        let old = try TaskKind<Int, HarnessTaskCheckpoint>(name: "test.migrate", version: 1, initial: { _ in HarnessTaskCheckpoint() })
         let id = try await root.commit({ tx in try await tx.createTask(old, input: 4, options: .init(ownership: .conversation())) }, context: .background)
         let before = try await harness.inspect(context: .background)
         #expect(attempts.count == 0)
@@ -138,7 +138,7 @@ import PiSwiftDurableTesting
         _ = try await root.commit({ tx in try await tx.appendEntry(root.id, value: EntryDraft(kind: "wake")) }, context: .background)
         _ = try await harness.inspect(context: .background)
         #expect(attempts.count == 1)
-        let working = HarnessTestTask(name: "test.migrate", version: 2,
+        let working = try HarnessTestTask(name: "test.migrate", version: 2,
             initial: { _ in HarnessTaskCheckpoint() },
             phase: { task, runtime, context in
                 #expect(task.input == 5)
@@ -160,7 +160,7 @@ import PiSwiftDurableTesting
         let entered = SessionTestGate()
         let release = SessionTestGate()
         let log = SessionTestLog<String>()
-        let first = harnessOneStep("test.handover") { task, runtime, context in
+        let first = try harnessOneStep("test.handover") { task, runtime, context in
             log.append("old")
             _ = try await runtime.memo("kept", value: .number(4), context: context)
             entered.release()
@@ -173,7 +173,7 @@ import PiSwiftDurableTesting
         let id = try await harnessStart(root, first)
         try harness.resume()
         await entered.wait()
-        let replacement = harnessOneStep("test.handover") { task, runtime, context in
+        let replacement = try harnessOneStep("test.handover") { task, runtime, context in
             log.append("new")
             #expect(task.checkpoint.count == 1)
             #expect(try await runtime.memo("kept", context: context) == .number(4))
@@ -196,7 +196,7 @@ import PiSwiftDurableTesting
         let abortEntered = SessionTestGate()
         let blockAbort = Mutex(true)
         let clock = TestClock()
-        let definition = harnessOneStep("test.abort-stages", run: { _, _, _ in
+        let definition = try harnessOneStep("test.abort-stages", run: { _, _, _ in
             log.append("run"); runEntered.release(); await runRelease.wait()
         }, abort: { _, runtime, context in
             log.append("abort")
@@ -239,11 +239,11 @@ import PiSwiftDurableTesting
     @Test(arguments: [false, true])
     func blockedTaskKeepsIdlePendingUntilFittingRegistration(tooOld: Bool) async throws {
         let registry = Registry()
-        let old = harnessOneStep("test.block-registration", version: 1) { _, _, _ in Issue.record("Too-old definition ran") }
+        let old = try harnessOneStep("test.block-registration", version: 1) { _, _, _ in Issue.record("Too-old definition ran") }
         if tooOld { try registry.install(Extension(name: "tasks", tasks: [AnyTaskDefinition(old)])) }
         let harness = try await harnessOpen([], registry: registry)
         let root = try await harness.root(context: .background)
-        let fitting = harnessOneStep("test.block-registration", version: 2) { _, runtime, context in
+        let fitting = try harnessOneStep("test.block-registration", version: 2) { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(2))) }, context: context)
         }
         let id = try await harnessStart(root, fitting)

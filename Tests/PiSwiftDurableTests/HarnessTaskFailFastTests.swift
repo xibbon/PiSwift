@@ -11,14 +11,14 @@ import PiSwiftDurableTesting
         let slowAbort = SessionTestGate()
         let hold = harnessHoldingTask(clock: clock, slowAbort: slowAbort)
         let members = SessionTestLog<TaskID>()
-        let failed = harnessOneStep("test.held-failure") { _, runtime, context in
+        let failed = try harnessOneStep("test.held-failure") { _, runtime, context in
             try await runtime.commit({ tx, _ in
                 _ = try await tx.createTask(hold, input: 99, options: .init(ownership: .task(taskId: runtime.taskId)))
                 return nil
             }, context: context)
             try await runtime.commit({ _, _ in .terminal(outcome: .failed(error: .init(message: "held failure"))) }, context: context)
         }
-        let parent = harnessOneStep("test.failfast-held") { task, runtime, context in
+        let parent = try harnessOneStep("test.failfast-held") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.commit({ tx, _ in

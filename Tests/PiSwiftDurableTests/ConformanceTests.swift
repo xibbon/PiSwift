@@ -2,7 +2,7 @@ import Testing
 import PiSwiftDurable
 import PiSwiftDurableTesting
 
-private let memoryStorageCases = storageConformanceCases { check in
+private let memoryStorageCases = swiftStorageCases { check in
     try await check(MemoryStorage())
 }
 

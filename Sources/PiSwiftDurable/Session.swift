@@ -762,6 +762,7 @@ public final class Session: Sendable {
             let cached = try state.withLock { state -> LoadedDocument? in
                 try failureLatch.check()
                 if state.closing != nil { throw SessionError.closed }
+                try address.validateKey()
                 return state.documents[Array(documentAddressID(address).utf8)]
             }
             guard let cached, cached.valueVersion == definition.version else { return nil }
@@ -783,6 +784,8 @@ public final class Session: Sendable {
     internal func historicalSnapshot<Value: Decodable & Sendable>(_ definition: DocumentDefinition,
                         address: DocumentAddress, at: EntryID, context: ChordContext) async throws -> Value? {
         try await readOnLine {
+            try context.abortSignal?.throwIfAborted()
+            try address.validateKey()
             guard case .conversation(let conversationID, _) = address.scope else {
                 throw SessionError.message("Session.snapshotAsOf() requires a conversation document")
             }

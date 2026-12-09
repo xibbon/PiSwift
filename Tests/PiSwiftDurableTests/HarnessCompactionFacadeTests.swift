@@ -38,7 +38,7 @@ import PiSwiftDurableTesting
         defer { try? FileManager.default.removeItem(at: directory) }
         let setup = HarnessChatSetup(settings: .init(compaction: .init(enabled: false, keepRecentTokens: 1)))
         let ran = HarnessChatSignal()
-        let definition = harnessOneStep("test.h8-resume") { _, runtime, context in
+        let definition = try harnessOneStep("test.h8-resume") { _, runtime, context in
             ran.signal()
             try await runtime.commit({ _, _ in try completed(1) }, context: context)
         }

@@ -70,7 +70,7 @@ struct E2ModelIdentityTests {
         let current = Mutex(first), reads = Mutex(0)
         let registry = Registry()
         let span = E2IdentitySpan()
-        let definition = harnessOneStep("test.dynamic-model-identity") { _, runtime, context in
+        let definition = try harnessOneStep("test.dynamic-model-identity") { _, runtime, context in
             let api = HookApi(taskId: runtime.taskId, conversationId: runtime.conversationId, models: runtime.models)
             for inner in [first, second] {
                 current.withLock { $0 = inner }

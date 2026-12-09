@@ -125,16 +125,16 @@ private func specExtensions(_ app: SpecDependencies) throws -> (extensions: [Ext
             guard settled.status == "done", let answer = settled.answer else { throw SpecUsageError.absentAnswer }
             return ToolExecutionResult(output: [.text(TextContent(text: try await app.answerText(api, answer, context)))])
         }])
-    let anchor = TaskDefinition<JSONValue, SpecHold, JSONValue, NoTaskHooks>(name: "app.anchor", version: 1,
+    let anchor = try TaskDefinition<JSONValue, SpecHold, JSONValue, NoTaskHooks>(name: "app.anchor", version: 1,
         initial: { _ in SpecHold() }, phase: { _, _, _ in }, abort: { _, _, _ in })
-    let reporter = TaskDefinition<JSONValue, SpecReport, JSONValue, NoTaskHooks>(name: "app.reporter", version: 1,
+    let reporter = try TaskDefinition<JSONValue, SpecReport, JSONValue, NoTaskHooks>(name: "app.reporter", version: 1,
         initial: { _ in SpecReport() }, phase: { _, _, _ in }, abort: { _, _, _ in })
     // E5: the real P1 B factory replaces the H10 stand-in
     let subagentTools = Extension(name: "subagent-tools", tools: [try createReadTool()],
         tasks: [AnyTaskDefinition(anchor), AnyTaskDefinition(reporter)])
     let chat = Extension(name: "chat", sections: [section("preamble", tag: false) { _, _ in "You are a helpful assistant." }])
 
-    let payment = defineTask(SpecPayment(name: "app.payment", version: 1, initial: { _ in SpecCharge() },
+    let payment = try defineTask(SpecPayment(name: "app.payment", version: 1, initial: { _ in SpecCharge() },
         phase: { task, runtime, context in
             switch task.checkpoint.phase {
             case .prepare:
@@ -164,7 +164,7 @@ private func specChildSequences(tx: Transaction, api: ToolExecutionApi, app: Spe
         model: .set(ModelRef(provider: "anthropic", modelId: "haiku")),
         // E5: the real P1 B factory replaces the H10 stand-in
         tools: .set(.exact([try createReadTool()])), cwd: .set("/worktree")))
-    let anchor = TaskDefinition<JSONValue, SpecHold, JSONValue, NoTaskHooks>(name: "app.anchor", version: 1,
+    let anchor = try TaskDefinition<JSONValue, SpecHold, JSONValue, NoTaskHooks>(name: "app.anchor", version: 1,
         initial: { _ in SpecHold() }, phase: { _, _, _ in }, abort: { _, _, _ in })
     let id = try await tx.createTask(anchor, input: .null, options: .init(ownership: .conversation(), background: true))
     let named = try await tx.createConversation(ownership: .task(taskId: id))
@@ -231,7 +231,7 @@ private func specHostSequences(_ app: SpecDependencies, context: ChordContext) a
 
 /// Compile table order and draft lifetime examples in sections 4 and 3.4.
 private func specDocumentSequences(_ app: SpecDependencies, context: ChordContext) async throws {
-    let follow = TaskDefinition<JSONValue, SpecFollow, JSONValue, NoTaskHooks>(name: "app.follow", version: 1,
+    let follow = try TaskDefinition<JSONValue, SpecFollow, JSONValue, NoTaskHooks>(name: "app.follow", version: 1,
         initial: { _ in SpecFollow() }, phase: { _, _, _ in }, abort: { _, _, _ in })
     let escaped: JSONDraft = try await app.session.commit({ tx in
         let _: ConversationRecord? = try await tx.conversation(app.conversationId)
@@ -268,7 +268,7 @@ private func specDocumentSequences(_ app: SpecDependencies, context: ChordContex
             schema: ["type": "object", "properties": ["enabled": ["type": "boolean"]]])
         let key = try signal.key("decision")
         #expect(key.signal == "app.review")
-        let task = TaskDefinition<JSONValue, SpecHold, JSONValue, NoTaskHooks>(name: "app.review-task", version: 1,
+        let task = try TaskDefinition<JSONValue, SpecHold, JSONValue, NoTaskHooks>(name: "app.review-task", version: 1,
             initial: { _ in SpecHold() }, phase: { _, _, _ in }, abort: { _, _, _ in })
         let request = try hookTask(task, input: JSONValue.null)
         #expect(request.task.name == "app.review-task")

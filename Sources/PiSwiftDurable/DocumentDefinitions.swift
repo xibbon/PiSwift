@@ -48,6 +48,7 @@ public struct DocumentDefinition: Sendable {
         self.migrate = migrate; self.checkpointWhen = checkpointWhen
     }
     private static func validate(_ kind: String, _ version: Int) throws {
+        try DurableIdentity.documentKind.validate(kind)
         guard version > 0, version <= 9_007_199_254_740_991 else {
             throw DocumentDefinitionError("Document \(kind) version must be a positive integer")
         }

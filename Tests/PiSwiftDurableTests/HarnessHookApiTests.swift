@@ -10,7 +10,7 @@ import PiSwiftDurableTesting
     @Test func hookApiSharesRuntimeMemosAndReadsAndEndsWithInvocation() async throws {
         let token = try SessionDocToken<JSONObject>(kind: "h5.hook-api", version: 1, initial: { ["text": "committed"] }, checkpointWhen: { _, _, _ in false })
         let retained = Mutex<HookApi?>(nil)
-        let definition = harnessOneStep("h5.hook-api") { _, runtime, context in
+        let definition = try harnessOneStep("h5.hook-api") { _, runtime, context in
             let api = runtime.hookApi
             retained.withLock { $0 = api }
             #expect(api.taskId == runtime.taskId); #expect(api.conversationId == runtime.conversationId)
@@ -41,7 +41,7 @@ import PiSwiftDurableTesting
     }
     @Test func explicitToolCallbacksKeepPrecedenceWhenRuntimeIsSupplied() async throws {
         let observed = Mutex<[String]>([])
-        let definition = harnessOneStep("h5.tool-callbacks") { _, runtime, context in
+        let definition = try harnessOneStep("h5.tool-callbacks") { _, runtime, context in
             let api = ToolExecutionApi(taskId: runtime.taskId, conversationId: runtime.conversationId,
                 callId: "test", registry: runtime.registry, models: runtime.models, runtime: runtime,
                 agent: { _ in observed.withLock { $0.append("agent") }; return Agent(cwd: "/custom") },

@@ -12,8 +12,8 @@ private struct DefinitionCheckpoint: TaskCheckpoint, Equatable {
 private struct DefinitionHooks: Sendable {
     var value: Int
 }
-private func definitionTask(_ name: String = "test.definition", version: Double = 1) -> TaskDefinition<Int, DefinitionCheckpoint, Int, DefinitionHooks> {
-    TaskDefinition(name: name, version: version, initial: { DefinitionCheckpoint(phase: .work, count: $0) },
+private func definitionTask(_ name: String = "test.definition", version: Double = 1) throws -> TaskDefinition<Int, DefinitionCheckpoint, Int, DefinitionHooks> {
+    try TaskDefinition(name: name, version: version, initial: { DefinitionCheckpoint(phase: .work, count: $0) },
                    phase: { _, _, _ in }, abort: { _, _, _ in },
                    migrate: { input, checkpoint, _ in
         (try input.decode(Int.self), try checkpoint.decode(DefinitionCheckpoint.self))
@@ -27,8 +27,8 @@ private struct DefinitionAgentHooks: SessionHooks {
 
 @Suite struct HarnessTaskDefinitionTests {
     @Test func typedCheckpointKeepsUpstreamJSONShape() throws {
-        let definition = definitionTask()
-        let erased = AnyTaskDefinition(defineTask(definition))
+        let definition = try definitionTask()
+        let erased = AnyTaskDefinition(try defineTask(definition))
         #expect(erased.identity == AnyTaskDefinition(definition).identity)
         let value = try erased.initial(.number(3))
         #expect(value == .object(["phase": .string("work"), "count": .number(3)]))
@@ -49,7 +49,7 @@ private struct DefinitionAgentHooks: SessionHooks {
             enum CodingKeys: String, CodingKey { case count }
             var count = 1
         }
-        let definition = TaskDefinition<Int, Invalid, Int, NoTaskHooks>(name: "invalid", version: 1,
+        let definition = try TaskDefinition<Int, Invalid, Int, NoTaskHooks>(name: "invalid", version: 1,
             initial: { _ in Invalid() }, phase: { _, _, _ in }, abort: { _, _, _ in })
         #expect(throws: TaskDefinitionError.self) { try definition.kind.initial(1) }
     }
@@ -60,7 +60,7 @@ private struct DefinitionAgentHooks: SessionHooks {
         #expect(before.tasks().map(\.name) == ["pi.generation", "pi.tool", "pi.compaction"])
         // All built-ins are real since H7/H8 (upstream registry.ts:10 installs them in every registry).
         #expect(before.tasks().map(\.identity) == AnyTaskDefinition.builtins.map(\.identity))
-        let definition = definitionTask()
+        let definition = try definitionTask()
         try registry.install(Extension(name: "user", tasks: [AnyTaskDefinition(definition)]))
         let published = registry.snapshot()
         #expect(before.task(name: definition.name) == nil)
@@ -82,7 +82,7 @@ private struct DefinitionAgentHooks: SessionHooks {
     @Test func taskOwnedConversationCopiesStoredAgentInCreationCommit() async throws {
         let storage = MemoryStorage()
         let session = try await Session.open(storage: storage, hooks: DefinitionAgentHooks(), context: .background)
-        let definition = definitionTask()
+        let definition = try definitionTask()
         let values = try await session.commit({ tx in
             let root = try await tx.createConversation(ownership: .ownerless())
             try await tx.doc(AgentDoc, conversationId: root.id).set("future", .string("retained"))

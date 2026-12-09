@@ -79,7 +79,7 @@ private func h6FacadeTree(_ harness: Harness, _ root: Conversation, _ owner: Har
     @Test(arguments: [false, true])
     func submissionReadsStayPausedAndProgressCallsEnableScheduling(wait: Bool) async throws {
         let ran = Mutex(false)
-        let definition = harnessOneStep("test.h6-progress") { _, runtime, context in
+        let definition = try harnessOneStep("test.h6-progress") { _, runtime, context in
             ran.withLock { $0 = true }; try await runtime.commit({ _, _ in try completed(1) }, context: context)
         }
         let registry = createRegistry()
@@ -106,7 +106,7 @@ private func h6FacadeTree(_ harness: Harness, _ root: Conversation, _ owner: Har
 
     // H5 deferred harness-ownership.test.ts:200,286.
     @Test func taskAbortWithdrawsChildInputsKeepsOwnInputsAndAllWrites() async throws {
-        let clock = TestClock(), definition = harnessOneStep("test.h6-held") { _, runtime, context in
+        let clock = TestClock(), definition = try harnessOneStep("test.h6-held") { _, runtime, context in
             // Upstream harness-ownership.test.ts:693-709; Hold:54-56 holds for a gate or abort.
             // scheduler.ts:2168: keep this invocation active until abort.
             try await harnessToolAwaitAbort(context.withAbortSignal(runtime.signal))
@@ -130,7 +130,7 @@ private func h6FacadeTree(_ harness: Harness, _ root: Conversation, _ owner: Har
 
     // H5 deferred harness-ownership.test.ts:247.
     @Test func conversationAbortWithdrawsInputsKeepsWritesAndBackgroundTasks() async throws {
-        let clock = TestClock(), definition = harnessOneStep("test.h6-conversation-hold") { _, runtime, context in
+        let clock = TestClock(), definition = try harnessOneStep("test.h6-conversation-hold") { _, runtime, context in
             // Upstream harness-ownership.test.ts:654-670; Hold:54-56 holds for a gate or abort.
             // scheduler.ts:2168: keep this invocation active until abort.
             try await harnessToolAwaitAbort(context.withAbortSignal(runtime.signal))
@@ -156,11 +156,11 @@ private func h6FacadeTree(_ harness: Harness, _ root: Conversation, _ owner: Har
     // H5 deferred harness-ownership.test.ts:395.
     @Test func lateInputBelowHeldFailedOwnerIsWithdrawn() async throws {
         let clock = TestClock(), abortGate = SessionTestGate(), abortReached = SessionTestGate(), failGate = SessionTestGate()
-        let owner = harnessOneStep("test.h6-failing-owner") { _, runtime, context in
+        let owner = try harnessOneStep("test.h6-failing-owner") { _, runtime, context in
             await failGate.wait()
             try await runtime.commit({ _, _ in .terminal(outcome: .failed(error: TaskOutcomeError(message: "failed"))) }, context: context)
         }
-        let inner = harnessOneStep("test.h6-slow-abort", run: { _, runtime, context in
+        let inner = try harnessOneStep("test.h6-slow-abort", run: { _, runtime, context in
             // Upstream harness-ownership.test.ts:802-814; Hold:54-56 holds for a gate or abort.
             // scheduler.ts:2168: keep this invocation active until abort.
             try await harnessToolAwaitAbort(context.withAbortSignal(runtime.signal))
@@ -189,7 +189,7 @@ private func h6FacadeTree(_ harness: Harness, _ root: Conversation, _ owner: Har
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("supervisor.sqlite").path
         let children = try ConversationDocToken<JSONObject>(kind: "test.h6-children", version: 1, fork: .initial, initial: { [:] }, checkpointWhen: { _, _, _ in false })
-        let supervisor = harnessOneStep("test.h6-supervisor") { task, runtime, context in
+        let supervisor = try harnessOneStep("test.h6-supervisor") { task, runtime, context in
             let parent = try ConversationID(Int64(task.input))
             let state = try #require(try await runtime.snapshot(children, conversationId: parent, context: context))
             let childId = try #require(state["child"]).decode(ConversationID.self)
@@ -225,7 +225,7 @@ private func h6FacadeTree(_ harness: Harness, _ root: Conversation, _ owner: Har
     // H5 deferred harness-structured.test.ts:1131. A nonfinite usage number replaces the non-JSON JS function.
     @Test func faultedGenerationKeepsRunUntilOwnedWorkDrainsAndReopensAfterFinalCommitFailure() async throws {
         let abortGate = SessionTestGate(), abortReached = SessionTestGate(), clock = TestClock()
-        let child = harnessOneStep("test.h6-hooked-child", run: { _, runtime, context in
+        let child = try harnessOneStep("test.h6-hooked-child", run: { _, runtime, context in
             // Upstream harness-structured.test.ts:1329-1351; defaultRun:83-87 holds for a gate or abort.
             // scheduler.ts:2168: keep this invocation active until abort.
             try await harnessToolAwaitAbort(context.withAbortSignal(runtime.signal))

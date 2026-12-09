@@ -23,7 +23,7 @@ private func expectRuntimeEnded<Value>(_ operation: () async throws -> Value) as
     @Test func phaseSnapshotsAndLazyAgentStayFixedUntilNextPhase() async throws {
         let beforeUse = SessionTestGate(), firstUse = SessionTestGate(), afterUse = SessionTestGate(), entered = SessionTestGate()
         let seen = SessionTestLog<String>(), pings = SessionTestLog<String>()
-        let definition = harnessOneStep("test.runtime-phases") { task, runtime, context in
+        let definition = try harnessOneStep("test.runtime-phases") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 entered.release(); await beforeUse.wait()
@@ -63,7 +63,7 @@ private func expectRuntimeEnded<Value>(_ operation: () async throws -> Value) as
     // upstream harness-tasks.test.ts:479
     @Test func cancelledAgentCallerDoesNotCancelPhaseResolution() async throws {
         let seen = SessionTestLog<String>()
-        let definition = harnessOneStep("test.runtime-agent-cancel") { _, runtime, context in
+        let definition = try harnessOneStep("test.runtime-agent-cancel") { _, runtime, context in
             let caller = context.withCancel(); caller.cancel(TaskDefinitionError("caller gone"))
             do { _ = try await runtime.agent(context: caller.context); Issue.record("Cancelled agent returned") }
             catch { seen.append(String(describing: error)) }
@@ -80,7 +80,7 @@ private func expectRuntimeEnded<Value>(_ operation: () async throws -> Value) as
     // upstream harness-tasks.test.ts:496. A stored decode failure replaces its throwing JS settings getter.
     @Test func failedAgentResolutionRemainsObservedAfterCallerStopsWaiting() async throws {
         let seen = SessionTestLog<String>()
-        let definition = harnessOneStep("test.runtime-agent-failure") { _, runtime, context in
+        let definition = try harnessOneStep("test.runtime-agent-failure") { _, runtime, context in
             let caller = context.withCancel(); caller.cancel(TaskDefinitionError("caller gone"))
             do { _ = try await runtime.agent(context: caller.context) } catch { seen.append("caller") }
             do { _ = try await runtime.agent(context: context); Issue.record("Invalid agent returned") }
@@ -101,7 +101,7 @@ private func expectRuntimeEnded<Value>(_ operation: () async throws -> Value) as
         let captured = Mutex<TaskRuntime?>(nil)
         let watches = SessionTestLog<Watch<DefinitionState>>()
         let delivered = SessionTestLog<Int>()
-        let definition = harnessOneStep("test.runtime-documents") { _, runtime, context in
+        let definition = try harnessOneStep("test.runtime-documents") { _, runtime, context in
             captured.withLock { $0 = runtime }
             try await runtime.commit({ tx, _ in
                 _ = try await tx.doc(tokens.session)
@@ -179,7 +179,7 @@ private func expectRuntimeEnded<Value>(_ operation: () async throws -> Value) as
         let notes = try RewindableConversationDocToken<DefinitionState>(kind: "test.runtime-history", version: 1, fork: .asOf, initial: { .init(value: 0) }, checkpointWhen: { _, _, _ in false })
         let family = try RewindableConversationDocFamilyToken<DefinitionState, Int>(kind: "test.runtime-history-family", version: 1, fork: .asOf, initial: { .init(value: $0) }, checkpointWhen: { _, _, _ in false })
         let seen = SessionTestLog<Int>(), reports = SessionTestLog<String>()
-        let definition = harnessOneStep("test.runtime-reader") { _, runtime, context in
+        let definition = try harnessOneStep("test.runtime-reader") { _, runtime, context in
             let entries = try await runtime.context(runtime.conversationId, context: context).entries
             let first = try #require(entries.first?.id), second = try #require(entries.last?.id)
             let current = try await runtime.snapshot(notes, conversationId: runtime.conversationId, context: context)
@@ -214,7 +214,7 @@ private func expectRuntimeEnded<Value>(_ operation: () async throws -> Value) as
     // v1.4.0 replaces the removed v1.3.0 harness-tasks.test.ts:711 sleep case.
     @Test func cancelledSleepContextRejectsBeforeAdmission() async throws {
         let clock = TestClock(now: 1_000), results = SessionTestLog<String>()
-        let cancelled = harnessOneStep("test.runtime-sleep-cancel") { _, runtime, context in
+        let cancelled = try harnessOneStep("test.runtime-sleep-cancel") { _, runtime, context in
             let caller = context.withCancel(); caller.cancel(TaskDefinitionError("stop sleeping"))
             do {
                 try await runtime.sleepUntil(60_000,
@@ -236,7 +236,7 @@ private func expectRuntimeEnded<Value>(_ operation: () async throws -> Value) as
     // v1.4.0 harness-sleep.test.ts:339: abort acts on a saved sleep, without a live invocation.
     @Test func abortOfCommittedSleepRunsAbortHandler() async throws {
         let clock = TestClock(now: 1_000), after = SessionTestLog<Bool>()
-        let sleeper = harnessOneStep("test.runtime-sleep-abort") { task, runtime, context in
+        let sleeper = try harnessOneStep("test.runtime-sleep-abort") { task, runtime, context in
             if task.checkpoint.phase == .run {
                 try await runtime.sleepUntil(60_000,
                     checkpoint: try JSONValue(encoding: HarnessTaskCheckpoint(phase: .joined)), context: context)
@@ -261,7 +261,7 @@ private func expectRuntimeEnded<Value>(_ operation: () async throws -> Value) as
         let storage = ControlledStorage(), entered = SessionTestGate(), release = SessionTestGate()
         let captured = Mutex<TaskRuntime?>(nil)
         let notes = try SessionDocToken<DefinitionState>(kind: "test.runtime-late-watch", version: 1, initial: { .init(value: 0) }, checkpointWhen: { _, _, _ in false })
-        let definition = harnessOneStep("test.runtime-late-watch") { _, runtime, _ in
+        let definition = try harnessOneStep("test.runtime-late-watch") { _, runtime, _ in
             captured.withLock { $0 = runtime }; entered.release(); await release.wait()
         }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], storage: storage)
@@ -289,7 +289,7 @@ private func expectRuntimeEnded<Value>(_ operation: () async throws -> Value) as
     func contextRangeGrowsAndExpiresAtOriginalIdleDeadline(retention: Int64) async throws {
         let clock = TestClock(now: 1000), entered = SessionTestGate(), release = SessionTestGate()
         let captured = Mutex<TaskRuntime?>(nil)
-        let definition = harnessOneStep("test.runtime-context-cache") { _, runtime, context in
+        let definition = try harnessOneStep("test.runtime-context-cache") { _, runtime, context in
             captured.withLock { $0 = runtime }
             _ = try await runtime.context(runtime.conversationId, context: context)
             entered.release(); await release.wait()

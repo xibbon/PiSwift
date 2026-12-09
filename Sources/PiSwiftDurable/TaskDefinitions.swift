@@ -10,7 +10,8 @@ public struct TaskKind<Input: Codable & Sendable, Checkpoint: Codable & Sendable
     /// Creates the encoded initial checkpoint from task input.
     public let initial: @Sendable (Input) throws -> Checkpoint
     /// Defines the stored task name, version, and initial checkpoint factory.
-    public init(name: String, version: Double, initial: @escaping @Sendable (Input) throws -> Checkpoint) {
+    public init(name: String, version: Double, initial: @escaping @Sendable (Input) throws -> Checkpoint) throws {
+        try DurableIdentity.taskKind.validate(name)
         self.name = name
         self.version = version
         self.initial = initial
@@ -75,6 +76,11 @@ public enum SubmissionCreate: Sendable {
     /// The conversation that owns or is addressed by this value.
     public var conversationId: ConversationID {
         switch self { case .input(let id, _, _), .write(let id, _, _), .continue(let id, _, _): id }
+    }
+    var requestId: String? {
+        switch self {
+        case .input(_, let requestId, _), .write(_, let requestId, _), .continue(_, let requestId, _): requestId
+        }
     }
     /// Records this model request for later test inspection.
     func record(id: SubmissionID) -> SubmissionRecord {

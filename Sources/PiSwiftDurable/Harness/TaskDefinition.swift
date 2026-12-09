@@ -72,9 +72,9 @@ public struct TaskDefinition<Input: Codable & Sendable, Checkpoint: TaskCheckpoi
     public init(name: String, version: Double,
                 initial: @escaping @Sendable (Input) throws -> Checkpoint,
                 phase: @escaping Handler, abort: @escaping Handler,
-                migrate: (@Sendable (JSONValue, JSONValue, Double) throws -> (input: Input, checkpoint: Checkpoint))? = nil) {
+                migrate: (@Sendable (JSONValue, JSONValue, Double) throws -> (input: Input, checkpoint: Checkpoint))? = nil) throws {
         identity = UUID()
-        kind = TaskKind(name: name, version: version, initial: { input in
+        kind = try TaskKind(name: name, version: version, initial: { input in
             let checkpoint = try initial(input)
             _ = try encodeTaskCheckpoint(checkpoint)
             return checkpoint
@@ -109,7 +109,7 @@ public struct TaskDefinition<Input: Codable & Sendable, Checkpoint: TaskCheckpoi
 /// Returns the typed task definition for use in host registration.
 public func defineTask<Input, Checkpoint, Result, Hooks>(
     _ definition: TaskDefinition<Input, Checkpoint, Result, Hooks>
-) -> TaskDefinition<Input, Checkpoint, Result, Hooks> { definition }
+) throws -> TaskDefinition<Input, Checkpoint, Result, Hooks> { definition }
 
 /// JSON boundary used by the scheduler and the registry.
 public struct AnyTaskDefinition: Sendable {

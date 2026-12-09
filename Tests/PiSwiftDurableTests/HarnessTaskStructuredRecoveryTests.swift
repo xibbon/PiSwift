@@ -43,7 +43,7 @@ import PiSwiftDurableTesting
         let clock = TestClock()
         let log = SessionTestLog<Int>()
         let abortOrder = SessionTestLog<TaskID>()
-        let definition = harnessOneStep("test.structured-recovery", run: { task, runtime, context in
+        let definition = try harnessOneStep("test.structured-recovery", run: { task, runtime, context in
             log.append(task.input)
             if task.input == 1 {
                 let outcomes = try await runtime.outcomes(task.checkpoint.ids, context: context)
@@ -107,10 +107,10 @@ import PiSwiftDurableTesting
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("live-payments.sqlite").path
         let name = "test.live-payments-recovery"
-        let childKind = TaskKind<Int, HarnessTaskCheckpoint>(name: name, version: 1, initial: { _ in HarnessTaskCheckpoint() })
+        let childKind = try TaskKind<Int, HarnessTaskCheckpoint>(name: name, version: 1, initial: { _ in HarnessTaskCheckpoint() })
         let log = SessionTestLog<Int>()
         let joined = SessionTestLog<TaskOutcome>()
-        let definition = HarnessTestTask(name: name, version: 1, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
+        let definition = try HarnessTestTask(name: name, version: 1, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 log.append(task.input)

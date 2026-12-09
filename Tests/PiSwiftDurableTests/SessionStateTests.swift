@@ -92,7 +92,7 @@ struct ObservationStateDelivery: Sendable, Equatable { let value: ObservationVal
 
     @Test("observes all typed scopes and families") func scopeAndFamilyOverloads() async throws {
         let harness = try await openTestSession(); let tokens = try DefinitionTokens(); let conversation = try await createConversation(harness.session)
-        let kind = TaskKind<JSONObject, JSONObject>(name: "observation-scopes", version: 1, initial: { $0 })
+        let kind = try TaskKind<JSONObject, JSONObject>(name: "observation-scopes", version: 1, initial: { $0 })
         let task = try await harness.session.commit({ tx in try await tx.createTask(kind, input: [:], options: TaskOptions(ownership: .conversation(), conversationId: conversation)) }, context: .background)
         try await harness.session.commit({ tx in
             _ = try await tx.doc(tokens.session); _ = try await tx.doc(tokens.latest, conversationId: conversation); _ = try await tx.doc(tokens.rewindable, conversationId: conversation); _ = try await tx.doc(tokens.task, taskId: task)

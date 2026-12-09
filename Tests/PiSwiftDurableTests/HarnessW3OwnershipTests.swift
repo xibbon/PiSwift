@@ -31,7 +31,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
 @Suite struct HarnessW3OwnershipTests {
     // v1.6.0 scheduler.ts:904–925: a task lives in its owner's conversation.
     @Test(arguments: [8, 64, 256]) func ownerStepsForDeepChangeStayConstant(depth: Int) async throws {
-        let control = W3LifetimeControl(), definition = control.definition()
+        let control = W3LifetimeControl(), definition = try control.definition()
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let ids = try await root.commit({ tx in
@@ -59,7 +59,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("ended-bridge.sqlite").path
-        let control = W3LifetimeControl(), definition = control.definition()
+        let control = W3LifetimeControl(), definition = try control.definition()
         let first = try await harnessOpen([AnyTaskDefinition(definition)], storage: SqliteStorage.open(path: path), clock: control.clock)
         let root = try await first.root(context: .background)
         let bridge = try await w3EndedBridge(first, root: root, definition: definition, control: control, depth: depth)
@@ -82,7 +82,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
 
     // harness-ownership.test.ts:236. Cross the background edge through ended tasks.
     @Test func backgroundAbortCrossesEndedTasks() async throws {
-        let control = W3LifetimeControl(), definition = control.definition()
+        let control = W3LifetimeControl(), definition = try control.definition()
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let bridge = try await w3EndedBridge(harness, root: root, definition: definition, control: control, depth: 1)
@@ -103,7 +103,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
     // harness-ownership.test.ts:419. The abort handler starts after descendants end.
     @Test(arguments: [2, 5])
     func ownerAbortReachesBelowEndedTasksAndWaits(depth: Int) async throws {
-        let control = W3LifetimeControl(), definition = control.definition()
+        let control = W3LifetimeControl(), definition = try control.definition()
         control.holdAbort(1)
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
@@ -123,7 +123,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
     // harness-ownership.test.ts:430. All tasks above the late work have ended.
     @Test(arguments: [2, 5])
     func rootStaysBusyAndAbortsWorkBelowEndedTasks(depth: Int) async throws {
-        let control = W3LifetimeControl(), definition = control.definition()
+        let control = W3LifetimeControl(), definition = try control.definition()
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let bridge = try await w3EndedBridge(harness, root: root, definition: definition, control: control, depth: depth)
@@ -149,7 +149,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
 
     // harness-ownership.test.ts:446. An ended task that owns only a task remains a bridge.
     @Test func reachesLateWorkAcrossTwoOwnedConversations() async throws {
-        let control = W3LifetimeControl(), definition = control.definition()
+        let control = W3LifetimeControl(), definition = try control.definition()
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let tree = try await root.commit({ tx in
@@ -180,7 +180,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
     // harness-ownership.test.ts:482. Background work ends before the last foreground task.
     @Test(arguments: [false, true])
     func lastForegroundEndFreesOwnerAfterBackgroundEnd(abort: Bool) async throws {
-        let control = W3LifetimeControl(), definition = control.definition()
+        let control = W3LifetimeControl(), definition = try control.definition()
         control.holdAbort(100)
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
@@ -209,7 +209,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
     // harness-ownership.test.ts:314. D3 covers behavior at depth 64.
     // The upstream depth-20,000 stack/performance requirement is W11.
     @Test func holdsAndReleasesAnOwnershipChain() async throws {
-        let control = W3LifetimeControl(), definition = control.definition(), depth = 64
+        let control = W3LifetimeControl(), definition = try control.definition(), depth = 64
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let ids = try await root.commit({ tx in
@@ -229,7 +229,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
     }
 
     @Test func idlenessRemainsRightForADeepOwnershipChain() async throws {
-        let control = W3LifetimeControl(), definition = control.definition(), depth = 64
+        let control = W3LifetimeControl(), definition = try control.definition(), depth = 64
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let ids = try await root.commit({ tx in
@@ -252,7 +252,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
 
     // harness-ownership.test.ts:525. Test settlement at 32 siblings. W11 owns cost bounds.
     @Test func finalizesHeldSiblingsWhenLeavesEndInOneCommit() async throws {
-        let control = W3LifetimeControl(), definition = control.definition(), count = 32
+        let control = W3LifetimeControl(), definition = try control.definition(), count = 32
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let tree = try await root.commit({ tx in
@@ -283,8 +283,8 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
 
     // harness-ownership.test.ts:580. End-state validation checks the whole commit.
     @Test func cannotCreateConversationInCommitThatEndsItsOwner() async throws {
-        let child = W3LifetimeControl().definition()
-        let spawner = harnessOneStep("test.w3.end-spawner") { task, runtime, context in
+        let child = try W3LifetimeControl().definition()
+        let spawner = try harnessOneStep("test.w3.end-spawner") { task, runtime, context in
             try await runtime.commit({ tx, _ in
                 let conversation = try await tx.createConversation(ownership: .task(taskId: task.id))
                 _ = try await tx.createTask(child, input: 1, options: .init(ownership: .conversation(), conversationId: conversation.id))
@@ -304,7 +304,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
 
     // harness-ownership.test.ts:261. Preserve settlement behavior. W11 owns walk costs.
     @Test func emptyConversationsBelowFinishedBranchesDoNotHoldOwner() async throws {
-        let control = W3LifetimeControl(), definition = control.definition(), count = 8
+        let control = W3LifetimeControl(), definition = try control.definition(), count = 8
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let tree = try await root.commit({ tx in
@@ -328,7 +328,7 @@ private func w3EndedBridge(_ harness: Harness, root: Conversation, definition: H
 
     // harness-ownership.test.ts:595. A background owner's conversation has its own idle scope.
     @Test func idleStopsAtBackgroundOwnerButChildScopeWaits() async throws {
-        let control = W3LifetimeControl(), definition = control.definition()
+        let control = W3LifetimeControl(), definition = try control.definition()
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let tree = try await harnessOwnedTree(root, definition: definition, input: 1, childInput: 2, background: true)

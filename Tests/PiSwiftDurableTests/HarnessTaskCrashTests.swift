@@ -13,7 +13,7 @@ import PiSwiftDurableTesting
         let never = SessionTestGate()
         let entered = SessionTestGate()
         let proceed = SessionTestGate()
-        let original = harnessOneStep("test.crash", run: { _, _, _ in
+        let original = try harnessOneStep("test.crash", run: { _, _, _ in
             log.append("run")
             entered.release()
             await never.wait()
@@ -57,7 +57,7 @@ import PiSwiftDurableTesting
             }
         }
         await storage.crash()
-        let recoveredDefinition = harnessOneStep("test.crash", run: { _, runtime, context in
+        let recoveredDefinition = try harnessOneStep("test.crash", run: { _, runtime, context in
             log.append("run")
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }, abort: { _, runtime, context in

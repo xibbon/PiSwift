@@ -10,7 +10,7 @@ import PiSwiftDurableTesting
     func closeJoinsReservationWithoutStartingHandler(marked: Bool) async throws {
         let storage = ControlledStorage()
         let log = SessionTestLog<String>()
-        let definition = harnessOneStep("test.reserve-close", run: { _, _, _ in log.append("run") }, abort: { _, _, _ in log.append("abort") })
+        let definition = try harnessOneStep("test.reserve-close", run: { _, _, _ in log.append("run") }, abort: { _, _, _ in log.append("abort") })
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], storage: storage)
         let root = try await harness.root(context: .background)
         let id = try await harnessStart(root, definition)
@@ -43,7 +43,7 @@ import PiSwiftDurableTesting
         let entered = SessionTestGate()
         let runRelease = SessionTestGate()
         let storage = ControlledStorage()
-        let definition = harnessOneStep("test.queue-close") { _, runtime, _ in
+        let definition = try harnessOneStep("test.queue-close") { _, runtime, _ in
             retained.withLock { $0 = runtime }; entered.release(); await runRelease.wait()
         }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], storage: storage)
@@ -77,7 +77,7 @@ import PiSwiftDurableTesting
         let storage = ControlledStorage()
         let entered = SessionTestGate()
         let runRelease = SessionTestGate()
-        let definition = harnessOneStep("test.failed-step-close") { _, _, _ in
+        let definition = try harnessOneStep("test.failed-step-close") { _, _, _ in
             entered.release(); await runRelease.wait(); throw TaskDefinitionError("would fault")
         }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], storage: storage)
@@ -106,7 +106,7 @@ import PiSwiftDurableTesting
         let entered = SessionTestGate()
         let runRelease = SessionTestGate()
         let log = SessionTestLog<String>()
-        let definition = harnessOneStep("test.progress-close", run: { task, runtime, context in
+        let definition = try harnessOneStep("test.progress-close", run: { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 log.append("run")

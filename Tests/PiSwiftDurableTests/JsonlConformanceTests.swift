@@ -9,7 +9,7 @@ func jsonlTestDirectory() throws -> URL {
     return directory
 }
 
-private let jsonlDirectCases = storageConformanceCases { check in
+private let jsonlDirectCases = swiftStorageCases { check in
     let directory = try jsonlTestDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let storage = try await JsonlStorage.open(directory: directory.path, fileSystem: LocalExecutionEnv(cwd: directory.path))
@@ -18,7 +18,7 @@ private let jsonlDirectCases = storageConformanceCases { check in
     try await storage.close(context: .background)
 }
 
-private let jsonlReopenCases = storageConformanceCases { check in
+private let jsonlReopenCases = swiftStorageCases { check in
     let directory = try jsonlTestDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let path = directory.path

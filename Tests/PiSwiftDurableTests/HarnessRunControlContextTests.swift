@@ -74,7 +74,7 @@ private func h6ContextSetup(settings: HarnessSettings = .init(), clock: any Dura
     @Test func runtimeExtendsOnlyNewRowsAndReusesCutoffBeforeAnEdit() async throws {
         let (harness, registry, root, storage, first) = try await h6ContextSetup()
         let rows = SessionTestLog<Int>()
-        let definition = harnessOneStep("test.h6-context-range") { _, runtime, context in
+        let definition = try harnessOneStep("test.h6-context-range") { _, runtime, context in
             let initial = try await runtime.context(root.id, context: context)
             #expect(try h6SameView(initial, await root.context(context: context)))
             try await runtime.commit({ tx, _ in
@@ -114,7 +114,7 @@ private func h6ContextSetup(settings: HarnessSettings = .init(), clock: any Dura
         let clock = TestClock(now: 1000)
         let (harness, registry, root, storage, _) = try await h6ContextSetup(settings: .init(contextRetentionMs: retention), clock: clock)
         let rows = SessionTestLog<Int>()
-        let definition = harnessOneStep("test.h6-context-retention") { _, runtime, context in
+        let definition = try harnessOneStep("test.h6-context-retention") { _, runtime, context in
             let before = storage.rows
             _ = try await runtime.context(root.id, context: context)
             rows.append(storage.rows - before)
@@ -142,7 +142,7 @@ private func h6ContextSetup(settings: HarnessSettings = .init(), clock: any Dura
         let clock = TestClock(now: 1000)
         let (harness, registry, root, storage, _) = try await h6ContextSetup(clock: clock)
         let rows = SessionTestLog<Int>()
-        let child = harnessOneStep("test.h6-context-child") { _, runtime, context in
+        let child = try harnessOneStep("test.h6-context-child") { _, runtime, context in
             try await runtime.commit({ tx, _ in _ = try await tx.appendEntry(root.id, value: h6User("from child")); return nil }, context: context)
             let before = storage.rows
             let view = try await runtime.context(root.id, context: context)
@@ -150,7 +150,7 @@ private func h6ContextSetup(settings: HarnessSettings = .init(), clock: any Dura
             #expect(try h6SameView(view, await root.context(context: context)))
             try await runtime.commit({ _, _ in try completed(1) }, context: context)
         }
-        let parent = harnessOneStep("test.h6-context-parent") { task, runtime, context in
+        let parent = try harnessOneStep("test.h6-context-parent") { task, runtime, context in
             let before = storage.rows
             let view = try await runtime.context(root.id, context: context)
             rows.append(storage.rows - before)
@@ -162,7 +162,7 @@ private func h6ContextSetup(settings: HarnessSettings = .init(), clock: any Dura
                 }, context: context)
             } else { try await runtime.commit({ _, _ in try completed(1) }, context: context) }
         }
-        let probe = harnessOneStep("test.h6-context-next") { _, runtime, context in
+        let probe = try harnessOneStep("test.h6-context-next") { _, runtime, context in
             let before = storage.rows
             _ = try await runtime.context(root.id, context: context)
             rows.append(storage.rows - before)
@@ -183,7 +183,7 @@ private func h6ContextSetup(settings: HarnessSettings = .init(), clock: any Dura
     // upstream harness-context.test.ts:523. Swift value copies replace JS frozen arrays.
     @Test func changingReturnedValueCopiesDoesNotChangeCachedContext() async throws {
         let (harness, registry, root, _, _) = try await h6ContextSetup()
-        let definition = harnessOneStep("test.h6-context-copies") { _, runtime, context in
+        let definition = try harnessOneStep("test.h6-context-copies") { _, runtime, context in
             let original = try await runtime.context(root.id, context: context)
             var messages = original.messages, entries = original.entries, contributions = original.contributions
             messages.removeAll(); entries.removeLast(); contributions[0].removeAll()
@@ -200,14 +200,14 @@ private func h6ContextSetup(settings: HarnessSettings = .init(), clock: any Dura
         let (harness, registry, root, storage, _) = try await h6ContextSetup(settings: .init(contextRetentionMs: 0))
         let scanGate = SessionTestGate(), probeGate = SessionTestGate()
         let late = Mutex<Task<ContextView, any Error>?>(nil), rows = SessionTestLog<Int>()
-        let reader = harnessOneStep("test.h6-late-context") { _, runtime, context in
+        let reader = try harnessOneStep("test.h6-late-context") { _, runtime, context in
             storage.holdNextRange(scanGate)
             let operation = Task { try await runtime.context(root.id, context: context) }
             late.withLock { $0 = operation }
             await storage.scanStarted.wait()
             try await runtime.commit({ _, _ in try completed(1) }, context: context)
         }
-        let probe = harnessOneStep("test.h6-probe-context") { _, runtime, context in
+        let probe = try harnessOneStep("test.h6-probe-context") { _, runtime, context in
             await probeGate.wait()
             let before = storage.rows
             _ = try await runtime.context(root.id, context: context)
@@ -230,7 +230,7 @@ private func h6ContextSetup(settings: HarnessSettings = .init(), clock: any Dura
     // upstream harness-context.test.ts:396. A fixed sequence includes edits, heads, cutoffs, and forks.
     @Test func incrementalReadsMatchWholeReadsThroughMixedTranscriptChanges() async throws {
         let (harness, registry, root, _, _) = try await h6ContextSetup()
-        let definition = harnessOneStep("test.h6-mixed-context") { _, runtime, context in
+        let definition = try harnessOneStep("test.h6-mixed-context") { _, runtime, context in
             var written: [EntryRecord] = [], calls: [String] = []
             var seed: UInt32 = 7, next = 0
             var seen: [String: Int] = [:]

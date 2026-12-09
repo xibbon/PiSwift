@@ -27,7 +27,7 @@ private func baselineDescription(_ messages: [Message]) -> [String] {
         for index in 0..<20 {
             _ = try await root.commit({ tx in try await tx.appendEntry(root.id, value: EntryDraft(kind: "message", model: EntryRecord.encodeMessages([.assistant(chatAssistant("old \(index)"))]))) }, context: .background)
         }
-        let definition = harnessOneStep("test.D5-context-baseline") { _, runtime, context in
+        let definition = try harnessOneStep("test.D5-context-baseline") { _, runtime, context in
             func append(_ conversation: Conversation, _ draft: EntryDraft) async throws -> EntryRecord {
                 let appended = SessionTestLog<EntryRecord>()
                 try await runtime.commit({ tx, _ in appended.append(try await tx.appendEntry(conversation.id, value: draft)); return nil }, context: context)

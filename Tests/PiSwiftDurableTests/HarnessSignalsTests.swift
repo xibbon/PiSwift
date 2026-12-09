@@ -31,7 +31,7 @@ private func signalOutcome(_ key: String) -> JSONValue {
 }
 
 private func askTask(_ answer: SignalToken<JSONValue>) -> AskTask {
-    AskTask(name: "test.ask", version: 1, initial: { _ in AskCheckpoint() }, phase: { task, runtime, context in
+    try! AskTask(name: "test.ask", version: 1, initial: { _ in AskCheckpoint() }, phase: { task, runtime, context in
         switch task.checkpoint.phase {
         case .ask:
             try await runtime.sleep(signals: task.input.keys.map(answer.key), until: task.input.until,
@@ -356,7 +356,7 @@ extension HarnessSignalsTests {
         let clock = TestClock(now: 1_000)
         let answer = try makeAnswer()
         let key = try answer.key("a")
-        let task = harnessOneStep("test.retry-sleep") { task, runtime, context in
+        let task = try harnessOneStep("test.retry-sleep") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.sleep(signals: mode == "empty" ? [] : [key],
@@ -395,7 +395,7 @@ extension HarnessSignalsTests {
     @Test func prefersKeyOrderAndKeepsLosingValue() async throws {
         let answer = try makeAnswer()
         let keys = try ["a", "b"].map(answer.key)
-        let task = harnessOneStep("test.two-sleeps") { task, runtime, context in
+        let task = try harnessOneStep("test.two-sleeps") { task, runtime, context in
             switch (task.checkpoint.phase, task.checkpoint.count) {
             case (.run, _):
                 try await runtime.sleep(signals: keys,
@@ -438,7 +438,7 @@ extension HarnessSignalsTests {
         }
         let put = mode == "newer" ? newer : older
         let get = switch mode { case "newer": older; case "migrates": migrating; default: newer }
-        let task = harnessOneStep("test.read-versions") { _, runtime, context in
+        let task = try harnessOneStep("test.read-versions") { _, runtime, context in
             if mode == "migrates" {
                 #expect(try await signalState(runtime, get, "k", context) == ["kind": "value", "value": ["n": 42]])
             } else {
@@ -464,7 +464,7 @@ extension HarnessSignalsTests {
     @Test func ownSignalAndSleepCommitTogether() async throws {
         let answer = try makeAnswer()
         let key = try answer.key("self")
-        let task = harnessOneStep("test.self-signal") { task, runtime, context in
+        let task = try harnessOneStep("test.self-signal") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.commit({ tx, _ in
@@ -516,7 +516,7 @@ extension HarnessSignalsTests {
         let seen = SessionTestLog<Double>()
         let checkpoint = try JSONValue(encoding: HarnessTaskCheckpoint())
         let next = try JSONValue(encoding: HarnessTaskCheckpoint(phase: .joined))
-        let definition = harnessOneStep("test.recommit-wake") { task, runtime, context in
+        let definition = try harnessOneStep("test.recommit-wake") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.commit({ _, _ in .running(checkpoint: checkpoint) }, context: context)
@@ -555,7 +555,7 @@ extension HarnessSignalsTests {
         let seen = SessionTestLog<WakeReason?>()
         let checkpoint: JSONValue = ["phase": "joined", "count": 0, "ids": []]
         let isFirst = Mutex(true)
-        let task = harnessOneStep("test.keep-wake") { task, runtime, context in
+        let task = try harnessOneStep("test.keep-wake") { task, runtime, context in
             switch (task.checkpoint.phase, task.checkpoint.count) {
             case (.run, _):
                 try await runtime.sleep(signals: [key], checkpoint: checkpoint, context: context)
@@ -617,7 +617,7 @@ private typealias AskPersonTask = TaskDefinition<PersonQuestion, AskCheckpoint, 
         let greeting: SignalToken<Greeting> = try defineSignal(name: "example.greeting", version: 1, schema: answerSchema)
         let key = try greeting.key("hello")
         let beginSleep = SessionTestGate()
-        let greeter = Greeter(name: "example.greeter", version: 1, initial: { _ in AskCheckpoint() },
+        let greeter = try Greeter(name: "example.greeter", version: 1, initial: { _ in AskCheckpoint() },
             phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .ask:
@@ -675,7 +675,7 @@ private typealias AskPersonTask = TaskDefinition<PersonQuestion, AskCheckpoint, 
         let wakes = SessionTestLog<HarnessWake>()
         let answer: SignalToken<JSONValue> = try defineSignal(name: "example.answer", version: 1, schema: answerSchema)
         let key = try answer.key("answer")
-        let task = AskPersonTask(name: "example.ask-person", version: 1, initial: { _ in AskCheckpoint() },
+        let task = try AskPersonTask(name: "example.ask-person", version: 1, initial: { _ in AskCheckpoint() },
             phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .ask:

@@ -180,34 +180,4 @@ extension StorageChecks {
         let after = try await h.commit([change(did, [["s", ["count"], 3]])])
         try StorageAssertions.greaterThan(after, baseline)
     }
-    static func case22(_ h: Self) async throws {
-        let root = try await h.root()
-        // Swift cannot represent lone surrogates. These canonically equivalent strings
-        // have distinct code units. Also check an embedded NUL in every indexed field.
-        for suffix in ["", "\u{0}"] {
-            let first = "\u{E9}" + suffix, second = "e\u{301}" + suffix
-            let task1 = try await h.mint(), task2 = try await h.mint(), sub1 = try await h.mint(), sub2 = try await h.mint()
-            let kind1 = try await h.mint(), kind2 = try await h.mint(), key1 = try await h.mint(), key2 = try await h.mint()
-            let session: JSONValue = ["kind": "session"]
-            try await h.commit([
-                write("task", task(task1, root, ["kind": .string(first)])), write("task", task(task2, root, ["kind": .string(second)])),
-                write("submission", submission(sub1, root, ["requestId": .string(first)])), write("submission", submission(sub2, root, ["requestId": .string(second)])),
-                create(documentRecord(kind1, first, session), ["identity": "first kind"]),
-                create(documentRecord(kind2, second, session), ["identity": "second kind"]),
-                create(documentRecord(key1, "family", session, ["key": .string(first)]), ["identity": "first key"]),
-                create(documentRecord(key2, "family", session, ["key": .string(second)]), ["identity": "second key"])])
-            try StorageAssertions.strictEqual(try await h.scan("task", ["kind": .string(first)]).ids, [task1])
-            try StorageAssertions.strictEqual(try await h.scan("task", ["kind": .string(second)]).ids, [task2])
-            try StorageAssertions.deepEqual(try await h.task(task1)?["kind"], .string(first))
-            try StorageAssertions.deepEqual(try await h.task(task2)?["kind"], .string(second))
-            try StorageAssertions.deepEqual(try await h.request(root, first)?["requestId"], .string(first))
-            try StorageAssertions.deepEqual(try await h.request(root, first)?["id"], number(sub1))
-            try StorageAssertions.deepEqual(try await h.request(root, second)?["id"], number(sub2))
-            try StorageAssertions.deepEqual(try await h.find(["kind": .string(first), "scope": session])?["id"], number(kind1))
-            try StorageAssertions.deepEqual(try await h.find(["kind": .string(second), "scope": session])?["id"], number(kind2))
-            try StorageAssertions.deepEqual(try await h.find(["kind": "family", "key": .string(first), "scope": session])?["id"], number(key1))
-            try StorageAssertions.deepEqual(try await h.find(["kind": "family", "key": .string(second), "scope": session])?["id"], number(key2))
-            try StorageAssertions.strictEqual(try await h.scan("document", ["scope": session, "at": "current", "kind": .string(first)]).ids, [kind1])
-        }
-    }
 }

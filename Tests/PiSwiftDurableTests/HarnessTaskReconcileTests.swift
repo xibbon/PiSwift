@@ -51,7 +51,7 @@ import PiSwiftDurableTesting
     @Test func ownerMarkWinsWhenUnownedWaitMemberEndsInSameCommit() async throws {
         let clock = TestClock()
         let hold = harnessHoldingTask(clock: clock)
-        let child = harnessOneStep("test.wait-abort-race") { task, runtime, context in
+        let child = try harnessOneStep("test.wait-abort-race") { task, runtime, context in
             let external = try TaskID(Int64(task.input))
             switch task.checkpoint.phase {
             case .run:

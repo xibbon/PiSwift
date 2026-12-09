@@ -213,7 +213,7 @@ private func d9Head(_ path: String) throws -> SqliteValue? {
     @Test func noMigrationOrHandlerRunsAfterRegistryChange() async throws {
         let storage = MemoryStorage(), setup = HarnessChatSetup()
         let calls = SessionTestLog<String>(), wakes = SessionTestLog<HarnessWake>()
-        let definition = HarnessTestTask(name: "d9.migrate", version: 2, initial: { _ in HarnessTaskCheckpoint() },
+        let definition = try HarnessTestTask(name: "d9.migrate", version: 2, initial: { _ in HarnessTaskCheckpoint() },
             phase: { _, _, _ in calls.append("run") }, abort: { _, _, _ in calls.append("abort") },
             migrate: { _, _, _ in calls.append("migrate"); return (0, HarnessTaskCheckpoint()) })
         try setup.registry.install(Extension(name: "d9", tasks: [AnyTaskDefinition(definition)]))

@@ -207,7 +207,7 @@ private func compactionStoredCheckpoint(_ chat: CompactionChat, _ id: TaskID) as
         let path = try compactionRecoveryPath()
         defer { try? FileManager.default.removeItem(at: path.deletingLastPathComponent()) }
         var chat = try await compactionOpen(storage: SqliteStorage.open(path: path.path), resume: false)
-        let newer = TaskKind<GenerationCompactionInput, JSONObject>(name: "pi.compaction", version: 2, initial: { _ in ["phase": .string("select")] })
+        let newer = try TaskKind<GenerationCompactionInput, JSONObject>(name: "pi.compaction", version: 2, initial: { _ in ["phase": .string("select")] })
         let rootId = chat.root.id
         let id = try await chat.root.commit({ tx in
             let id = try await tx.createTask(newer, input: .init(reason: .manual), options: .init(ownership: .conversation()))

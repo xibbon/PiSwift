@@ -12,7 +12,7 @@ private typealias HandoverTask = TaskDefinition<Int, HandoverCheckpoint, Int, No
 private func handoverDefinition(_ label: String, version: Double = 1, log: SessionTestLog<String>,
     gateA: SessionTestGate? = nil, gateB: SessionTestGate? = nil,
     afterProgress: (@Sendable () async throws -> Void)? = nil) -> HandoverTask {
-    HandoverTask(name: "test.handover", version: version, initial: { _ in .init(phase: .a) }, phase: { task, runtime, context in
+    try! HandoverTask(name: "test.handover", version: version, initial: { _ in .init(phase: .a) }, phase: { task, runtime, context in
         switch task.checkpoint.phase {
         case .a, .b:
             log.append("\(label):\(task.checkpoint.phase.rawValue) start")
@@ -38,7 +38,7 @@ private func startHandover(_ root: Conversation, _ definition: HandoverTask) asy
     // upstream harness-tasks-recovery.test.ts:550
     @Test func vanishedActiveDefinitionOrphansAfterRunJoin() async throws {
         let entered = SessionTestGate(), abortRuns = SessionTestLog<Int>()
-        let definition = harnessOneStep("test.vanishing", run: { _, runtime, context in
+        let definition = try harnessOneStep("test.vanishing", run: { _, runtime, context in
             entered.release()
             // Upstream harness-tasks-recovery.test.ts:558-561 waits for abort.
             // scheduler.ts:2168: hold the run until its invocation is aborted.
@@ -89,7 +89,7 @@ private func startHandover(_ root: Conversation, _ definition: HandoverTask) asy
         let held = Mutex<HeldSessionLine?>(nil), captured = Mutex<TaskRuntime?>(nil)
         let harnessRef = Mutex<Harness?>(nil)
         let log = SessionTestLog<String>()
-        let old = HandoverTask(name: "test.handover", version: 1, initial: { _ in .init(phase: .a) }, phase: { _, runtime, context in
+        let old = try HandoverTask(name: "test.handover", version: 1, initial: { _ in .init(phase: .a) }, phase: { _, runtime, context in
             captured.withLock { $0 = runtime }; await gate.wait()
             try await runtime.commit({ _, _ in .running(checkpoint: try JSONValue(encoding: HandoverCheckpoint(phase: .b))) }, context: context)
             let harness = try #require(harnessRef.withLock { $0 })
@@ -175,7 +175,7 @@ private func startHandover(_ root: Conversation, _ definition: HandoverTask) asy
         let harness = opened.harness, root = try await harness.root(context: .background)
         let id = try await startHandover(root, old)
         try harness.resume(); try await harnessEventually { log.count == 1 }
-        let replacement = HandoverTask(name: old.name, version: 2, initial: { _ in .init(phase: .a) },
+        let replacement = try HandoverTask(name: old.name, version: 2, initial: { _ in .init(phase: .a) },
             phase: { task, runtime, context in
                 #expect(task.checkpoint.phase == .c)
                 #expect(task.record.version == 2)

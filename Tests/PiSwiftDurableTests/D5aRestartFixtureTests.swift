@@ -29,7 +29,7 @@ struct D5aRestartFixtureTests {
     }
 
     private func definition() -> TaskDefinition<JSONValue, D5aFixtureCheckpoint, JSONValue, NoTaskHooks> {
-        TaskDefinition(name: "fixture.restart-loop", version: 1,
+        try! TaskDefinition(name: "fixture.restart-loop", version: 1,
             initial: { _ in D5aFixtureCheckpoint() },
             phase: { _, _, _ in throw TaskDefinitionError("A cut-off task ran again") },
             abort: { _, _, _ in throw TaskDefinitionError("A cut-off abort handler ran again") })

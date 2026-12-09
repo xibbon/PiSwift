@@ -10,8 +10,8 @@ import PiSwiftDurableTesting
     @Test func nextPhaseWaitsForOwnerCascadeToCommit() async throws {
         let storage = W3MarkStorage(), control = W3LifetimeControl()
         let entered = SessionTestLog<Int>(), advance = SessionTestGate(), nextRuns = SessionTestLog<Int>()
-        let parent = control.definition()
-        let child = harnessOneStep("test.w3.barrier-child") { task, runtime, context in
+        let parent = try control.definition()
+        let child = try harnessOneStep("test.w3.barrier-child") { task, runtime, context in
             if task.checkpoint.phase == .run {
                 entered.append(1); await advance.wait()
                 try await runtime.commit({ _, _ in .running(checkpoint: try JSONValue(encoding: HarnessTaskCheckpoint(phase: .joined))) }, context: context)
@@ -46,7 +46,7 @@ import PiSwiftDurableTesting
 
     // harness-cancellation-barrier.test.ts:94
     @Test func failFastRequestOverridesRestartMarkInSamePass() async throws {
-        let storage = MemoryStorage(), control = W3LifetimeControl(), definition = control.definition()
+        let storage = MemoryStorage(), control = W3LifetimeControl(), definition = try control.definition()
         let seed = try await harnessOpen([AnyTaskDefinition(definition)], storage: storage, clock: control.clock)
         let root = try await seed.root(context: .background)
         let ids = try await root.commit({ tx in
@@ -74,7 +74,7 @@ import PiSwiftDurableTesting
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("upgrade.sqlite").path
-        let control = W3LifetimeControl(), definition = control.definition(), missing = control.definition("test.w3.missing")
+        let control = W3LifetimeControl(), definition = try control.definition(), missing = try control.definition("test.w3.missing")
         let first = try await harnessOpen([AnyTaskDefinition(definition)], storage: SqliteStorage.open(path: path), clock: control.clock)
         let root = try await first.root(context: .background)
         let ids = try await root.commit({ tx in
@@ -105,7 +105,7 @@ import PiSwiftDurableTesting
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("held.sqlite").path
-        let control = W3LifetimeControl(), definition = control.definition()
+        let control = W3LifetimeControl(), definition = try control.definition()
         let first = try await harnessOpen([AnyTaskDefinition(definition)], storage: SqliteStorage.open(path: path), clock: control.clock)
         let root = try await first.root(context: .background)
         let ids = try await root.commit({ tx in
@@ -132,7 +132,7 @@ import PiSwiftDurableTesting
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("nearest-reason.sqlite").path
-        let control = W3LifetimeControl(), definition = control.definition()
+        let control = W3LifetimeControl(), definition = try control.definition()
         let first = try await Session.open(storage: SqliteStorage.open(path: path), context: .background)
         let ids = try await first.commit({ tx in
             let conversation = try await tx.createConversation(ownership: .ownerless())

@@ -22,7 +22,7 @@ private final class WakeRaceTimers: Sendable {
 @Test(arguments: [false, true])
 func wakeDeliveryReplacesDueTimerWithoutLosingWork(laterSleep: Bool) async throws {
     let clock = TestClock(), timers = WakeRaceTimers(), runs = SessionTestLog<Int>()
-    let definition = harnessOneStep("d2.wake-race") { task, runtime, context in
+    let definition = try harnessOneStep("d2.wake-race") { task, runtime, context in
         if task.checkpoint.phase == .run {
             try await runtime.sleepUntil(Double(task.input),
                 checkpoint: try JSONValue(encoding: HarnessTaskCheckpoint(phase: .joined)), context: context)

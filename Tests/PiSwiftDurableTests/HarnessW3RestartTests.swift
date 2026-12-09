@@ -11,9 +11,9 @@ import PiSwiftDurableTesting
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("owned-restart.sqlite").path
-        let control = W3LifetimeControl(), worker = control.definition("test.w3.restart-worker")
+        let control = W3LifetimeControl(), worker = try control.definition("test.w3.restart-worker")
         let childID = Mutex<TaskID?>(nil), ownerRuns = SessionTestLog<Int>()
-        let owner = harnessOneStep("test.w3.restart-owner") { task, runtime, context in
+        let owner = try harnessOneStep("test.w3.restart-owner") { task, runtime, context in
             ownerRuns.append(1)
             try await runtime.commit({ tx, _ in
                 let child = try await tx.createTask(worker, input: 7, options: .init(ownership: .task(taskId: task.id)))
@@ -49,7 +49,7 @@ import PiSwiftDurableTesting
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("missing-restart.sqlite").path
-        let control = W3LifetimeControl(), worker = control.definition()
+        let control = W3LifetimeControl(), worker = try control.definition()
         let first = try await harnessOpen([AnyTaskDefinition(worker)], storage: SqliteStorage.open(path: path), clock: control.clock)
         let root = try await first.root(context: .background)
         let id = try await root.commit({ tx in
@@ -85,7 +85,7 @@ import PiSwiftDurableTesting
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("paused-restart.sqlite").path
-        let control = W3LifetimeControl(), worker = control.definition()
+        let control = W3LifetimeControl(), worker = try control.definition()
         let first = try await harnessOpen([AnyTaskDefinition(worker)], storage: SqliteStorage.open(path: path), clock: control.clock)
         let root = try await first.root(context: .background)
         let id = try await root.commit({ tx in
@@ -113,7 +113,7 @@ import PiSwiftDurableTesting
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("background-restart.sqlite").path
-        let control = W3LifetimeControl(), worker = control.definition()
+        let control = W3LifetimeControl(), worker = try control.definition()
         let first = try await harnessOpen([AnyTaskDefinition(worker)], storage: SqliteStorage.open(path: path), clock: control.clock)
         let root = try await first.root(context: .background)
         let ids = try await root.commit({ tx in
@@ -141,7 +141,7 @@ import PiSwiftDurableTesting
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("new-restart.sqlite").path
-        let control = W3LifetimeControl(), worker = control.definition()
+        let control = W3LifetimeControl(), worker = try control.definition()
         let first = try await harnessOpen([AnyTaskDefinition(worker)], storage: SqliteStorage.open(path: path), clock: control.clock)
         try first.resume()
         let root = try await first.root(context: .background)
@@ -169,8 +169,8 @@ import PiSwiftDurableTesting
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("migration-restart.sqlite").path
         let seen = SessionTestLog<TaskRecord>(), migrations = SessionTestLog<Double>()
-        let old = TaskKind<Int, HarnessTaskCheckpoint>(name: "test.w3.migrate-restart", version: 1, initial: { _ in HarnessTaskCheckpoint() })
-        let upgraded = HarnessTestTask(name: old.name, version: 2, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
+        let old = try TaskKind<Int, HarnessTaskCheckpoint>(name: "test.w3.migrate-restart", version: 1, initial: { _ in HarnessTaskCheckpoint() })
+        let upgraded = try HarnessTestTask(name: old.name, version: 2, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
             seen.append(task.record)
             if task.checkpoint.phase == .run {
                 _ = try await runtime.memo("saved", value: .number(1), context: context)

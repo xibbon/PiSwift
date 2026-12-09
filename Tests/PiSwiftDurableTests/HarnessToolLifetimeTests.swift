@@ -51,7 +51,7 @@ struct HarnessToolLifetimeTests {
         setup.models.setResponses([.message(try toolCalls([("echo", [:], "again")])), .message(chatAssistant("done"))])
         _ = try await opened.root.submit(.input(content: .text("go")), context: .background).wait(context: .background)
         #expect(seen.withLock { $0 } == [opened.root.id])
-        let owner = harnessOneStep("test.selection-owner") { _, _, _ in }
+        let owner = try harnessOneStep("test.selection-owner") { _, _, _ in }
         let childId = try await opened.root.commit({ tx in
             let taskId = try await tx.createTask(owner, input: 0, options: .init(ownership: .conversation(), conversationId: opened.root.id))
             return try await tx.createConversation(ownership: .task(taskId: taskId)).id
@@ -150,10 +150,10 @@ struct HarnessToolLifetimeTests {
     // :800 child tasks and :1102 detached waits and watches.
     @Test func childTaskAndDetachedWait() async throws {
         let setup = HarnessChatSetup(), detached = Mutex<Task<SettledTask, any Error>?>(nil), retainedWatch = Mutex<Watch<LiveState>?>(nil)
-        let child = harnessOneStep("test.tool-child") { task, runtime, context in
+        let child = try harnessOneStep("test.tool-child") { task, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(Double(task.input)))) }, context: context)
         }
-        let never = harnessOneStep("test.tool-never") { _, _, _ in }
+        let never = try harnessOneStep("test.tool-never") { _, _, _ in }
         try setup.registry.install(Extension(name: "child", tasks: [child.eraseToAnyTaskDefinition()]))
         try installHarnessTool(harnessTestTool(execute: { _, api, context in
             let id = try await api.createTask(child.kind, input: 42, options: .init(ownership: .conversation()), context: context)

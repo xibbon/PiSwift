@@ -15,7 +15,7 @@ func harnessOwnedTree(_ root: Conversation, definition: HarnessTestTask, input: 
     }, context: .background)
 }
 func harnessHoldingTask(clock: TestClock, slowAbort: SessionTestGate? = nil) -> HarnessTestTask {
-    harnessOneStep("test.owned-hold", run: { task, runtime, context in
+    try! harnessOneStep("test.owned-hold", run: { task, runtime, context in
         if task.input == 1 || task.input == -1 {
             try await runtime.commit({ _, _ in
                 .terminal(outcome: task.input == 1 ? .completed(result: .number(1)) : .failed(error: .init(message: "owner failed")))
@@ -104,7 +104,7 @@ func harnessHoldingTask(clock: TestClock, slowAbort: SessionTestGate? = nil) -> 
         let clock = TestClock()
         let slowAbort = SessionTestGate()
         let child = harnessHoldingTask(clock: clock, slowAbort: slowAbort)
-        let absent = harnessOneStep("test.unregistered") { _, _, _ in Issue.record("Missing task ran") }
+        let absent = try harnessOneStep("test.unregistered") { _, _, _ in Issue.record("Missing task ran") }
         let harness = try await harnessOpen([AnyTaskDefinition(child)], clock: clock)
         let root = try await harness.root(context: .background)
         let tree = try await root.commit({ tx in

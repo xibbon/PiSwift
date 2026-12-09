@@ -267,13 +267,13 @@ private func advancedSave(_ state: AdvancedSubagents, to draft: JSONDraft) throw
 }
 
 private func advancedSubagentExtension(_ token: ConversationDocToken<AdvancedSubagents>) throws -> Extension {
-    let anchor = AdvancedAnchor(name: "app.subagent-anchor", version: 1, initial: { _ in .init() },
+    let anchor = try AdvancedAnchor(name: "app.subagent-anchor", version: 1, initial: { _ in .init() },
         phase: { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }, abort: { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .aborted()) }, context: context)
         })
-    let reporter = AdvancedReporter(name: "app.subagent-reporter", version: 1, initial: { _ in .init() },
+    let reporter = try AdvancedReporter(name: "app.subagent-reporter", version: 1, initial: { _ in .init() },
         phase: { task, runtime, context in
             switch task.checkpoint.phase {
             case .deliver:
@@ -474,7 +474,7 @@ extension UpstreamAdvancedExamplesTests {
     @Test func childTasks() async throws {
         let charged = Mutex<Set<String>>([]), refunds = AdvancedExampleLog<String>()
         let paymentOutcomes = AdvancedExampleLog<[String]>(), clock = TestClock()
-        let payment = AdvancedPayment(name: "example.payment", version: 1,
+        let payment = try AdvancedPayment(name: "example.payment", version: 1,
             initial: { _ in .init(at: clock.now() + 100) }, phase: { task, runtime, context in
                 let card = task.input.card
                 if card.hasPrefix("expired") {
@@ -490,7 +490,7 @@ extension UpstreamAdvancedExamplesTests {
                 refunds.append("payment \(task.input.card) aborted\(refunded ? ", refunded" : "")")
                 try await runtime.commit({ _, _ in .terminal(outcome: .aborted()) }, context: context)
             })
-        let checkout = AdvancedCheckout(name: "example.checkout", version: 1, initial: { _ in .init() },
+        let checkout = try AdvancedCheckout(name: "example.checkout", version: 1, initial: { _ in .init() },
             phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .pay:

@@ -7,12 +7,12 @@ import PiSwiftDurableTesting
     // upstream structured:439,499,507; tasks:258
     @Test(arguments: ["empty", "unowned-terminal", "subset"])
     func allSettledAllowsEmptyUnownedAndSequentialSubsets(mode: String) async throws {
-        let child = harnessOneStep("test.wait-member") { task, runtime, context in
+        let child = try harnessOneStep("test.wait-member") { task, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: task.input == 1 ? .failed(error: .init(message: "member failed")) : .completed(result: .number(2))) }, context: context)
         }
         let ids = SessionTestLog<TaskID>()
         let phases = SessionTestLog<Int>()
-        let parent = harnessOneStep("test.wait-subsets") { task, runtime, context in
+        let parent = try harnessOneStep("test.wait-subsets") { task, runtime, context in
             phases.append(task.checkpoint.count)
             if task.checkpoint.count == 0 {
                 try await runtime.commit({ tx, _ in
@@ -56,11 +56,11 @@ import PiSwiftDurableTesting
         let clock = TestClock(now: 1_000)
         let gate = SessionTestGate()
         let memberID = SessionTestLog<TaskID>()
-        let member = harnessOneStep("test.timed-member") { _, runtime, context in
+        let member = try harnessOneStep("test.timed-member") { _, runtime, context in
             await gate.wait()
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }
-        let waiter = harnessOneStep("test.timed-waiter") { task, runtime, context in
+        let waiter = try harnessOneStep("test.timed-waiter") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.commit({ _, _ in
@@ -105,10 +105,10 @@ import PiSwiftDurableTesting
 
     // upstream structured:222,241,278
     @Test func rejectsInvalidChildOwnershipAndFinishingCommitChild() async throws {
-        let child = harnessOneStep("test.invalid-child") { _, runtime, context in
+        let child = try harnessOneStep("test.invalid-child") { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }
-        let parent = harnessOneStep("test.finishing-owner") { _, runtime, context in
+        let parent = try harnessOneStep("test.finishing-owner") { _, runtime, context in
             await #expect(throws: (any Error).self) {
                 try await runtime.commit({ tx, _ in
                     _ = try await tx.createTask(child, input: 0, options: .init(ownership: .task(taskId: runtime.taskId)))

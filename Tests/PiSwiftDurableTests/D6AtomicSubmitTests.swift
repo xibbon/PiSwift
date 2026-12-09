@@ -21,7 +21,7 @@ struct D6AtomicSubmitTests {
 
     @Test func deprecatedHandleSubmitForwards() async throws {
         let setup = HarnessChatSetup()
-        let definition = harnessOneStep("test.dv1.handle-bridge") { _, runtime, context in
+        let definition = try harnessOneStep("test.dv1.handle-bridge") { _, runtime, context in
             let handle = try #require(try await runtime.conversation(runtime.conversationId, context: context))
             try await runtime.commit({ tx, _ in
                 let id = try await handle.submit(tx, .input(content: .text("handle bridge"), requestId: "dv1-handle-bridge"))
@@ -259,7 +259,7 @@ struct D6AtomicSubmitTests {
     @Test("admits inside a task's terminal commit")
     func taskTerminalCommitAdmitsInput() async throws {
         let setup = HarnessChatSetup()
-        let definition = harnessOneStep("test.d6.admitting") { _, runtime, context in
+        let definition = try harnessOneStep("test.d6.admitting") { _, runtime, context in
             let handle = try #require(try await runtime.conversation(runtime.conversationId, context: context))
             try await runtime.commit({ tx, _ in
                 let id = try await handle.admit(tx, .input(content: .text("from the task")))

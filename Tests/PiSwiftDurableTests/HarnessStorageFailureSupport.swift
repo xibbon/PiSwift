@@ -130,7 +130,7 @@ func expectFailedWatch(_ end: PiSwiftChord.WatchEnd, _ failure: HarnessStorageFa
 }
 
 func failureWaitingTask(_ entered: SessionTestGate, signals: SessionTestLog<String>) -> HarnessTestTask {
-    harnessOneStep("test.failure-waiting") { _, runtime, _ in
+    try! harnessOneStep("test.failure-waiting") { _, runtime, _ in
         let ended = SessionTestGate()
         let registration = runtime.signal.addAbortListener { _ in ended.release() }
         entered.release()

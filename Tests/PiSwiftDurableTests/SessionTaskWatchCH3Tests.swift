@@ -21,7 +21,7 @@ private func openTaskWatchWriter() async throws -> TaskWatchWriter {
     let storage = ControlledStorage(); let finish = SessionTestGate(); let written = SessionTestGate()
     let token = try TaskDocToken<JSONObject>(kind: "test.observers.progress", version: 1,
         initial: { ["lines": []] }, checkpointWhen: { _, _, _ in false })
-    let definition = harnessOneStep("test.observers.writer") { task, runtime, context in
+    let definition = try harnessOneStep("test.observers.writer") { task, runtime, context in
         try await runtime.commit({ tx, _ in
             try await tx.doc(token, taskId: task.id).child("lines")!.append("started")
             return nil

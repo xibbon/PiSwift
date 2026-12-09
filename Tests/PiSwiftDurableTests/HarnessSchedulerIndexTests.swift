@@ -10,7 +10,7 @@ private final class SchedulerIndexProbe: Sendable {
     let runtimes = SessionTestLog<TaskRuntime>()
     let owned = SessionTestLog<[TaskID]>()
     func definition() -> HarnessTestTask {
-        harnessOneStep("test.index.probe") { [self] task, runtime, context in
+        try! harnessOneStep("test.index.probe") { [self] task, runtime, context in
             runtimes.append(runtime)
             try await control.wait(100 + task.input, runtime: runtime, context: context)
             owned.append(try await runtime.ownedTasks(context: context).map(\.id))
@@ -26,7 +26,7 @@ private final class SchedulerIndexProbe: Sendable {
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("nearest-owner.sqlite").path
-        let control = W3LifetimeControl(), hold = control.definition("test.index.hold")
+        let control = W3LifetimeControl(), hold = try control.definition("test.index.hold")
         let session = try await Session.open(storage: SqliteStorage.open(path: path), context: .background)
         let ids = try await session.commit({ tx in
             let conversation = try await tx.createConversation(ownership: .ownerless())
@@ -60,7 +60,7 @@ private final class SchedulerIndexProbe: Sendable {
     @Test func finalizesHeldOwnersInOneCommitAfterTheLastLeafEnds() async throws {
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let control = W3LifetimeControl(), hold = control.definition("test.index.hold")
+        let control = W3LifetimeControl(), hold = try control.definition("test.index.hold")
         let storage = SchedulerIndexStorage(try await SqliteStorage.open(path: directory.appendingPathComponent("finalize.sqlite").path))
         let harness = try await harnessOpen([AnyTaskDefinition(hold)], storage: storage, clock: control.clock)
         let root = try await harness.root(context: .background)
@@ -94,7 +94,7 @@ private final class SchedulerIndexProbe: Sendable {
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("unloaded-chain.sqlite").path
-        let control = W3LifetimeControl(), hold = control.definition("test.index.hold")
+        let control = W3LifetimeControl(), hold = try control.definition("test.index.hold")
         let first = try await harnessOpen([AnyTaskDefinition(hold)], storage: SqliteStorage.open(path: path), clock: control.clock)
         let root = try await first.root(context: .background)
         try first.resume()
@@ -108,7 +108,7 @@ private final class SchedulerIndexProbe: Sendable {
         let child = try #require(try await first.conversation(id: ids.1, context: .background))
         let inner = try await harnessStart(child, hold, input: 2)
         try await first.close(context: .background)
-        let nextControl = W3LifetimeControl(), nextHold = nextControl.definition("test.index.hold")
+        let nextControl = W3LifetimeControl(), nextHold = try nextControl.definition("test.index.hold")
         let storage = SchedulerIndexStorage(try await SqliteStorage.open(path: path))
         storage.holdConversation(ids.1)
         let harness = try await harnessOpen([AnyTaskDefinition(nextHold)], storage: storage, clock: nextControl.clock)
@@ -134,7 +134,7 @@ private final class SchedulerIndexProbe: Sendable {
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("owned.sqlite").path
-        let probe = SchedulerIndexProbe(), hold = probe.control.definition("test.index.hold"), definition = probe.definition()
+        let probe = SchedulerIndexProbe(), hold = try probe.control.definition("test.index.hold"), definition = probe.definition()
         let first = try await harnessOpen([AnyTaskDefinition(hold), AnyTaskDefinition(definition)], storage: SqliteStorage.open(path: path), clock: probe.control.clock)
         let root = try await first.root(context: .background)
         try first.resume()
@@ -185,7 +185,7 @@ private final class SchedulerIndexProbe: Sendable {
     }
 
     @Test func stagedWaitCycleCrossesAPrunedTerminalBridge() async throws {
-        let control = W3LifetimeControl(), hold = control.definition("test.index.staged-wait")
+        let control = W3LifetimeControl(), hold = try control.definition("test.index.staged-wait")
         let harness = try await harnessOpen([AnyTaskDefinition(hold)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let ids = try await root.commit({ tx in

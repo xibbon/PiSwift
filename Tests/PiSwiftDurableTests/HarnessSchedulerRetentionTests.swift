@@ -314,7 +314,7 @@ import PiSwiftChord
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let control = RetentionControl()
-        let waiter = harnessOneStep("test.retention.waiter") { task, runtime, context in
+        let waiter = try harnessOneStep("test.retention.waiter") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 let owner = try TaskID(Int64(task.input))

@@ -141,7 +141,7 @@ struct D4SharedFileResumeTests {
             let record = try raw.decode(TaskRecord.self)
             let due = try #require(item["dueClock"]?.intValue)
             let clock = TestClock(now: 1000), runs = SessionTestLog<Double>(), registry = Registry()
-            let definition = TaskDefinition<JSONValue, D4ResumeCheckpoint, Double, NoTaskHooks>(name: "fixture.nap", version: 1,
+            let definition = try TaskDefinition<JSONValue, D4ResumeCheckpoint, Double, NoTaskHooks>(name: "fixture.nap", version: 1,
                 initial: { _ in D4ResumeCheckpoint(phase: .start) }, phase: { task, runtime, context in
                     #expect(task.checkpoint.phase == .after)
                     #expect(task.checkpoint.slept == record.input["delay"]?.numberValue)
@@ -181,7 +181,7 @@ struct D4SharedFileResumeTests {
         let item = try #require(prepare(directory, backend: backend)["parked"])
         let raw = try #require(item["record"]), record = try raw.decode(TaskRecord.self)
         let runs = SessionTestLog<Int>(), registry = Registry()
-        let definition = TaskDefinition<JSONValue, D4ResumeCheckpoint, JSONValue, NoTaskHooks>(name: "fixture.crash-loop", version: 1,
+        let definition = try TaskDefinition<JSONValue, D4ResumeCheckpoint, JSONValue, NoTaskHooks>(name: "fixture.crash-loop", version: 1,
             initial: { _ in D4ResumeCheckpoint(phase: .run) }, phase: { _, runtime, context in
                 runs.append(1)
                 try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)

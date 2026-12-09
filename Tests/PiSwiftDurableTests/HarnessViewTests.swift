@@ -293,7 +293,7 @@ private func viewNote(_ conversation: Conversation, _ kind: String, head: EntryI
     }
     // H5/H6 harness-lifecycle.test.ts:533, view state and watch do not resume work.
     @Test func viewsDoNotResumeScheduling() async throws {
-        let ran = Mutex(false), definition = harnessOneStep("test.h9-viewer") { _, runtime, context in
+        let ran = Mutex(false), definition = try harnessOneStep("test.h9-viewer") { _, runtime, context in
             ran.withLock { $0 = true }; try await runtime.commit({ _, _ in try completed(1) }, context: context)
         }
         let registry = createRegistry(); try registry.install(Extension(name: "h9-viewer", tasks: [AnyTaskDefinition(definition)]))

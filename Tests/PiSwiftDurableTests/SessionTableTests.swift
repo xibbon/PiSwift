@@ -4,7 +4,7 @@ import PiSwiftChord
 
 // Upstream v1.4.0 types.ts:78 requires an explicit checkpoint policy in each definition.
 
-private let tableWork = TaskKind<JSONObject, JSONObject>(name: "test.work", version: 1, initial: { _ in ["phase": "start"] })
+private let tableWork = try! TaskKind<JSONObject, JSONObject>(name: "test.work", version: 1, initial: { _ in ["phase": "start"] })
 private let tableProgress = try! TaskDocToken<JSONObject>(kind: "test.progress", version: 1, initial: { ["lines": []] }, checkpointWhen: { _, _, _ in false })
 private let tableStep = try! TaskDocFamilyToken<JSONObject, JSONValue>(kind: "test.step", version: 1, initial: { _ in ["lines": []] }, checkpointWhen: { _, _, _ in false })
 private let tableNotes = try! RewindableConversationDocToken<JSONObject>(kind: "test.notes", version: 1, fork: .asOf, initial: { ["text": ""] }, checkpointWhen: { _, _, _ in false })

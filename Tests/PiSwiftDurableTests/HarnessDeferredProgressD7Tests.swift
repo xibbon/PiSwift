@@ -209,7 +209,7 @@ struct HarnessDeferredProgressD7Tests {
         // v1.5.2 D7 harness-deferred-progress.test.ts:430-444.
         let clock = TestClock(now: 1_000)
         let setup = HarnessChatSetup(settings: .init(progress: .init(persistWithinMs: .infinity)), clock: clock)
-        let audit = harnessOneStep("test.d7.audit") { _, runtime, context in
+        let audit = try harnessOneStep("test.d7.audit") { _, runtime, context in
             try await runtime.commit({ tx, _ in
                 let live = try await tx.doc(LiveDoc, conversationId: runtime.conversationId)
                 let text = try live.child("generation")?.child("message")?.child("content")?.child(0)?.get("text")?.stringValue ?? ""

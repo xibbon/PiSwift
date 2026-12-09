@@ -32,7 +32,7 @@ private func d5bContextCase(
         }, context: .background))
     }
     let entries = records
-    let definition = harnessOneStep("test.d5b-context-\(name)") { _, runtime, context in
+    let definition = try harnessOneStep("test.d5b-context-\(name)") { _, runtime, context in
         try await run(runtime, context, root, storage, entries)
         try await runtime.commit({ _, _ in try completed(1) }, context: context)
     }

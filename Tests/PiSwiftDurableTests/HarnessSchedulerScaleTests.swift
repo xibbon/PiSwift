@@ -12,7 +12,7 @@ private struct ScaleHoldCheckpoint: TaskCheckpoint {
 @Suite(.timeLimit(.minutes(5))) struct HarnessSchedulerScaleTests {
     // harness-ownership.test.ts:261. Finished branches must leave the ownership index.
     @Test func ownershipQueriesDoNotVisitFiftyFinishedChains() async throws {
-        let control = W3LifetimeControl(), definition = control.definition(), chains = 50
+        let control = W3LifetimeControl(), definition = try control.definition(), chains = 50
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let owner = try await harnessStart(root, definition, input: 1)
@@ -80,7 +80,7 @@ private struct ScaleHoldCheckpoint: TaskCheckpoint {
         let storage = try await SqliteStorage.open(path: ":memory:")
         let control = W3LifetimeControl()
         let publicDepth = 4_500
-        let definition = TaskDefinition<Int, ScaleHoldCheckpoint, JSONValue, NoTaskHooks>(
+        let definition = try TaskDefinition<Int, ScaleHoldCheckpoint, JSONValue, NoTaskHooks>(
             name: "test.scale.deep-hold", version: 1, initial: { _ in ScaleHoldCheckpoint() },
             phase: { task, runtime, context in
                 try await control.wait(task.input, runtime: runtime, context: context)
@@ -115,7 +115,7 @@ private struct ScaleHoldCheckpoint: TaskCheckpoint {
 
     // harness-ownership.test.ts:525. Check a holder once per round, not once per sibling.
     @Test func finalizesOneThousandHeldSiblingsWithLinearWork() async throws {
-        let control = W3LifetimeControl(), definition = control.definition(), count = 1_000
+        let control = W3LifetimeControl(), definition = try control.definition(), count = 1_000
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let tree = try await root.commit({ tx in
@@ -160,7 +160,7 @@ private struct ScaleHoldCheckpoint: TaskCheckpoint {
     // The failFast case also checks the reverse failure index.
     @Test(arguments: [false, true])
     func oneTargetWakesOnlyItsWaiterAmongOneThousand(failFast: Bool) async throws {
-        let control = W3LifetimeControl(), definition = control.definition(), count = 1_000
+        let control = W3LifetimeControl(), definition = try control.definition(), count = 1_000
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], clock: control.clock)
         let root = try await harness.root(context: .background)
         let pairs = try await root.commit({ tx in

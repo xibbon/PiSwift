@@ -95,7 +95,7 @@ struct HarnessParkChildrenD3bTests {
 
     @Test func needExplicitKeysAfterAWakeForNestedCallsAndTasksAlike() async throws {
         let setup = HarnessChatSetup()
-        let child = harnessOneStep("test.idle") { _, runtime, context in
+        let child = try harnessOneStep("test.idle") { _, runtime, context in
             try await runtime.commit({ _, _ in try completed(1) }, context: context)
         }
         try setup.registry.install(Extension(name: "idle-child", tasks: [AnyTaskDefinition(child)]))
@@ -169,7 +169,7 @@ struct HarnessParkChildrenD3bTests {
 
     @Test func returnTheTaskAKeyNamesAndRefuseAnotherInputOrNestedCallKey() async throws {
         let setup = HarnessChatSetup()
-        let child = harnessOneStep("test.keyed") { _, runtime, context in
+        let child = try harnessOneStep("test.keyed") { _, runtime, context in
             try await runtime.commit({ _, _ in try completed(1) }, context: context)
         }
         try setup.registry.install(Extension(name: "keyed-child", tasks: [AnyTaskDefinition(child)]))
@@ -207,7 +207,7 @@ struct HarnessParkChildrenD3bTests {
         let setup = HarnessChatSetup()
         let storage = ControlledStorage()
         let chat = try await openChat(storage: storage, setup: setup)
-        let child = harnessOneStep("test.waiter") { task, runtime, context in
+        let child = try harnessOneStep("test.waiter") { task, runtime, context in
             let first = try await runtime.readSignal(SubmissionSettled, key: "one", context: context)
             let second = try await runtime.readSignal(SubmissionSettled, key: "two", context: context)
             guard case .value = first, case .value = second else {
@@ -253,7 +253,7 @@ struct HarnessParkChildrenD3bTests {
 
     @Test func refuseADeliveryOfSubmissionSettledThatIsNotASettledRecord() async throws {
         let chat = try await openChat(setup: HarnessChatSetup())
-        let child = harnessOneStep("test.signal-target") { _, runtime, context in
+        let child = try harnessOneStep("test.signal-target") { _, runtime, context in
             try await runtime.commit({ _, _ in try completed(1) }, context: context)
         }
         let id = try await chat.root.commit({ tx in
@@ -277,7 +277,7 @@ struct HarnessParkChildrenD3bTests {
     @Test func deliverItForASubmissionCreatedSettledBeforeTheTaskRan() async throws {
         let setup = HarnessChatSetup()
         let chat = try await openChat(setup: setup)
-        let child = harnessOneStep("test.late-waiter") { _, runtime, context in
+        let child = try harnessOneStep("test.late-waiter") { _, runtime, context in
             guard case .value(let settled) = try await runtime.readSignal(SubmissionSettled, key: "settled", context: context) else {
                 throw TaskDefinitionError("Settlement signal was lost")
             }
@@ -300,7 +300,7 @@ struct HarnessParkChildrenD3bTests {
     @Test func deliverSubmissionSettledInTheCommitThatSettlesTheSubmission() async throws {
         let setup = HarnessChatSetup()
         let storage = ControlledStorage()
-        let child = harnessOneStep("test.settlement-waiter") { task, runtime, context in
+        let child = try harnessOneStep("test.settlement-waiter") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 var next = task.checkpoint
@@ -348,7 +348,7 @@ struct HarnessParkChildrenD3bTests {
         let setup = HarnessChatSetup()
         let storage = ControlledStorage()
         let keys = (0..<16).map { "key\($0)" }
-        let child = harnessOneStep("test.many-notifications") { task, runtime, context in
+        let child = try harnessOneStep("test.many-notifications") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 var next = task.checkpoint
@@ -402,7 +402,7 @@ struct HarnessParkChildrenD3bTests {
         let storage = ControlledStorage()
         let started = HarnessChatSignal()
         let release = HarnessChatSignal()
-        let child = harnessOneStep("test.racing-notification") { task, runtime, context in
+        let child = try harnessOneStep("test.racing-notification") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 started.signal()

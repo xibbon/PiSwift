@@ -13,7 +13,7 @@ import PiSwiftDurableTesting
         let conversationID = Mutex<ConversationID?>(nil)
         let child = harnessHoldingTask(clock: clock)
         let taskDoc = try TaskDocToken<JSONObject>(kind: "test.held-notes", version: 1, initial: { ["text": "notes"] }, checkpointWhen: { _, _, _ in false })
-        let parent = harnessOneStep("test.hold-conversation") { _, runtime, context in
+        let parent = try harnessOneStep("test.hold-conversation") { _, runtime, context in
             try await runtime.commit({ tx, _ in
                 let conversation = try await tx.createConversation(ownership: .task(taskId: runtime.taskId)).id
                 conversationID.withLock { $0 = conversation }
@@ -36,7 +36,7 @@ import PiSwiftDurableTesting
         let conversation = try #require(try await harness.conversation(id: createdID, context: .background))
         let late = try await harnessStart(conversation, child)
         #expect(try await harness.getTask(id: id, context: .background)?.state.status == "completing")
-        let reader = harnessOneStep("test.outcomes-held") { task, runtime, context in
+        let reader = try harnessOneStep("test.outcomes-held") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 await #expect(throws: (any Error).self) { _ = try await runtime.outcomes([id], context: context) }
@@ -49,7 +49,7 @@ import PiSwiftDurableTesting
         // Install this reader without changing the definitions used by active work.
         let registry = try #require(harness.options.registry as? Registry)
         let migrationCalls = SessionTestLog<Int>()
-        let replacement = HarnessTestTask(name: "test.hold-conversation", version: 2,
+        let replacement = try HarnessTestTask(name: "test.hold-conversation", version: 2,
             initial: { _ in HarnessTaskCheckpoint() }, phase: { _, _, _ in Issue.record("Held task ran a new definition") },
             abort: { _, _, _ in }, migrate: { _, _, _ in migrationCalls.append(1); throw TaskDefinitionError("Held task must not migrate") })
         try registry.install(Extension(name: "tasks", tasks: [AnyTaskDefinition(replacement), AnyTaskDefinition(child)]))
@@ -73,7 +73,7 @@ import PiSwiftDurableTesting
         let clock = TestClock()
         let child = harnessHoldingTask(clock: clock)
         let external = Mutex<TaskID?>(nil)
-        let definition = harnessOneStep("test.unowned-wait") { _, runtime, context in
+        let definition = try harnessOneStep("test.unowned-wait") { _, runtime, context in
             let id = try #require(external.withLock { $0 })
             try await runtime.commit({ _, _ in .waiting(checkpoint: try JSONValue(encoding: HarnessTaskCheckpoint(phase: .joined)), on: [id], policy: .allSettled) }, context: context)
         }
@@ -98,7 +98,7 @@ import PiSwiftDurableTesting
         let clock = TestClock()
         let hold = harnessHoldingTask(clock: clock)
         let external = Mutex<TaskID?>(nil)
-        let old = harnessOneStep("test.wait-migrate") { task, runtime, context in
+        let old = try harnessOneStep("test.wait-migrate") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 let id = try #require(external.withLock { $0 })
@@ -122,7 +122,7 @@ import PiSwiftDurableTesting
         guard case .blocked(let reason, _) = item.state else { Issue.record("Expected missing waiting definition"); try await harness.close(context: .background); return }
         #expect(reason == .missingTask)
         #expect(item.record.state.status == "waiting")
-        let newer = HarnessTestTask(name: "test.wait-migrate", version: 2, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
+        let newer = try HarnessTestTask(name: "test.wait-migrate", version: 2, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
             #expect(task.checkpoint.phase == .joined)
             #expect(task.input == 5)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(2))) }, context: context)

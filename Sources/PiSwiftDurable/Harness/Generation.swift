@@ -137,7 +137,7 @@ public struct GenerationCheckpoint: TaskCheckpoint {
     }
 }
 /// The built-in generation definition installed in every registry.
-public let generationTask = TaskDefinition<GenerationInput, GenerationCheckpoint, GenerationResult, GenerationHooks>(
+public let generationTask = try! TaskDefinition<GenerationInput, GenerationCheckpoint, GenerationResult, GenerationHooks>(
     name: "pi.generation", version: 3, initial: { _ in GenerationCheckpoint(phase: .prepare, attempt: 1) },
     phase: { task, runtime, context in try await runGeneration(task, runtime, context) },
     abort: { task, runtime, context in try await abortGeneration(task.checkpoint, runtime, context) },

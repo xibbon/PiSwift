@@ -135,7 +135,7 @@ struct HarnessGenerationStreamTests {
                 model: EntryRecord.encodeMessages([.user(UserMessage(content: .text("hi"), timestamp: 1))])))
             let submission = try await tx.createSubmission(.input(conversationId: opened.root.id, state: .placed(entry: entry.id)))
             // v1.6.0 D1: generation.ts:184-194 is version 3; scheduler.ts:2178-2185 blocks future version 4.
-            let future = TaskKind<GenerationInput, GenerationCheckpoint>(name: "pi.generation", version: 4,
+            let future = try TaskKind<GenerationInput, GenerationCheckpoint>(name: "pi.generation", version: 4,
                 initial: { _ in GenerationCheckpoint(phase: .prepare, attempt: 1) })
             let task = try await tx.createTask(future, input: GenerationInput(), options: .init(ownership: .conversation()))
             let live = try await tx.doc(LiveDoc, conversationId: opened.root.id)

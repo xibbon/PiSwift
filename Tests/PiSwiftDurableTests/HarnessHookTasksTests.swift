@@ -35,7 +35,7 @@ private func decisionCall(_ name: String = "noop", id: String = "c1") -> Assista
 private func decisionSetup(_ kind: DecisionHook, _ plan: DecisionPlan,
                            seen: SessionTestLog<EntryID?> = SessionTestLog()) throws -> HarnessChatSetup {
     let setup = HarnessChatSetup(), calls = SessionTestLog<Bool>()
-    let task = harnessOneStep("test.decider") { _, runtime, context in
+    let task = try harnessOneStep("test.decider") { _, runtime, context in
         if let gate = plan.gate {
             let signal = context.abortSignal
             let listener = signal?.addAbortListener { _ in gate.signal() }
@@ -99,7 +99,7 @@ private func withDecisionDatabase(_ body: (String) async throws -> Void) async t
 private typealias ParkingDecider = TaskDefinition<Int, ReviewParkCheckpoint, JSONValue, NoTaskHooks>
 
 private func parkingDecider(_ wake: SignalToken<JSONValue>, result: JSONValue) -> ParkingDecider {
-    ParkingDecider(name: "test.parking-decider", version: 1, initial: { _ in ReviewParkCheckpoint() },
+    try! ParkingDecider(name: "test.parking-decider", version: 1, initial: { _ in ReviewParkCheckpoint() },
         phase: { task, runtime, context in
             switch task.checkpoint.phase {
             case .park:
@@ -348,7 +348,7 @@ struct UpstreamHookTaskExamplesTests {
     @Test func example45ReviewOnYield() async throws {
         let setup = HarnessChatSetup(), started = SessionTestLog<EntryID>()
         let gates = (0..<4).map { _ in HarnessChatSignal() }
-        let task = harnessOneStep("example.review") { _, runtime, context in
+        let task = try harnessOneStep("example.review") { _, runtime, context in
             let answer = try #require(await runtime.snapshot(LiveDoc, conversationId: runtime.conversationId,
                 context: context)?.run?.yield?.answer)
             let index = started.count
@@ -400,7 +400,7 @@ struct UpstreamHookTaskExamplesTests {
         let schema: JSONValue = ["type": "object", "properties": ["choice": ["enum": ["go on", "stop"]]],
             "required": ["choice"]]
         let choice: SignalToken<JSONValue> = try defineSignal(name: "example.go-on", version: 1, schema: schema)
-        let ask = ParkingDecider(name: "example.ask-to-go-on", version: 1,
+        let ask = try ParkingDecider(name: "example.ask-to-go-on", version: 1,
             initial: { _ in ReviewParkCheckpoint() }, phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .park:

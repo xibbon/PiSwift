@@ -32,7 +32,7 @@ struct D6HookReadsTests {
     @Test("pages a task's conversation history by entry ID range")
     func taskPagesRawHistory() async throws {
         let pages = SessionTestLog<[EntryID]>()
-        let reader = harnessOneStep("test.d6.reader") { _, runtime, context in
+        let reader = try harnessOneStep("test.d6.reader") { _, runtime, context in
             let first = try await runtime.entries(.init(order: .ascending), limit: 1, context: context)
             pages.append(first.items.map(\.id))
             let rest = try await runtime.entries(.init(order: .ascending), limit: 1, cursor: first.next, context: context)

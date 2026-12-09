@@ -224,6 +224,9 @@ extension Transaction {
     /// Creates the durable record for an input or entry-write request.
     public func createSubmission(_ create: SubmissionCreate) async throws -> SubmissionRecord {
         try await operation(tableWrite: true) {
+            if let requestId = create.requestId {
+                try DurableIdentity.requestID.validate(requestId)
+            }
             try await requireConversation(create.conversationId)
             try assertOpen()
             let id: SubmissionID = try await storage.mintId()

@@ -41,7 +41,7 @@ func prepareHookTasks(_ requests: [HookTask], runtime: TaskRuntime,
             guard case .object(let object) = checkpoint, case .string = object["phase"] else {
                 throw TaskDefinitionError("Task \(name) starts at an unknown phase")
             }
-            let kind = TaskKind<JSONValue, JSONValue>(name: name, version: installed.version,
+            let kind = try TaskKind<JSONValue, JSONValue>(name: name, version: installed.version,
                                                       initial: { _ in checkpoint })
             prepared.append(PreparedHookTask(kind: kind, input: request.input))
         } catch { rejected.append(error) }

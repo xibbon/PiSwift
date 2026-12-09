@@ -8,7 +8,7 @@ struct D5aDecisionRegionTests {
     // decision must discard a value read before an unpublished task write.
     @Test func waitsForPublishedTaskAndRetriesTheDecision() async throws {
         let storage = ControlledStorage()
-        let definition = harnessOneStep("d5a.region") { _, _, _ in }
+        let definition = try harnessOneStep("d5a.region") { _, _, _ in }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], storage: storage)
         let id = try await harnessStart(harness.root(context: .background), definition)
 

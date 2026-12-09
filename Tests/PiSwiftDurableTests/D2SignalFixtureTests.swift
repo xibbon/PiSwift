@@ -64,7 +64,7 @@ struct D2SignalFixtureTests {
     private typealias Ask = TaskDefinition<Input, Checkpoint, Result, NoTaskHooks>
 
     private func makeTask(_ answer: SignalToken<JSONValue>) -> Ask {
-        Ask(name: "fixture.ask", version: 1, initial: { _ in Checkpoint(phase: .ask) },
+        try! Ask(name: "fixture.ask", version: 1, initial: { _ in Checkpoint(phase: .ask) },
             phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .ask:

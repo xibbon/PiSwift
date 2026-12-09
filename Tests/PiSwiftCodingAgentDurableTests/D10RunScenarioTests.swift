@@ -41,7 +41,7 @@ private struct ScenarioCheckpoint: TaskCheckpoint {
             _ = try await api.executeTool("inner", arguments: [:], context: context)
             return .init(output: [.text(.init(text: "outer original"))])
         }
-        let after = TaskDefinition<ScenarioInput, ScenarioCheckpoint, String, NoTaskHooks>(
+        let after = try TaskDefinition<ScenarioInput, ScenarioCheckpoint, String, NoTaskHooks>(
             name: "scenario.after", version: 1, initial: { _ in .init() },
             phase: { task, runtime, context in
                 afterReached.signal()

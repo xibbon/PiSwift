@@ -46,8 +46,8 @@ private func nestedRestartResults(_ opened: OpenChatResult) async throws -> [Too
 
 private func nestedRestartWorker(_ name: String, started: HarnessChatSignal,
     phases: SessionTestLog<String>, aborts: SessionTestLog<TaskAbortReason?>
-) -> HarnessTestTask {
-    harnessOneStep(name, run: { _, _, context in
+) throws -> HarnessTestTask {
+    try harnessOneStep(name, run: { _, _, context in
         phases.append("work"); started.signal(); try await harnessToolAwaitAbort(context)
     }, abort: { task, runtime, context in
         aborts.append(task.record.abortReason)
@@ -109,7 +109,7 @@ private func nestedRestartWorker(_ name: String, started: HarnessChatSignal,
         let path = directory.appendingPathComponent("owned-nested.sqlite").path
         let setup = HarnessChatSetup(), started = HarnessChatSignal()
         let phases = SessionTestLog<String>(), aborts = SessionTestLog<TaskAbortReason?>(), workerID = Mutex<TaskID?>(nil)
-        let worker = nestedRestartWorker("test.nested-owned", started: started, phases: phases, aborts: aborts)
+        let worker = try nestedRestartWorker("test.nested-owned", started: started, phases: phases, aborts: aborts)
         try setup.registry.install(Extension(name: "nested-worker", tasks: [AnyTaskDefinition(worker)]))
         try nestedRestartInstall(setup, nestedRestartTool("spawn") { _, api, context in
             let id = try await api.createTask(worker, input: 0, options: .init(ownership: .task(taskId: api.taskId)), context: context)
@@ -135,7 +135,7 @@ private func nestedRestartWorker(_ name: String, started: HarnessChatSignal,
         let path = directory.appendingPathComponent("missing-nested.sqlite").path
         let setup = HarnessChatSetup(), started = HarnessChatSignal(), workerID = Mutex<TaskID?>(nil)
         let phases = SessionTestLog<String>(), aborts = SessionTestLog<TaskAbortReason?>()
-        let worker = nestedRestartWorker("test.nested-missing", started: started, phases: phases, aborts: aborts)
+        let worker = try nestedRestartWorker("test.nested-missing", started: started, phases: phases, aborts: aborts)
         let installed = Extension(name: "nested-late-worker", tasks: [AnyTaskDefinition(worker)])
         try setup.registry.install(installed)
         try nestedRestartInstall(setup, nestedRestartTool("spawn") { _, api, context in
@@ -409,7 +409,7 @@ private func nestedRestartWorker(_ name: String, started: HarnessChatSignal,
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("direct-nested.sqlite").path
         let setup = HarnessChatSetup(), started = HarnessChatSignal(), phases = SessionTestLog<String>(), aborts = SessionTestLog<TaskAbortReason?>()
-        let worker = nestedRestartWorker("test.nested-direct", started: started, phases: phases, aborts: aborts)
+        let worker = try nestedRestartWorker("test.nested-direct", started: started, phases: phases, aborts: aborts)
         try setup.registry.install(Extension(name: "direct-worker", tasks: [AnyTaskDefinition(worker)]))
         try nestedRestartInstall(setup, nestedRestartTool("work") { _, api, context in
             let id = try await api.createTask(worker, input: 0, options: .init(ownership: .task(taskId: api.taskId)), context: context)
@@ -430,7 +430,7 @@ private func nestedRestartWorker(_ name: String, started: HarnessChatSignal,
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("background-nested.sqlite").path
         let setup = HarnessChatSetup(), started = HarnessChatSignal(), backgroundID = Mutex<TaskID?>(nil)
-        let worker = nestedRestartWorker("test.nested-background", started: started,
+        let worker = try nestedRestartWorker("test.nested-background", started: started,
             phases: SessionTestLog<String>(), aborts: SessionTestLog<TaskAbortReason?>())
         try setup.registry.install(Extension(name: "background-worker", tasks: [AnyTaskDefinition(worker)]))
         try nestedRestartInstall(setup, nestedRestartTool("spawn") { _, api, context in

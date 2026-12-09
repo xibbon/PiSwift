@@ -127,7 +127,7 @@ struct HarnessTaskAnyWaitTests {
         let clock = TestClock()
         let wakes = SessionTestLog<WakeReason?>()
         let checkpoint = try JSONValue(encoding: HarnessTaskCheckpoint(phase: .joined))
-        let task = harnessOneStep("test.keep-task-wake") { task, runtime, context in
+        let task = try harnessOneStep("test.keep-task-wake") { task, runtime, context in
             switch (task.checkpoint.phase, task.checkpoint.count) {
             case (.run, _):
                 try await runtime.wait(on: [], policy: .any, checkpoint: checkpoint, context: context)
@@ -170,7 +170,7 @@ struct HarnessTaskAnyWaitTests {
     }
 
     private func makeChild(_ signal: SignalToken<Bool>) -> HarnessTestTask {
-        harnessOneStep("test.any-child") { task, runtime, context in
+        try! harnessOneStep("test.any-child") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.sleep(signals: [try signal.key("ready")],
@@ -182,7 +182,7 @@ struct HarnessTaskAnyWaitTests {
     }
 
     private func makeParent(_ child: HarnessTestTask) -> HarnessTestTask {
-        harnessOneStep("test.any-parent") { task, runtime, context in
+        try! harnessOneStep("test.any-parent") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.commit({ tx, _ in
@@ -204,7 +204,7 @@ struct HarnessTaskAnyWaitTests {
     }
 
     private func makeWaiter(policy: JoinPolicy) -> Waiter {
-        Waiter(name: "test.any-waiter", version: 1, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
+        try! Waiter(name: "test.any-waiter", version: 1, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.wait(on: task.input, policy: policy,

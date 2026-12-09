@@ -129,7 +129,7 @@ internal func finishToolSlot(_ found: FoundToolSlot?, kind: FoundToolSlot.Kind,
     }
 }
 /// The built-in tool definition installed in every registry.
-public let toolTask = TaskDefinition<ToolTaskInput, ToolTaskCheckpoint, ToolTaskResult, ToolHooks>(
+public let toolTask = try! TaskDefinition<ToolTaskInput, ToolTaskCheckpoint, ToolTaskResult, ToolHooks>(
     name: "pi.tool", version: 4, initial: { _ in ToolTaskCheckpoint(phase: .call) },
     phase: { task, runtime, context in try await runToolTask(task, runtime, context) },
     abort: { task, runtime, context in

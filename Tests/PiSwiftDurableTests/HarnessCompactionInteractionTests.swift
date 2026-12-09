@@ -116,7 +116,7 @@ func interactionBlockingRun(_ chat: CompactionChat) async throws -> (Submission,
     // Upstream :1428.
     @Test func hookSummaryIsPlacedWhileOwnedChildKeepsTaskCompleting() async throws {
         let chat = try await compactionOpen(), gate = SessionTestGate()
-        let child = harnessOneStep("test.compaction-child") { _, runtime, context in
+        let child = try harnessOneStep("test.compaction-child") { _, runtime, context in
             await gate.wait()
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }

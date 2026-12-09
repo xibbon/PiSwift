@@ -19,7 +19,7 @@ private func d1Store(_ storage: any DurableStorage, _ records: [TaskRecord]) asy
 }
 
 private func d1SleepTask(_ runs: SessionTestLog<Int>, aborts: SessionTestLog<Int> = .init()) -> HarnessTestTask {
-    harnessOneStep("d1.sleep", run: { task, runtime, context in
+    try! harnessOneStep("d1.sleep", run: { task, runtime, context in
         runs.append(task.checkpoint.count)
         #expect(task.record.restarts == 3)
         #expect(task.record.trace?["traceparent"] == "opaque parent")
@@ -172,7 +172,7 @@ private func d1SleepTask(_ runs: SessionTestLog<Int>, aborts: SessionTestLog<Int
         let waiting = TaskRecord(id: waiter, conversationId: rootConversationID, kind: "d1.waiter", version: 1,
             input: .number(0), state: .waiting(checkpoint: try JSONValue(encoding: HarnessTaskCheckpoint(count: 23)), on: [sleeper], policy: .allSettled))
         try await d1Store(storage, [waiting, d1Sleeper(sleeper, until: 10.5)])
-        let definition = harnessOneStep("d1.waiter") { task, runtime, context in
+        let definition = try harnessOneStep("d1.waiter") { task, runtime, context in
             runs.append(task.checkpoint.count)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }

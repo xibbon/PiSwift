@@ -34,7 +34,7 @@ struct D3bCrossLanguageFixtureTests {
     }
 
     private func waiter() -> Waiter {
-        Waiter(name: "fixture.d3b-waiter", version: 1, initial: { _ in .init(phase: .sleep) },
+        try! Waiter(name: "fixture.d3b-waiter", version: 1, initial: { _ in .init(phase: .sleep) },
             phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .sleep:

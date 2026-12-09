@@ -49,7 +49,7 @@ struct SessionWriterStressD3aTests {
                 try await tx.createConversation(ownership: .ownerless()).id
             }, context: .background))
         }
-        let taskKind = TaskKind<Int, Int>(name: "stress.task", version: 1, initial: { $0 })
+        let taskKind = try TaskKind<Int, Int>(name: "stress.task", version: 1, initial: { $0 })
         let progress = try ConversationDocToken<D7StressDocument>(kind: "stress.d7.progress", version: 1,
             fork: .initial, initial: { D7StressDocument() }, checkpointWhen: { _, _, _ in false })
         var taskIDs: [TaskID] = []

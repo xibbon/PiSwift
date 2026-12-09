@@ -117,7 +117,7 @@ private func d1ScalarCarrierTaskJSON(empty: Bool = false) throws -> JSONValue {
         #expect(throws: (any Error).self) {
             try JSONValue(encoding: TaskGraphState.sleeping(phase: "resume", until: until))
         }
-        let definition = harnessOneStep("test.d1") { _, _, _ in }
+        let definition = try harnessOneStep("test.d1") { _, _, _ in }
         #expect(throws: (any Error).self) { try definition.sleeping(HarnessTaskCheckpoint(), until: until) }
         if until.isFinite {
             #expect(throws: (any Error).self) { try d1TaskJSON(until: until).decode(TaskRecord.self) }
@@ -127,7 +127,7 @@ private func d1ScalarCarrierTaskJSON(empty: Bool = false) throws -> JSONValue {
     }
 
     @Test func typedSleepFactoryUsesTheCheckpointAndFractionalDeadline() throws {
-        let definition = harnessOneStep("test.d1") { _, _, _ in }
+        let definition = try harnessOneStep("test.d1") { _, _, _ in }
         let checkpoint = HarnessTaskCheckpoint(phase: .joined, count: 7)
         let state = try definition.sleeping(checkpoint, until: 0.25)
         #expect(state == .sleeping(checkpoint: try JSONValue(encoding: checkpoint), until: 0.25))

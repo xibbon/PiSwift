@@ -12,7 +12,7 @@ struct D6AfterRunTests {
     @Test(.timeLimit(.minutes(1)))
     func waitsForChildrenWithInputsSettledAtAnswer() async throws {
         let gate = SessionTestGate(), seen = SessionTestLog<GenerationRunSummary>()
-        let child = harnessOneStep("test.after-run-child") { _, runtime, context in
+        let child = try harnessOneStep("test.after-run-child") { _, runtime, context in
             await gate.wait()
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }
@@ -42,7 +42,7 @@ struct D6AfterRunTests {
     // v1.5.2 harness-after-run.test.ts:252,517
     @Test(.timeLimit(.minutes(1)), arguments: ["empty", "nil", "failed"])
     func endsNormallyWhenNoChildrenOrChildFails(mode: String) async throws {
-        let child = harnessOneStep("test.after-run-failed") { _, runtime, context in
+        let child = try harnessOneStep("test.after-run-failed") { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .failed(error: TaskOutcomeError(message: "child failed"))) }, context: context)
         }
         let setup = HarnessChatSetup()
@@ -62,7 +62,7 @@ struct D6AfterRunTests {
     @Test(.timeLimit(.minutes(1)))
     func reportsRejectedRequestsAndUsesInstalledInitialOnce() async throws {
         let starts = Mutex(0), ran = Mutex(0)
-        let installed = HarnessTestTask(name: "test.after-run-installed", version: 1,
+        let installed = try HarnessTestTask(name: "test.after-run-installed", version: 1,
             initial: { _ in starts.withLock { $0 += 1 }; return HarnessTaskCheckpoint() },
             phase: { _, runtime, context in
                 ran.withLock { $0 += 1 }
@@ -70,13 +70,13 @@ struct D6AfterRunTests {
             }, abort: { _, runtime, context in
                 try await runtime.commit({ _, _ in .terminal(outcome: .aborted(reason: "test")) }, context: context)
             })
-        let stale = harnessOneStep("test.after-run-installed") { _, _, _ in
+        let stale = try harnessOneStep("test.after-run-installed") { _, _, _ in
             Issue.record("The stale definition ran")
         }
-        let unknown = harnessOneStep("test.after-run-unknown") { _, _, _ in
+        let unknown = try harnessOneStep("test.after-run-unknown") { _, _, _ in
             Issue.record("An uninstalled definition ran")
         }
-        let throwing = HarnessTestTask(name: "test.after-run-throwing", version: 1,
+        let throwing = try HarnessTestTask(name: "test.after-run-throwing", version: 1,
             initial: { _ in throw TaskDefinitionError("initial failed") },
             phase: { _, _, _ in Issue.record("A throwing definition ran") }, abort: { _, _, _ in })
         let setup = HarnessChatSetup()
@@ -128,7 +128,7 @@ struct D6AfterRunTests {
     @Test(.timeLimit(.minutes(1)))
     func queuesNextInputUntilChildSettles() async throws {
         let gate = SessionTestGate()
-        let child = harnessOneStep("test.after-run-queue") { _, runtime, context in
+        let child = try harnessOneStep("test.after-run-queue") { _, runtime, context in
             await gate.wait()
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }
@@ -184,7 +184,7 @@ struct D6AfterRunTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("chat.sqlite").path
         let started = HarnessChatSignal(), runs = Mutex(0), asked = Mutex(0)
-        let child = harnessOneStep("test.after-run-drain-restart") { _, runtime, context in
+        let child = try harnessOneStep("test.after-run-drain-restart") { _, runtime, context in
             let count = runs.withLock { value in value += 1; return value }
             if count == 1 { started.signal(); try await harnessToolAwaitAbort(context) }
             else { try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context) }
@@ -308,7 +308,7 @@ struct D6AfterRunTests {
     @Test(.timeLimit(.minutes(1)))
     func placesQueuedResetOnlyAfterChild() async throws {
         let gate = SessionTestGate()
-        let child = harnessOneStep("test.after-run-reset") { _, runtime, context in
+        let child = try harnessOneStep("test.after-run-reset") { _, runtime, context in
             await gate.wait()
             try await runtime.commit({ tx, _ in
                 _ = try await tx.appendEntry(runtime.conversationId, value: EntryDraft(kind: "test.after-run-result"))
@@ -335,7 +335,7 @@ struct D6AfterRunTests {
     @Test(.timeLimit(.minutes(1)), arguments: ["run", "child"])
     func abortDuringDrainKeepsAnsweredSubmission(mode: String) async throws {
         let started = HarnessChatSignal(), aborted = Mutex(0)
-        let child = harnessOneStep("test.after-run-abort", run: { _, _, context in
+        let child = try harnessOneStep("test.after-run-abort", run: { _, _, context in
             started.signal()
             try await harnessToolAwaitAbort(context)
         }, abort: { _, runtime, context in
@@ -417,7 +417,7 @@ struct D6AfterRunTests {
     @Test(.timeLimit(.minutes(1)))
     func forkOfBusyRunStartsIdle() async throws {
         let gate = SessionTestGate()
-        let child = harnessOneStep("test.after-run-fork") { _, runtime, context in
+        let child = try harnessOneStep("test.after-run-fork") { _, runtime, context in
             await gate.wait()
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }
@@ -514,7 +514,7 @@ struct D6AfterRunTests {
     func childAdmitsFollowUpBeforeRunEnds() async throws {
         let summaries = SessionTestLog<GenerationRunSummary>()
         let secondSummary = SessionTestGate()
-        let child = harnessOneStep("test.after-run-follow-up") { _, runtime, context in
+        let child = try harnessOneStep("test.after-run-follow-up") { _, runtime, context in
             let handle = try #require(await runtime.conversation(runtime.conversationId, context: context))
             try await runtime.commit({ tx, _ in
                 _ = try await handle.admit(tx, .input(content: .text("fix the tests"), whenBusy: .followUp, requestId: "fix-1"))
@@ -575,7 +575,7 @@ struct D6AfterRunTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("chat.sqlite").path
         let started = HarnessChatSignal(), runs = Mutex(0)
-        let child = harnessOneStep("test.after-run-cutoff") { _, _, context in
+        let child = try harnessOneStep("test.after-run-cutoff") { _, _, context in
             runs.withLock { $0 += 1 }
             started.signal()
             try await harnessToolAwaitAbort(context)
@@ -651,7 +651,7 @@ struct D6AfterRunTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("chat.sqlite").path
         let started = HarnessChatSignal()
-        let child = harnessOneStep("test.after-run-missing") { _, _, context in
+        let child = try harnessOneStep("test.after-run-missing") { _, _, context in
             started.signal()
             try await harnessToolAwaitAbort(context)
         }
@@ -712,7 +712,7 @@ struct D6AfterRunTests {
     @Test(.timeLimit(.minutes(1)))
     func handoffLeavesQueuedCompactionStaleBeforeAfterRun() async throws {
         let gate = SessionTestGate(), started = HarnessChatSignal(), summaries = SessionTestLog<GenerationRunSummary>()
-        let child = harnessOneStep("test.after-run-handoff") { _, runtime, context in
+        let child = try harnessOneStep("test.after-run-handoff") { _, runtime, context in
             try await runtime.commit({ tx, _ in
                 _ = try await tx.appendEntry(runtime.conversationId, value: EntryDraft(kind: "test.after-run-result"))
                 return .terminal(outcome: .completed(result: .number(1)))
@@ -754,7 +754,7 @@ struct D6AfterRunTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("chat.sqlite").path
         let setup = HarnessChatSetup(), started = HarnessChatSignal(), attempts = Mutex(0)
-        let child = harnessOneStep("test.after-run-limit") { _, runtime, context in
+        let child = try harnessOneStep("test.after-run-limit") { _, runtime, context in
             let count = attempts.withLock { value in value += 1; return value }
             if count == 1 { started.signal(); try await harnessToolAwaitAbort(context) }
             else {
@@ -790,7 +790,7 @@ struct D6AfterRunTests {
     @Test(.timeLimit(.minutes(1)))
     func acceptsWritesAndQueuesSteersAndFollowUpsDuringDrain() async throws {
         let gate = SessionTestGate(), asked = Mutex(0)
-        let child = harnessOneStep("test.after-run-queued") { _, runtime, context in
+        let child = try harnessOneStep("test.after-run-queued") { _, runtime, context in
             await gate.wait()
             try await runtime.commit({ tx, _ in
                 _ = try await tx.appendEntry(runtime.conversationId, value: EntryDraft(kind: "test.after-run-result"))

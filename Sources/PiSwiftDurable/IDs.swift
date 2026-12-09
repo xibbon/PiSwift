@@ -1,5 +1,27 @@
 import PiSwiftChord
 
+/// String fields that Durable indexes. Swift strings already contain valid Unicode scalars.
+enum DurableIdentity: String {
+    case taskKind = "Task kind"
+    case requestID = "Request ID"
+    case documentKind = "Document kind"
+    case documentKey = "Document key"
+
+    func problem(_ value: String) -> String? {
+        if value.isEmpty && (self == .requestID || self == .documentKey) {
+            return "\(rawValue) must not be empty"
+        }
+        if value.utf8.contains(0) {
+            return "\(rawValue) \(JSONValue.string(value)) contains a lone surrogate or NUL"
+        }
+        return nil
+    }
+
+    func validate(_ value: String) throws {
+        if let problem = problem(value) { throw DurableValueError.invalidIdentity(problem) }
+    }
+}
+
 /// A record kind for the one global durable ID namespace.
 public protocol DurableIDKind: Sendable {}
 /// The type-only record kind that prevents mixing conversation IDs with other record IDs.
@@ -113,12 +135,15 @@ public enum DurableValueError: Error, Sendable, Equatable, CustomStringConvertib
     case invalidSequence(String)
     /// Entry kind must be a non-empty string.
     case emptyEntryKind
+    /// An invalid task kind, request ID, document kind, or document key.
+    case invalidIdentity(String)
     /// Text that describes this value or error to the caller.
     public var description: String {
         switch self {
         case .invalidID(let value): "Invalid durable ID: \(value); expected an integer from 1 through 9007199254740991"
         case .invalidSequence(let value): "Invalid durable sequence: \(value); expected an integer from 1 through 9007199254740991"
         case .emptyEntryKind: "Entry kind must be a non-empty string"
+        case .invalidIdentity(let problem): problem
         }
     }
 }

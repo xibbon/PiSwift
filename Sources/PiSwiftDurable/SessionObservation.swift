@@ -56,6 +56,7 @@ extension Session {
     ) async throws -> AttachedReplicatedState<Value?>? {
         try await readOnLine {
             try context.abortSignal?.throwIfAborted()
+            try address.validateKey()
             guard let loaded = try await loadDocument(definition, address: address, context: context) else {
                 try context.abortSignal?.throwIfAborted()
                 return nil

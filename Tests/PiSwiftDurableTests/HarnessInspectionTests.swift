@@ -8,10 +8,10 @@ import PiSwiftDurableTesting
     // harness-inspect.test.ts:40
     @Test func allLiveStatesAreDerivedWithoutTaskOrMigrationCode() async throws {
         let gate = SessionTestGate(); let migrations = Mutex(0); let gateID = Mutex<TaskID?>(nil)
-        let gated = harnessOneStep("h5.inspect-gate") { _, runtime, context in
+        let gated = try harnessOneStep("h5.inspect-gate") { _, runtime, context in
             await gate.wait(); try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }
-        let dependent = HarnessTestTask(name: "h5.inspect-dependent", version: 1, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
+        let dependent = try HarnessTestTask(name: "h5.inspect-dependent", version: 1, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 let child = try #require(gateID.withLock { $0 })
@@ -20,14 +20,14 @@ import PiSwiftDurableTesting
             case .joined: try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
             }
         }, abort: { _, runtime, context in try await runtime.commit({ _, _ in .terminal(outcome: .aborted()) }, context: context) })
-        let migrating = HarnessTestTask(name: "h5.inspect-migrating", version: 2, initial: { _ in HarnessTaskCheckpoint() }, phase: { _, runtime, context in
+        let migrating = try HarnessTestTask(name: "h5.inspect-migrating", version: 2, initial: { _ in HarnessTaskCheckpoint() }, phase: { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }, abort: { _, _, _ in }, migrate: { input, _, _ in
             migrations.withLock { $0 += 1 }; return (try input.decode(Int.self), HarnessTaskCheckpoint())
         })
-        let noMigration = harnessOneStep("h5.inspect-no-migration", version: 2) { _, _, _ in Issue.record("Blocked task ran") }
-        let failing = HarnessTestTask(name: "h5.inspect-failing", version: 2, initial: { _ in HarnessTaskCheckpoint() }, phase: { _, _, _ in Issue.record("Blocked task ran") }, abort: { _, _, _ in }, migrate: { _, _, _ in throw D2TestError("cannot migrate") })
-        let tooOld = harnessOneStep("h5.inspect-too-old", version: 1) { _, _, _ in Issue.record("Blocked task ran") }
+        let noMigration = try harnessOneStep("h5.inspect-no-migration", version: 2) { _, _, _ in Issue.record("Blocked task ran") }
+        let failing = try HarnessTestTask(name: "h5.inspect-failing", version: 2, initial: { _ in HarnessTaskCheckpoint() }, phase: { _, _, _ in Issue.record("Blocked task ran") }, abort: { _, _, _ in }, migrate: { _, _, _ in throw D2TestError("cannot migrate") })
+        let tooOld = try harnessOneStep("h5.inspect-too-old", version: 1) { _, _, _ in Issue.record("Blocked task ran") }
         let opened = try await openTasks(tasks: [gated, dependent, migrating, noMigration, failing, tooOld].map(AnyTaskDefinition.init))
         let root = try await opened.harness.root(context: .background)
         let gateId = try await harnessStart(root, gated); gateID.withLock { $0 = gateId }

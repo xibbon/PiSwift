@@ -127,7 +127,7 @@ struct D6ResumeFixtureTests {
         return registry
     }
     private func cutoffChild() -> TaskDefinition<JSONValue, D6CutoffCheckpoint, JSONValue, NoTaskHooks> {
-        TaskDefinition(name: "d6.after-run-cutoff", version: 1, initial: { _ in .init() },
+        try! TaskDefinition(name: "d6.after-run-cutoff", version: 1, initial: { _ in .init() },
             phase: { _, _, _ in throw TaskDefinitionError("Cutoff child must not run") },
             abort: { _, _, _ in throw TaskDefinitionError("Cutoff child abort must not run") })
     }

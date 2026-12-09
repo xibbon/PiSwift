@@ -12,7 +12,7 @@ import PiSwiftDurableTesting
     @Test func runtimeCommitsBeforeAndAfterTheStep() async throws {
         let entered = SessionTestGate(), release = SessionTestGate(), lineEntered = SessionTestGate(), lineRelease = SessionTestGate()
         let retained = Mutex<TaskRuntime?>(nil)
-        let definition = harnessOneStep("test.commit-order") { _, runtime, _ in
+        let definition = try harnessOneStep("test.commit-order") { _, runtime, _ in
             retained.withLock { $0 = runtime }; entered.release(); await release.wait()
         }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)])
@@ -37,10 +37,10 @@ import PiSwiftDurableTesting
     // The v1.1.0 wakeup/retry case was deleted. Failure requires reopen.
     @Test func wakeupDuringFailedReservationRequiresReopen() async throws {
         let storage = FailureProbeStorage(), registry = Registry()
-        let first = harnessOneStep("test.wake-first") { _, runtime, context in
+        let first = try harnessOneStep("test.wake-first") { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }
-        let late = harnessOneStep("test.wake-late") { _, runtime, context in
+        let late = try harnessOneStep("test.wake-late") { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }
         let opened = try await openTasks(storage: storage, tasks: [AnyTaskDefinition(first)], registry: registry)
@@ -63,7 +63,7 @@ import PiSwiftDurableTesting
     // upstream harness-tasks.test.ts:777
     @Test func failedFaultWriteRequiresReopenBeforeTaskRunsAgain() async throws {
         let storage = FailureProbeStorage(), runs = Mutex(0), failure = HarnessStorageFailure("busy")
-        let definition = harnessOneStep("test.retry-fault") { _, _, _ in
+        let definition = try harnessOneStep("test.retry-fault") { _, _, _ in
             let run = runs.withLock { $0 += 1; return $0 }
             if run == 1 { await storage.base.failNextCommit(failure) }
             throw TaskDefinitionError("boom")
@@ -84,7 +84,7 @@ import PiSwiftDurableTesting
     @Test func repeatedAbortLeavesAbortInvocationSignalAlone() async throws {
         let runEntered = SessionTestGate(), runRelease = SessionTestGate(), abortEntered = SessionTestGate(), abortRelease = SessionTestGate()
         let aborts = Mutex(0), signalWasAborted = Mutex(false)
-        let definition = harnessOneStep("test.abort-repeat", run: { _, _, _ in runEntered.release(); await runRelease.wait() }, abort: { _, runtime, context in
+        let definition = try harnessOneStep("test.abort-repeat", run: { _, _, _ in runEntered.release(); await runRelease.wait() }, abort: { _, runtime, context in
             aborts.withLock { $0 += 1 }; abortEntered.release(); await abortRelease.wait()
             signalWasAborted.withLock { $0 = runtime.signal.aborted }
             try await runtime.commit({ _, _ in .terminal(outcome: .aborted(reason: "once")) }, context: context)
@@ -107,7 +107,7 @@ import PiSwiftDurableTesting
     // upstream harness-tasks.test.ts:1127
     @Test func abortQueuedDuringReservationStopsTheFirstPhase() async throws {
         let storage = ControlledStorage(), ran = Mutex(false)
-        let definition = harnessOneStep("test.mark-reserved") { _, _, _ in ran.withLock { $0 = true } }
+        let definition = try harnessOneStep("test.mark-reserved") { _, _, _ in ran.withLock { $0 = true } }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], storage: storage), root = try await harness.root(context: .background), id = try await harnessStart(root, definition)
         let held = await storage.holdCommits()
         try harness.resume(); await held.waitUntilEntered()
@@ -125,7 +125,7 @@ import PiSwiftDurableTesting
     // upstream harness-tasks.test.ts:1148
     @Test func durableAbortMarkWinsOverQueuedFaultStep() async throws {
         let entered = SessionTestGate(), release = SessionTestGate(), lineEntered = SessionTestGate(), lineRelease = SessionTestGate()
-        let definition = harnessOneStep("test.mark-fault") { _, _, _ in entered.release(); await release.wait(); throw TaskDefinitionError("would fault") }
+        let definition = try harnessOneStep("test.mark-fault") { _, _, _ in entered.release(); await release.wait(); throw TaskDefinitionError("would fault") }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)]), root = try await harness.root(context: .background), id = try await harnessStart(root, definition)
         try harness.resume(); await entered.wait()
         try await harnessEventually { !harness.tasks.state.withLock { $0.pumping } }
@@ -160,7 +160,7 @@ extension HarnessSchedulerRaceTests {
     // upstream harness-tasks.test.ts:1342; pause exactly inside the step's snapshot refresh.
     @Test func closeDuringContinuingStepStopsDispatch() async throws {
         let registry = Registry(), reader = StepSnapshotBarrier(registry), log = SessionTestLog<String>()
-        let definition = harnessOneStep("test.close-inside-step") { task, runtime, context in
+        let definition = try harnessOneStep("test.close-inside-step") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 log.append("run")
@@ -185,7 +185,7 @@ extension HarnessSchedulerRaceTests {
         let notes = try SessionDocToken<JSONObject>(kind: "test.reentrant-notes", version: 1, initial: { JSONObject() }, checkpointWhen: { _, _, _ in false })
         let reference = Mutex<Harness?>(nil), callback = Mutex<Task<Void, any Error>?>(nil)
         let entered = SessionTestGate(), end = Mutex<PiSwiftChord.WatchEnd?>(nil) // v1.5.2 CH3: Use the shared Chord end reason.
-        let definition = harnessOneStep("test.reentrant-close") { _, runtime, _ in
+        let definition = try harnessOneStep("test.reentrant-close") { _, runtime, _ in
             let watch = try #require(try await runtime.watchDoc(notes, context: .background))
             runtime.signal.addAbortListener { _ in
                 if let harness = reference.withLock({ $0 }) {
@@ -212,7 +212,7 @@ extension HarnessSchedulerRaceTests {
     @Test(arguments: [false, true])
     func waitQueuedOnLineRejectsAtCancellationOrClose(close: Bool) async throws {
         let runEntered = SessionTestGate(), runRelease = SessionTestGate(), lineEntered = SessionTestGate(), lineRelease = SessionTestGate()
-        let definition = harnessOneStep("test.queued-wait") { _, _, _ in runEntered.release(); await runRelease.wait() }
+        let definition = try harnessOneStep("test.queued-wait") { _, _, _ in runEntered.release(); await runRelease.wait() }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)]), root = try await harness.root(context: .background), id = try await harnessStart(root, definition)
         try harness.resume(); await runEntered.wait()
         try await harnessEventually { !harness.tasks.state.withLock { $0.pumping } }

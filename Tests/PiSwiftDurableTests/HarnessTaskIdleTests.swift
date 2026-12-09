@@ -7,7 +7,7 @@ import PiSwiftDurableTesting
     // upstream harness-tasks.test.ts:818
     @Test func separateConversationIdleScopesIgnoreBackgroundAndCallerCancellation() async throws {
         let clock = TestClock()
-        let definition = harnessOneStep("test.idle-scopes") { task, runtime, context in
+        let definition = try harnessOneStep("test.idle-scopes") { task, runtime, context in
             // scheduler.ts:2168: Keep this invocation active until the timer fires.
             try await holdInvocationUntil(Int64(task.input), runtime: runtime, context: context)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)

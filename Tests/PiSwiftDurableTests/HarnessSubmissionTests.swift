@@ -92,7 +92,7 @@ import PiSwiftDurableTesting
     @Test func taskWaitCancellationAndCloseRejectOnlyTheirCallers() async throws {
         let gate = SessionTestGate()
         defer { gate.release() }
-        let definition = harnessOneStep("test.wait-cancel-close") { _, runtime, context in
+        let definition = try harnessOneStep("test.wait-cancel-close") { _, runtime, context in
             try await holdInvocation(on: gate, runtime: runtime, context: context)
             try await runtime.commit({ _, _ in try completed(1) }, context: context)
         }

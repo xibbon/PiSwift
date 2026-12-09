@@ -58,7 +58,7 @@ private struct CountedSnapshot: Codable, Sendable, Equatable {
         let harness = try await openTestSession()
         let tokens = try DefinitionTokens()
         let conversation = try await createConversation(harness.session)
-        let kind = TaskKind<JSONObject, JSONObject>(name: "scopes", version: 1, initial: { $0 })
+        let kind = try TaskKind<JSONObject, JSONObject>(name: "scopes", version: 1, initial: { $0 })
         let task = try await harness.session.commit({ tx in
             try await tx.createTask(kind, input: [:], options: TaskOptions(ownership: .conversation(), conversationId: conversation))
         }, context: .background)

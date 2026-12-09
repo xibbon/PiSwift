@@ -34,6 +34,8 @@ public struct EntryLookup: Sendable, Equatable, Codable {
 /// global ID ownership, immutable conversation and entry creation, document consistency,
 /// and detached values. Index keys (`kind`, document `key`, and `requestId`) must be
 /// compared by code units. Swift canonical string equality is not the index rule.
+/// The Session checks task kinds, document kinds, request IDs, and family keys for NUL.
+/// A present request ID or family key must also be nonempty.
 /// A thrown storage error fails the Session. A read can reject an invalid request with
 /// `StorageRequestError`, with no durable effect, or reject because its context was
 /// aborted; these errors fail only that read. Every thrown commit or mint error is fatal.

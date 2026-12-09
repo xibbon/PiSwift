@@ -22,7 +22,7 @@ private struct HarnessTransferReceipt: Codable, Sendable { let receipt: Int }
         let calls = SessionTestLog<String>()
         let interrupt = Mutex(true)
         let clock = TestClock(now: 2_000)
-        let definition = TaskDefinition<Int, HarnessTransferCheckpoint, HarnessTransferReceipt, NoTaskHooks>(name: "test.transfer", version: 1,
+        let definition = try TaskDefinition<Int, HarnessTransferCheckpoint, HarnessTransferReceipt, NoTaskHooks>(name: "test.transfer", version: 1,
             initial: { _ in HarnessTransferCheckpoint(phase: .prepare, key: nil) }, phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .prepare:

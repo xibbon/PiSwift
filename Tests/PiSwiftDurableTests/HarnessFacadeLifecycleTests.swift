@@ -13,7 +13,7 @@ import PiSwiftDurableTesting
         let storage = ControlledStorage(); let session = try await Session.open(storage: storage, context: .background)
         try await session.commit({ tx in
             let root = try await tx.createRootConversation()
-            let kind = TaskKind<JSONObject, JSONObject>(name: "h5.seed", version: 1, initial: { _ in ["phase": "run"] })
+            let kind = try TaskKind<JSONObject, JSONObject>(name: "h5.seed", version: 1, initial: { _ in ["phase": "run"] })
             let id = try await tx.createTask(kind, input: [:], options: .init(ownership: .conversation(), conversationId: root.id))
             let record = try #require(await tx.currentTask(id))
             try tx.setTask(record.replacing(state: .running(checkpoint: ["phase": "run"])))
@@ -47,7 +47,7 @@ import PiSwiftDurableTesting
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("reopen.sqlite").path
         let gate = SessionTestGate(); let entered = SessionTestGate(); let log = SessionTestLog<String>(); let generation = Mutex(1)
-        let definition = harnessOneStep("h5.reopen") { _, runtime, context in
+        let definition = try harnessOneStep("h5.reopen") { _, runtime, context in
             let value = generation.withLock { $0 }; log.append("start \(value)")
             if value == 1 { entered.release(); await gate.wait() }
             log.append("end \(value)")
@@ -70,7 +70,7 @@ import PiSwiftDurableTesting
     // harness-lifecycle.test.ts:230
     @Test func cancelledCloseContinuesAndSecondCloseJoinsSameWork() async throws {
         let entered = SessionTestGate(); let release = SessionTestGate(); let storage = ControlledStorage()
-        let definition = harnessOneStep("h5.cancel-close") { _, _, _ in entered.release(); await release.wait() }
+        let definition = try harnessOneStep("h5.cancel-close") { _, _, _ in entered.release(); await release.wait() }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], storage: storage)
         let root = try await harness.root(context: .background); _ = try await harnessStart(root, definition)
         try harness.resume(); await entered.wait()
@@ -167,7 +167,7 @@ import PiSwiftDurableTesting
     }
     // harness-lifecycle.test.ts:533. Submissions and structural views belong to H6/H9.
     @Test func readOnlyOperationsNeverEnableScheduling() async throws {
-        let ran = Mutex(false); let definition = harnessOneStep("h5.read-only") { _, runtime, context in
+        let ran = Mutex(false); let definition = try harnessOneStep("h5.read-only") { _, runtime, context in
             ran.withLock { $0 = true }; try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)]); let root = try await harness.root(context: .background)
@@ -190,7 +190,7 @@ import PiSwiftDurableTesting
         let finish: HarnessTestTask.Handler = { _, runtime, context in
             ran.withLock { $0 = true }; try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }
-        let definition = harnessOneStep("h5.progress", run: finish, abort: finish)
+        let definition = try harnessOneStep("h5.progress", run: finish, abort: finish)
         let harness = try await harnessOpen([AnyTaskDefinition(definition)]); let root = try await harness.root(context: .background)
         let id = try await harnessStart(root, definition)
         switch operation {
@@ -206,8 +206,8 @@ import PiSwiftDurableTesting
     // harness-lifecycle.test.ts:590
     @Test func resumeUsesDefinitionInstalledOrReplacedAfterOpen() async throws {
         let log = SessionTestLog<String>()
-        let make: @Sendable (String) -> HarnessTestTask = { label in
-            harnessOneStep("h5.late-definition") { _, runtime, context in
+        let make: @Sendable (String) throws -> HarnessTestTask = { label in
+            try harnessOneStep("h5.late-definition") { _, runtime, context in
                 log.append(label); try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
             }
         }
@@ -228,7 +228,7 @@ private func harnessAppendForLifecycle(_ root: Conversation) async throws -> Ent
 private func seedFacadeRunningTask(_ session: Session) async throws {
     try await session.commit({ tx in
         let root = try await tx.createRootConversation()
-        let kind = TaskKind<JSONObject, JSONObject>(name: "h5.seed-open", version: 1, initial: { _ in ["phase": "run"] })
+        let kind = try TaskKind<JSONObject, JSONObject>(name: "h5.seed-open", version: 1, initial: { _ in ["phase": "run"] })
         let id = try await tx.createTask(kind, input: [:], options: .init(ownership: .conversation(), conversationId: root.id))
         let record = try #require(await tx.currentTask(id))
         try tx.setTask(record.replacing(state: .running(checkpoint: ["phase": "run"])))

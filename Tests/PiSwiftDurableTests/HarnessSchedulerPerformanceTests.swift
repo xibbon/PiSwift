@@ -25,7 +25,7 @@ import PiSwiftChord
     @Test func taskValidationStillRejectsNestedNonFiniteNumbers() async throws {
         let harness = try await harnessOpen([])
         let root = try await harness.root(context: .background)
-        let task = harnessOneStep("test.validation.finite") { _, _, _ in }
+        let task = try harnessOneStep("test.validation.finite") { _, _, _ in }
         let id = try await harnessStart(root, task)
         for value in [Double.nan, .infinity, -.infinity] {
             await #expect(throws: JSONValueError.nonFiniteNumber) {

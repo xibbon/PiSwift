@@ -82,7 +82,7 @@ private struct CompactionHookFailure: Error, CustomStringConvertible {
     // Upstream :1956–1975; a throwing task exercises Swift's scheduler fault path.
     @Test(arguments: [false, true])
     func faultRecordsFailureAndBlocksOnlyItsGeneration(blocking: Bool) async throws {
-        let faulting = TaskDefinition<CompactionInput, CompactionCheckpoint, CompactionResult, CompactionHooks>(
+        let faulting = try TaskDefinition<CompactionInput, CompactionCheckpoint, CompactionResult, CompactionHooks>(
             name: "pi.compaction", version: 1, initial: { _ in .select },
             phase: { _, _, _ in throw CompactionHookFailure() }, abort: compactionTask.abort)
         let definitions = AnyTaskDefinition.builtins.filter { $0.name != "pi.compaction" } + [AnyTaskDefinition(faulting)]

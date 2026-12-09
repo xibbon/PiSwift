@@ -9,7 +9,7 @@ func sqliteTestDirectory() throws -> URL {
     return directory
 }
 
-private let sqliteDirectCases = storageConformanceCases { check in
+private let sqliteDirectCases = swiftStorageCases { check in
     let directory = try sqliteTestDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let storage = try await SqliteStorage.open(path: directory.appendingPathComponent("storage.sqlite").path)
@@ -18,7 +18,7 @@ private let sqliteDirectCases = storageConformanceCases { check in
     try await storage.close(context: .background)
 }
 
-private let sqliteReopenCases = storageConformanceCases { check in
+private let sqliteReopenCases = swiftStorageCases { check in
     let directory = try sqliteTestDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let path = directory.appendingPathComponent("storage.sqlite").path

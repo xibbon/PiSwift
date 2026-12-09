@@ -126,7 +126,7 @@ struct RestartRecordTests {
         let storage = MemoryStorage()
         let session = try await Session.open(storage: storage, now: { 1700000000000 }, context: .background)
         let conversation = try await createConversation(session)
-        let task = TaskKind<JSONObject, JSONObject>(name: "test.restart-record", version: 1, initial: { _ in ["phase": "ready"] })
+        let task = try TaskKind<JSONObject, JSONObject>(name: "test.restart-record", version: 1, initial: { _ in ["phase": "ready"] })
         let ids = try await session.commit({ tx in
             var ids: [TaskID] = []
             for abandon in [false, true] {

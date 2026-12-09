@@ -145,7 +145,7 @@ import PiSwiftDurableTesting
     @Test func taskOwnedWatchAndWaitEndBeforeInvocationCancellation() async throws {
         let ends = SessionTestLog<String>(), watching = SessionTestGate(), storage = ControlledStorage()
         let failure = HarnessStorageFailure()
-        let watcher = harnessOneStep("test.failure-watcher", run: { _, runtime, context in
+        let watcher = try harnessOneStep("test.failure-watcher", run: { _, runtime, context in
             let doc = try #require(try await runtime.watchDoc(LiveDoc, conversationId: runtime.conversationId, context: context))
             let handle = try #require(try await runtime.conversation(runtime.conversationId, context: context))
             let idle = Task {
@@ -257,7 +257,7 @@ import PiSwiftDurableTesting
 
     @Test func failureEndsAbortJoinAndReportReentryBeforeStubbornRunEnds() async throws {
         let entered = SessionTestGate(), release = SessionTestGate(), storage = ControlledStorage()
-        let stubborn = harnessOneStep("test.failure-stubborn", run: { _, _, _ in
+        let stubborn = try harnessOneStep("test.failure-stubborn", run: { _, _, _ in
             entered.release(); await release.wait()
         }, abort: { _, _, _ in })
         let registry = createRegistry()

@@ -73,7 +73,7 @@ import PiSwiftDurableTesting
     @Test func opaqueThrownErrorFaultsOnlyTaskAndStopsOnlyWatch() async throws {
         // Swift can throw only Error values. A plain Error has no user formatting callback.
         struct OpaqueError: Error {}
-        let definition = harnessOneStep("test.failure-opaque", run: { _, _, _ in throw OpaqueError() }, abort: { _, _, _ in })
+        let definition = try harnessOneStep("test.failure-opaque", run: { _, _, _ in throw OpaqueError() }, abort: { _, _, _ in })
         let opened = try await openTasks(tasks: [AnyTaskDefinition(definition)]), harness = opened.harness
         let root = try await harness.root(context: .background)
         let watch = try #require(try await harness.watchDoc(LiveDoc, conversationId: root.id, context: .background))

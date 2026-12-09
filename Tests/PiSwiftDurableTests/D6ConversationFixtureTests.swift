@@ -117,7 +117,7 @@ struct D6ConversationFixtureTests {
                         }))
                     ]))
                 } else if kind == "afterRun" || kind == "afterRunFailed" {
-                    let child = TaskDefinition<D6FixtureInput, D6FixtureCheckpoint, String, NoTaskHooks>(
+                    let child = try TaskDefinition<D6FixtureInput, D6FixtureCheckpoint, String, NoTaskHooks>(
                         name: "d6.after-run", version: 1, initial: { _ in .init() },
                         phase: { task, runtime, context in
                             try await runtime.commit({ tx, _ in

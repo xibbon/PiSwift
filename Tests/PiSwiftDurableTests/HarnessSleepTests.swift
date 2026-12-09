@@ -13,7 +13,7 @@ private struct SleepCheckpoint: TaskCheckpoint {
 private typealias SleepTask = TaskDefinition<Int, SleepCheckpoint, Double, NoTaskHooks>
 
 private func napTask(_ delay: Double, runs: SessionTestLog<Double> = .init()) -> SleepTask {
-    SleepTask(name: "test.nap", version: 1, initial: { _ in SleepCheckpoint() }, phase: { task, runtime, context in
+    try! SleepTask(name: "test.nap", version: 1, initial: { _ in SleepCheckpoint() }, phase: { task, runtime, context in
         switch task.checkpoint.phase {
         case .start:
             try await runtime.sleepUntil(Double(try runtime.now()) + delay,
@@ -200,7 +200,7 @@ private func settleSleep() async throws {
     // upstream v1.4.0 harness-sleep.test.ts:229
     @Test func invocationEndDisarmsTimersAndIgnoresLateFire() async throws {
         let timers = SleepTimers(), fired = SessionTestLog<String>()
-        let timed = harnessOneStep("test.timed") { _, runtime, context in
+        let timed = try harnessOneStep("test.timed") { _, runtime, context in
             _ = runtime.setTimer({ fired.append("late") }, delay: 60_000)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }
@@ -260,7 +260,7 @@ private func settleSleep() async throws {
     // upstream v1.4.0 harness-sleep.test.ts:295
     @Test(arguments: [false, true]) func waitingAndHeldOutcomeOverSleepingChildAreInactive(hold: Bool) async throws {
         let child = napTask(500)
-        let parent = harnessOneStep("test.parent") { task, runtime, context in
+        let parent = try harnessOneStep("test.parent") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.commit({ tx, _ in
@@ -296,7 +296,7 @@ private func settleSleep() async throws {
     // upstream v1.4.0 harness-sleep.test.ts:351
     @Test func invalidDeadlineAndSleepInAbortHandlerAreRejected() async throws {
         let errors = SessionTestLog<String>()
-        let invalid = harnessOneStep("test.invalid-sleep") { _, runtime, context in
+        let invalid = try harnessOneStep("test.invalid-sleep") { _, runtime, context in
             for until in [Double.nan, -1, .infinity] {
                 do {
                     try await runtime.sleepUntil(until, checkpoint: .object(["phase": .string("joined")]), context: context)
@@ -305,7 +305,7 @@ private func settleSleep() async throws {
             }
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }
-        let aborting = harnessOneStep("test.sleep-in-abort", run: { _, runtime, _ in
+        let aborting = try harnessOneStep("test.sleep-in-abort", run: { _, runtime, _ in
             try await harnessEventually { runtime.signal.aborted }
         }, abort: { _, runtime, context in
             do {

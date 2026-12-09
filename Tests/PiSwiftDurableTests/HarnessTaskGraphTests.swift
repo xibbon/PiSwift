@@ -13,7 +13,7 @@ private struct GraphCheckpoint: TaskCheckpoint {
 private typealias GraphTask = TaskDefinition<Int, GraphCheckpoint, Int, NoTaskHooks>
 
 private func graphFamily(childGate: SessionTestGate, lateGate: SessionTestGate) -> (parent: GraphTask, child: GraphTask) {
-    let child = GraphTask(name: "test.graph-child", version: 1, initial: { _ in GraphCheckpoint(phase: .work) },
+    let child = try! GraphTask(name: "test.graph-child", version: 1, initial: { _ in GraphCheckpoint(phase: .work) },
         phase: { task, runtime, context in
             // Upstream graph test:33 holds a gate; scheduler.ts:2168 removes TaskRuntime.sleep.
             try await holdInvocation(on: task.input == 0 ? childGate : lateGate, runtime: runtime, context: context)
@@ -21,7 +21,7 @@ private func graphFamily(childGate: SessionTestGate, lateGate: SessionTestGate) 
         }, abort: { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .aborted(reason: "test")) }, context: context)
         })
-    let parent = GraphTask(name: "test.graph-parent", version: 1, initial: { _ in GraphCheckpoint(phase: .spawn) },
+    let parent = try! GraphTask(name: "test.graph-parent", version: 1, initial: { _ in GraphCheckpoint(phase: .spawn) },
         phase: { task, runtime, context in
             switch task.checkpoint.phase {
             case .spawn:
@@ -119,7 +119,7 @@ private func graphRebuild(_ harness: Harness, _ graph: AttachedReplicatedState<T
         defer { try? FileManager.default.removeItem(at: directory) }
         let held = SessionTestGate()
         let clock = TestClock(now: 0)
-        let work = harnessOneStep("test.graph-work") { _, runtime, context in
+        let work = try harnessOneStep("test.graph-work") { _, runtime, context in
             // Upstream graph test uses a gate; scheduler.ts:2168 removes TaskRuntime.sleep.
             try await holdInvocation(on: held, runtime: runtime, context: context)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
@@ -177,7 +177,7 @@ private func graphRebuild(_ harness: Harness, _ graph: AttachedReplicatedState<T
     @Test func sortsOwnedConversationsFromOneCommitAndRebuildsTheSameGraph() async throws {
         let held = SessionTestGate()
         let clock = TestClock(now: 0), created = SessionTestLog<ConversationID>(), entry = Mutex<EntryID?>(nil)
-        let spawner = harnessOneStep("test.graph-spawner") { task, runtime, context in
+        let spawner = try harnessOneStep("test.graph-spawner") { task, runtime, context in
             try await runtime.commit({ tx, _ in
                 let at = try #require(entry.withLock { $0 })
                 async let forked = tx.forkConversation(runtime.conversationId, at: at, ownership: .task(taskId: task.id))
@@ -215,7 +215,7 @@ private func graphRebuild(_ harness: Harness, _ graph: AttachedReplicatedState<T
     // upstream harness-task-graph.test.ts:284.
     @Test func cancellationWhileQueuedRegistersNoObserver() async throws {
         let storage = ControlledStorage()
-        let work = harnessOneStep("test.graph-paused") { _, _, _ in }
+        let work = try harnessOneStep("test.graph-paused") { _, _, _ in }
         let harness = try await harnessOpen([AnyTaskDefinition(work)], storage: storage)
         let root = try await harness.root(context: .background)
         _ = try await harnessStart(root, work)
@@ -243,7 +243,7 @@ private func graphRebuild(_ harness: Harness, _ graph: AttachedReplicatedState<T
     @Test func sharesOneMountAndPublishesNoRevisionForMemos() async throws {
         let held = SessionTestGate()
         let clock = TestClock(now: 0), reached = SessionTestGate()
-        let memo = harnessOneStep("test.graph-memo") { _, runtime, context in
+        let memo = try harnessOneStep("test.graph-memo") { _, runtime, context in
             _ = try await runtime.memo("seen", value: true, context: context)
             reached.release()
             // Upstream graph test uses a gate; scheduler.ts:2168 removes TaskRuntime.sleep.

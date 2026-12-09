@@ -84,7 +84,7 @@ struct D10V16HostTests {
         let setup = HarnessChatSetup(clock: TestClock(now: 1_000))
         let token: SignalToken<D10Approval> = try defineSignal(name: "host.review", version: 1,
             schema: ["type": "object", "properties": ["allow": ["type": "boolean"]], "required": ["allow"]])
-        let review = TaskDefinition<Int, D10ChildCheckpoint, JSONValue, NoTaskHooks>(
+        let review = try TaskDefinition<Int, D10ChildCheckpoint, JSONValue, NoTaskHooks>(
             name: "host.review-task", version: 1, initial: { _ in .init(phase: .run) },
             phase: { task, runtime, context in
                 if task.checkpoint.phase == .run {
@@ -120,7 +120,7 @@ struct D10V16HostTests {
         let setup = HarnessChatSetup(clock: TestClock(now: 1_000))
         let token: SignalToken<D10Approval> = try defineSignal(name: "host.child", version: 1,
             schema: ["type": "object", "properties": ["allow": ["type": "boolean"]], "required": ["allow"]])
-        let child = TaskDefinition<Int, D10ChildCheckpoint, JSONValue, NoTaskHooks>(
+        let child = try TaskDefinition<Int, D10ChildCheckpoint, JSONValue, NoTaskHooks>(
             name: "host.child-task", version: 1, initial: { _ in .init(phase: .run) },
             phase: { task, runtime, context in
                 if task.checkpoint.phase == .run {

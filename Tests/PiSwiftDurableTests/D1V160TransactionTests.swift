@@ -2,7 +2,7 @@ import Testing
 import PiSwiftChord
 @testable import PiSwiftDurable
 
-private let v160MemoTask = TaskKind<JSONObject, JSONObject>(name: "test.v160.memo", version: 1,
+private let v160MemoTask = try! TaskKind<JSONObject, JSONObject>(name: "test.v160.memo", version: 1,
     initial: { _ in ["phase": "start"] })
 
 @Suite("v1.6.0 transaction records")

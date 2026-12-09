@@ -65,7 +65,7 @@ struct D5HookFixtureTests {
     private func makeRegistry(_ item: Fixture, signal: SignalToken<JSONValue>, running: RunningChild?) throws -> Registry {
         let decision: JSONValue = item.phase == .afterTools ? ["terminate": true] : ["continue": "fixture revision"]
         let initial: Checkpoint.Phase = running == nil ? .park : .decide
-        let child = Child(name: Self.childName, version: 1, initial: { _ in .init(phase: initial) },
+        let child = try Child(name: Self.childName, version: 1, initial: { _ in .init(phase: initial) },
             phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .park:

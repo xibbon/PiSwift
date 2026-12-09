@@ -146,7 +146,7 @@ private func exampleShow(_ message: Message) -> String {
 
     @Test func example03OwnedConversations() async throws {
         let session = try await Session.open(storage: MemoryStorage(), context: .background)
-        let supervisor = TaskDefinition<JSONValue, ExampleCheckpoint, JSONValue, NoTaskHooks>(name: "example.supervisor", version: 1,
+        let supervisor = try TaskDefinition<JSONValue, ExampleCheckpoint, JSONValue, NoTaskHooks>(name: "example.supervisor", version: 1,
             initial: { _ in ExampleCheckpoint() }, phase: { _, _, _ in }, abort: { _, _, _ in })
         let registry = try ConversationDocToken<ExampleAgentRegistry>(kind: "example.agent-registry", version: 1, fork: .initial, initial: { .init() }, checkpointWhen: { _, _, _ in false })
         let main = try await session.commit({ tx in try await tx.createConversation(ownership: .ownerless()) }, context: .background)
@@ -353,7 +353,7 @@ private func exampleShow(_ message: Message) -> String {
 
     @Test func example12Tasks() async throws {
         let payments = Mutex<[String: Int]>([:])
-        let payment = TaskDefinition<ExamplePaymentInput, ExampleCheckpoint, ExamplePaymentResult, NoTaskHooks>(name: "example.payment", version: 1,
+        let payment = try TaskDefinition<ExamplePaymentInput, ExampleCheckpoint, ExamplePaymentResult, NoTaskHooks>(name: "example.payment", version: 1,
             initial: { _ in ExampleCheckpoint(phase: .prepare) }, phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .prepare:
@@ -382,7 +382,7 @@ private func exampleShow(_ message: Message) -> String {
         let path = directory.appendingPathComponent("session.sqlite").path
         let ticks = ExampleLog<String>(), tickTwo = ExampleGate()
         let clock = TestClock()
-        let ticker = TaskDefinition<Int, ExampleTickerCheckpoint, String, NoTaskHooks>(name: "example.ticker", version: 1,
+        let ticker = try TaskDefinition<Int, ExampleTickerCheckpoint, String, NoTaskHooks>(name: "example.ticker", version: 1,
             initial: { _ in ExampleTickerCheckpoint() }, phase: { task, runtime, context in
                 let n = task.checkpoint.n
                 if try await runtime.memo("printed-\(n)", context: context) == nil {

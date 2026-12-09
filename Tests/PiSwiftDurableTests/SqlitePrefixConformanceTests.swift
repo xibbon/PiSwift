@@ -3,7 +3,7 @@ import Testing
 import PiSwiftDurable
 import PiSwiftDurableTesting
 
-private let sqlitePrefixDirectCases = storageConformanceCases { check in
+private let sqlitePrefixDirectCases = swiftStorageCases { check in
     let directory = try sqliteTestDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let storage = try await SqliteStorage.open(path: directory.appendingPathComponent("storage.sqlite").path, prefix: "pi_")
@@ -12,7 +12,7 @@ private let sqlitePrefixDirectCases = storageConformanceCases { check in
     try await storage.close(context: .background)
 }
 
-private let sqlitePrefixReopenCases = storageConformanceCases { check in
+private let sqlitePrefixReopenCases = swiftStorageCases { check in
     let directory = try sqliteTestDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let path = directory.appendingPathComponent("storage.sqlite").path

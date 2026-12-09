@@ -16,7 +16,7 @@ private final class W3WaitNodes: Sendable {
     }
     private let state = Mutex(State())
     var definition: W3WaitTask {
-        W3WaitTask(name: "test.w3.wait-node", version: 1, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
+        try! W3WaitTask(name: "test.w3.wait-node", version: 1, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
             if task.checkpoint.phase == .run {
                 if let run = self.state.withLock({ $0.runs[task.input] }) {
                     try await run(task, runtime, context)

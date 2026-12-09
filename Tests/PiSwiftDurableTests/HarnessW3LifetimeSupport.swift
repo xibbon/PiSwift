@@ -35,8 +35,8 @@ final class W3LifetimeControl: Sendable {
         }
         try runtime.signal.throwIfAborted()
     }
-    func definition(_ name: String = "test.w3.hold") -> HarnessTestTask {
-        harnessOneStep(name, run: { [self] task, runtime, context in
+    func definition(_ name: String = "test.w3.hold") throws -> HarnessTestTask {
+        try harnessOneStep(name, run: { [self] task, runtime, context in
             runs.append(task.input)
             try await wait(task.input, runtime: runtime, context: context)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(Double(task.input)))) }, context: context)

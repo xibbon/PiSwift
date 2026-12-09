@@ -1,6 +1,14 @@
 import PiSwiftChord
 import Synchronization
 
+private extension DurableIdentity {
+    func checkRead(_ value: String?, context: ChordContext) throws {
+        guard let value, let message = problem(value) else { return }
+        try context.abortSignal?.throwIfAborted()
+        throw StorageRequestError(message)
+    }
+}
+
 /// One first-cause latch shared by the Session and all backend calls.
 internal final class SessionFailureLatch: Sendable {
     private struct State {
@@ -161,7 +169,10 @@ internal final class GuardedStorage: DurableStorage {
     }
     func scanTasks(_ query: TaskQuery, limit: Int, cursor: Cursor?, context: ChordContext) async throws -> Page<TaskRecord, Cursor> {
         try await touch(SessionKeys.allKeys)
-        return try await self.call(read: context, { try await backend.scanTasks(query, limit: limit, cursor: cursor, context: context) })
+        return try await call(read: context) {
+            try DurableIdentity.taskKind.checkRead(query.kind, context: context)
+            return try await backend.scanTasks(query, limit: limit, cursor: cursor, context: context)
+        }
     }
     func submission(_ id: SubmissionID, context: ChordContext) async throws -> SubmissionRecord? {
         try await touch(SessionKeys.submissionKey(id))
@@ -173,11 +184,18 @@ internal final class GuardedStorage: DurableStorage {
     }
     func submissionByRequest(_ conversationId: ConversationID, requestId: String, context: ChordContext) async throws -> SubmissionRecord? {
         try await touch(SessionKeys.requestKey(conversationId, requestId))
-        return try await self.call(read: context, { try await backend.submissionByRequest(conversationId, requestId: requestId, context: context) })
+        return try await call(read: context) {
+            try DurableIdentity.requestID.checkRead(requestId, context: context)
+            return try await backend.submissionByRequest(conversationId, requestId: requestId, context: context)
+        }
     }
     func findDocument(_ address: DocumentAddress, at: DocumentPoint, context: ChordContext) async throws -> DocumentRecord? {
         try await touch(SessionKeys.documentKey(address))
-        return try await self.call(read: context, { try await backend.findDocument(address, at: at, context: context) })
+        return try await call(read: context) {
+            try DurableIdentity.documentKind.checkRead(address.kind, context: context)
+            try DurableIdentity.documentKey.checkRead(address.key, context: context)
+            return try await backend.findDocument(address, at: at, context: context)
+        }
     }
     func document(_ id: DocumentID, at: DocumentPoint, context: ChordContext) async throws -> StoredDocument? {
         try await touch(SessionKeys.incarnationKey(id))
@@ -185,6 +203,9 @@ internal final class GuardedStorage: DurableStorage {
     }
     func scanDocuments(_ query: DocumentQuery, limit: Int, cursor: Cursor?, context: ChordContext) async throws -> Page<DocumentRecord, Cursor> {
         try await touch(SessionKeys.scopeKey(query.scope))
-        return try await self.call(read: context, { try await backend.scanDocuments(query, limit: limit, cursor: cursor, context: context) })
+        return try await call(read: context) {
+            try DurableIdentity.documentKind.checkRead(query.kind, context: context)
+            return try await backend.scanDocuments(query, limit: limit, cursor: cursor, context: context)
+        }
     }
 }

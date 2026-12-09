@@ -53,7 +53,7 @@ import PiSwiftDurableTesting
     // H5/H6 harness-lifecycle.test.ts:533, task graph viewers.
     @Test func graphViewersReadCommittedTasksWithoutSchedulingOrWriting() async throws {
         let ran = Mutex(false), storage = ControlledStorage()
-        let task = harnessOneStep("test.graph-read-only") { _, runtime, context in
+        let task = try harnessOneStep("test.graph-read-only") { _, runtime, context in
             ran.withLock { $0 = true }
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }
@@ -72,7 +72,7 @@ import PiSwiftDurableTesting
     }
 
     @Test func watchFoldsPendingChangesAndKeepsTheActiveCall() async throws {
-        let task = harnessOneStep("test.graph-overflow") { _, _, _ in }
+        let task = try harnessOneStep("test.graph-overflow") { _, _, _ in }
         let harness = try await harnessOpen([AnyTaskDefinition(task)])
         let root = try await harness.root(context: .background)
         let watch = try await harness.watchTaskGraph(context: .background)
@@ -108,7 +108,7 @@ import PiSwiftDurableTesting
     }
 
     @Test func contextCancellationEndsOnlyItsWatchAndReleasesTheLastMount() async throws {
-        let task = harnessOneStep("test.graph-cancel") { _, _, _ in }
+        let task = try harnessOneStep("test.graph-cancel") { _, _, _ in }
         let harness = try await harnessOpen([AnyTaskDefinition(task)])
         let root = try await harness.root(context: .background)
         let controller = AbortController()

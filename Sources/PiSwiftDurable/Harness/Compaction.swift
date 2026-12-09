@@ -95,7 +95,7 @@ public enum CompactionCheckpoint: TaskCheckpoint {
 }
 
 /// The built-in compaction definition installed in every registry.
-public let compactionTask = TaskDefinition<CompactionInput, CompactionCheckpoint, CompactionResult, CompactionHooks>(
+public let compactionTask = try! TaskDefinition<CompactionInput, CompactionCheckpoint, CompactionResult, CompactionHooks>(
     name: "pi.compaction", version: 1, initial: { _ in .select },
     phase: { task, runtime, context in
         switch task.checkpoint {

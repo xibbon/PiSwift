@@ -114,6 +114,7 @@ extension Session {
     ) async throws -> Attachment? {
         try await readOnLine {
             try context.abortSignal?.throwIfAborted()
+            try address.validateKey()
             let loaded = try await loadDocument(definition, address: address, context: context)
             try context.abortSignal?.throwIfAborted()
             guard let loaded else { return nil }

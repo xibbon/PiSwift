@@ -61,7 +61,6 @@ public func storageConformanceCases(
         ("indexes logical addresses and exact-scope scans independently", StorageChecks.case19),
         ("keeps document lifecycle failures atomic and gives create-plus-retire an empty lifetime", StorageChecks.case20),
         ("rolls back record tables and secondary indexes when a document command fails", StorageChecks.case21),
-        ("keeps indexed string identities lossless", StorageChecks.case22),
         ("keeps one global record ID namespace and rejects exhausted ID minting", StorageChecks.case23),
         ("rejects every operation after close", StorageChecks.case24),
         ("commits batches in order, each with its seq, checked against the earlier ones", StorageChecks.case25),

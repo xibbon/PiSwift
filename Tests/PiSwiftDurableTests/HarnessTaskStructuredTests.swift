@@ -9,12 +9,12 @@ import PiSwiftDurableTesting
     // upstream harness-structured.test.ts:202,338,384,499,507
     @Test(arguments: [JoinPolicy.allSettled, .failFast])
     func joinsOwnedChildrenAndReadsOrderedOutcomes(policy: JoinPolicy) async throws {
-        let child = harnessOneStep("test.child") { task, runtime, context in
+        let child = try harnessOneStep("test.child") { task, runtime, context in
             try await runtime.commit({ _, _ in
                 task.input == 0 ? .terminal(outcome: .failed(error: .init(message: "child failed"))) : .terminal(outcome: .completed(result: .number(Double(task.input))))
             }, context: context)
         }
-        let parent = harnessOneStep("test.parent") { task, runtime, context in
+        let parent = try harnessOneStep("test.parent") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.commit({ tx, _ in
@@ -42,11 +42,11 @@ import PiSwiftDurableTesting
     @Test func holdsOutcomeUntilOwnedWorkDrains() async throws {
         let gate = SessionTestGate()
         let childIDs = SessionTestLog<TaskID>()
-        let child = harnessOneStep("test.hold-child") { _, runtime, context in
+        let child = try harnessOneStep("test.hold-child") { _, runtime, context in
             await gate.wait()
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }
-        let parent = harnessOneStep("test.hold-parent") { _, runtime, context in
+        let parent = try harnessOneStep("test.hold-parent") { _, runtime, context in
             try await runtime.commit({ tx, _ in
                 childIDs.append(try await tx.createTask(child, input: 0, options: .init(ownership: .task(taskId: runtime.taskId))))
                 return nil
@@ -70,7 +70,7 @@ import PiSwiftDurableTesting
     // upstream harness-structured.test.ts:462,732
     @Test(arguments: ["self", "owner", "missing", "failFast-unowned", "abort-wait"])
     func validatesWaitSets(mode: String) async throws {
-        let other = harnessOneStep("test.other") { _, runtime, context in
+        let other = try harnessOneStep("test.other") { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }
         let unrelatedID = Mutex<TaskID?>(nil)
@@ -87,7 +87,7 @@ import PiSwiftDurableTesting
                          policy: mode == "failFast-unowned" ? .failFast : .allSettled)
             }, context: context)
         }
-        let definition = harnessOneStep("test.invalid-wait", run: run, abort: run)
+        let definition = try harnessOneStep("test.invalid-wait", run: run, abort: run)
         let harness = try await harnessOpen([AnyTaskDefinition(definition), AnyTaskDefinition(other)])
         let root = try await harness.root(context: .background)
         unrelatedID.withLock { $0 = nil }
@@ -113,7 +113,7 @@ import PiSwiftDurableTesting
         let clock = TestClock()
         let held = SessionTestGate()
         defer { held.release() }
-        let definition = harnessOneStep("test.background") { _, runtime, context in
+        let definition = try harnessOneStep("test.background") { _, runtime, context in
             // scheduler.ts:2168: Keep this invocation active until it is aborted.
             try await holdInvocation(on: held, runtime: runtime, context: context)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
@@ -135,14 +135,14 @@ import PiSwiftDurableTesting
     @Test func abortRunsBottomUp() async throws {
         let clock = TestClock()
         let log = SessionTestLog<String>()
-        let grandchild = harnessOneStep("test.abort-grandchild", run: { _, runtime, context in
+        let grandchild = try harnessOneStep("test.abort-grandchild", run: { _, runtime, context in
             // scheduler.ts:2168: Keep this invocation active until it is aborted.
             try await holdInvocationUntil(100_000, runtime: runtime, context: context)
         }, abort: { _, runtime, context in
             log.append("grandchild")
             try await runtime.commit({ _, _ in .terminal(outcome: .aborted(reason: "test")) }, context: context)
         })
-        let child = harnessOneStep("test.abort-child", run: { task, runtime, context in
+        let child = try harnessOneStep("test.abort-child", run: { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.commit({ tx, _ in
@@ -155,7 +155,7 @@ import PiSwiftDurableTesting
             log.append("child")
             try await runtime.commit({ _, _ in .terminal(outcome: .aborted(reason: "test")) }, context: context)
         })
-        let parent = harnessOneStep("test.abort-parent", run: { task, runtime, context in
+        let parent = try harnessOneStep("test.abort-parent", run: { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.commit({ tx, _ in

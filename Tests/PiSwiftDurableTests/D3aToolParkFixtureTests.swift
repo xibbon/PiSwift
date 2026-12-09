@@ -53,7 +53,7 @@ struct D3aToolParkFixtureTests {
     }
 
     private func makeChild(_ signal: SignalToken<JSONValue>) -> Child {
-        Child(name: "fixture.park-child", version: 1, initial: { _ in .init(phase: .sleep) },
+        try! Child(name: "fixture.park-child", version: 1, initial: { _ in .init(phase: .sleep) },
             phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .sleep:

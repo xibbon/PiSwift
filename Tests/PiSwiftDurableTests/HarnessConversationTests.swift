@@ -25,7 +25,7 @@ private func facadeError(_ text: String, _ body: () async throws -> Void) async 
     do { try await body(); Issue.record("Expected \(text)") }
     catch { #expect(String(describing: error).contains(text)) }
 }
-private let dormantKind = TaskKind<JSONObject, JSONObject>(name: "h5.dormant", version: 1, initial: { _ in ["phase": "run"] })
+private let dormantKind = try! TaskKind<JSONObject, JSONObject>(name: "h5.dormant", version: 1, initial: { _ in ["phase": "run"] })
 
 @Suite struct HarnessConversationTests {
     // harness-conversations.test.ts:77. H6 creates the remaining built-in documents.

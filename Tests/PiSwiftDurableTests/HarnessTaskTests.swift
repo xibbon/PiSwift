@@ -20,8 +20,8 @@ func harnessOneStep(_ name: String, version: Double = 1,
                     run: @escaping HarnessTestTask.Handler,
                     abort: @escaping HarnessTestTask.Handler = { _, runtime, context in
                         try await runtime.commit({ _, _ in .terminal(outcome: .aborted(reason: "test")) }, context: context)
-                    }) -> HarnessTestTask {
-    HarnessTestTask(name: name, version: version, initial: { _ in HarnessTaskCheckpoint() }, phase: run, abort: abort)
+                    }) throws -> HarnessTestTask {
+    try HarnessTestTask(name: name, version: version, initial: { _ in HarnessTaskCheckpoint() }, phase: run, abort: abort)
 }
 func harnessStart(_ conversation: Conversation, _ definition: HarnessTestTask,
                   input: Int = 0, background: Bool = false) async throws -> TaskID {
@@ -47,7 +47,7 @@ func harnessOpen(_ tasks: [AnyTaskDefinition], storage: any DurableStorage = Mem
     @Test func checkpointProgressUsesOneRuntimeAndValueEquality() async throws {
         let seen = SessionTestLog<Int>()
         let runtimes = SessionTestLog<ObjectIdentifier>()
-        let definition = harnessOneStep("test.counter") { task, runtime, context in
+        let definition = try harnessOneStep("test.counter") { task, runtime, context in
             seen.append(task.checkpoint.count)
             runtimes.append(ObjectIdentifier(runtime))
             try await runtime.commit({ _, current in
@@ -73,7 +73,7 @@ func harnessOpen(_ tasks: [AnyTaskDefinition], storage: any DurableStorage = Mem
     // upstream harness-tasks.test.ts:121,145,1107
     @Test(arguments: ["no-progress", "throw", "terminal-then-throw", "equal-array"])
     func phaseFaultRules(mode: String) async throws {
-        let definition = harnessOneStep("test.fault") { task, runtime, context in
+        let definition = try harnessOneStep("test.fault") { task, runtime, context in
             switch mode {
             case "no-progress": return
             case "equal-array":
@@ -102,10 +102,10 @@ func harnessOpen(_ tasks: [AnyTaskDefinition], storage: any DurableStorage = Mem
         let values = SessionTestLog<JSONValue>()
         let childID = Mutex<TaskID?>(nil)
         let progress = try TaskDocToken<JSONObject>(kind: "test.memo-progress", version: 1, initial: { ["lines": .array([])] }, checkpointWhen: { _, _, _ in false })
-        let child = harnessOneStep("test.memo-child") { _, runtime, context in
+        let child = try harnessOneStep("test.memo-child") { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(0))) }, context: context)
         }
-        let definition = TaskDefinition<Int, HarnessTaskCheckpoint, HarnessEntryResult, NoTaskHooks>(
+        let definition = try TaskDefinition<Int, HarnessTaskCheckpoint, HarnessEntryResult, NoTaskHooks>(
             name: "test.memo", version: 1, initial: { _ in HarnessTaskCheckpoint() }, phase: { task, runtime, context in
                 retained.withLock { $0 = runtime }
                 switch task.checkpoint.phase {
@@ -176,7 +176,7 @@ func harnessOpen(_ tasks: [AnyTaskDefinition], storage: any DurableStorage = Mem
         let clock = TestClock(now: 100)
         let entered = SessionTestGate()
         // v1.4.0 harness-sleep.test.ts:88 replaces the old invocation-held sleep.
-        let definition = harnessOneStep("test.sleep") { task, runtime, context in
+        let definition = try harnessOneStep("test.sleep") { task, runtime, context in
             if task.checkpoint.phase == .run {
                 entered.release()
                 try await runtime.sleepUntil(200,
@@ -204,7 +204,7 @@ func harnessOpen(_ tasks: [AnyTaskDefinition], storage: any DurableStorage = Mem
     // upstream harness-tasks.test.ts:818; lifecycle:533,565
     @Test func readsStayPausedAndProgressEnablesScheduling() async throws {
         let runs = SessionTestLog<Int>()
-        let definition = harnessOneStep("test.paused") { _, runtime, context in
+        let definition = try harnessOneStep("test.paused") { _, runtime, context in
             runs.append(1)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }
@@ -232,7 +232,7 @@ func harnessOpen(_ tasks: [AnyTaskDefinition], storage: any DurableStorage = Mem
     }
     // upstream harness-tasks.test.ts:856
     @Test func pagesNewestTasksFirst() async throws {
-        let definition = harnessOneStep("test.pages") { _, _, _ in }
+        let definition = try harnessOneStep("test.pages") { _, _, _ in }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)])
         let root = try await harness.root(context: .background)
         var ids: [TaskID] = []
@@ -247,7 +247,7 @@ func harnessOpen(_ tasks: [AnyTaskDefinition], storage: any DurableStorage = Mem
     // upstream harness-tasks.test.ts:161
     @Test func checkpointArraysMakeValueProgressThenFaultOnEqualCopy() async throws {
         let lengths = SessionTestLog<Int>()
-        let definition = harnessOneStep("test.collect") { task, runtime, context in
+        let definition = try harnessOneStep("test.collect") { task, runtime, context in
             lengths.append(task.checkpoint.ids.count)
             var next = task.checkpoint
             if next.ids.count < 2 { next.ids.append(try TaskID(Int64(next.ids.count + 1))) }

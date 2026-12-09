@@ -11,7 +11,7 @@ import PiSwiftDurableTesting
         let release = SessionTestGate()
         let ended = SessionTestLog<Bool>()
         let retained = Mutex<TaskRuntime?>(nil)
-        let definition = harnessOneStep("test.close-join") { _, runtime, _ in
+        let definition = try harnessOneStep("test.close-join") { _, runtime, _ in
             retained.withLock { $0 = runtime }
             entered.release()
             await release.wait()
@@ -40,7 +40,7 @@ import PiSwiftDurableTesting
         let release = SessionTestGate()
         let retained = Mutex<TaskRuntime?>(nil)
         let log = SessionTestLog<String>()
-        let definition = harnessOneStep("test.abort-join", run: { _, runtime, _ in
+        let definition = try harnessOneStep("test.abort-join", run: { _, runtime, _ in
             retained.withLock { $0 = runtime }
             entered.release()
             await release.wait()
@@ -75,7 +75,7 @@ import PiSwiftDurableTesting
     // upstream harness-tasks.test.ts:1032,1107
     @Test(arguments: ["throw", "nothing", "terminal-then-throw"])
     func abortHandlerMustSettleAndCommittedOutcomeWins(mode: String) async throws {
-        let definition = harnessOneStep("test.abort-contract", run: { _, _, _ in Issue.record("Marked task ran") }, abort: { _, runtime, context in
+        let definition = try harnessOneStep("test.abort-contract", run: { _, _, _ in Issue.record("Marked task ran") }, abort: { _, runtime, context in
             if mode == "nothing" { return }
             if mode == "terminal-then-throw" {
                 try await runtime.commit({ _, _ in .terminal(outcome: .aborted(reason: "written")) }, context: context)
@@ -97,7 +97,7 @@ import PiSwiftDurableTesting
     // upstream harness-tasks.test.ts:886; harness-ownership.test.ts:462
     @Test func cancelledCallerWaitDoesNotCancelSharedWork() async throws {
         let clock = TestClock()
-        let definition = harnessOneStep("test.wait-cancel") { _, runtime, context in
+        let definition = try harnessOneStep("test.wait-cancel") { _, runtime, context in
             // scheduler.ts:2168 removes TaskRuntime.sleep; this gate holds shared work.
             try await holdInvocationUntil(1_000, runtime: runtime, context: context)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
@@ -119,7 +119,7 @@ import PiSwiftDurableTesting
     // upstream harness-tasks.test.ts:746,774,797
     @Test func storageFailureDuringReservationRequiresReopen() async throws {
         let storage = FailureProbeStorage(), runs = Mutex(0)
-        let definition = harnessOneStep("test.retry") { _, runtime, context in
+        let definition = try harnessOneStep("test.retry") { _, runtime, context in
             runs.withLock { $0 += 1 }
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }

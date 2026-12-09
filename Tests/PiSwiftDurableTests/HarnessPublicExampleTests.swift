@@ -18,7 +18,7 @@ private typealias HarnessExampleJob = TaskDefinition<Int, HarnessExampleWork, In
         let path = directory.appendingPathComponent("public-example.sqlite").path
         let heldChild = SessionTestGate()
         defer { heldChild.release() }
-        let child = HarnessExampleJob(name: "app.child", version: 1,
+        let child = try HarnessExampleJob(name: "app.child", version: 1,
             initial: { _ in HarnessExampleWork() }, phase: { _, runtime, context in
                 // scheduler.ts:2168: Keep child work active until its invocation is aborted.
                 try await holdInvocation(on: heldChild, runtime: runtime, context: context)
@@ -26,7 +26,7 @@ private typealias HarnessExampleJob = TaskDefinition<Int, HarnessExampleWork, In
             }, abort: { _, runtime, context in
                 try await runtime.commit({ _, _ in abortedWith("stop") }, context: context)
             })
-        let parent = HarnessExampleJob(name: "app.parent", version: 1,
+        let parent = try HarnessExampleJob(name: "app.parent", version: 1,
             initial: { _ in HarnessExampleWork() }, phase: { task, runtime, context in
                 switch task.checkpoint.phase {
                 case .start:

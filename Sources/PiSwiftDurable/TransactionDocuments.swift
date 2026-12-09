@@ -96,6 +96,7 @@ final class TransactionDocuments: Sendable {
 
     func acquire(_ definition: DocumentDefinition, address: DocumentAddress, seedProvider: @escaping @Sendable () throws -> JSONValue?, tx: Transaction) async throws -> JSONDraft {
         try tx.assertOpen()
+        try address.validateKey()
         try tx.assertTaskDocumentsOpen(address)
         let task = state.withLock { state -> Task<JSONDraft, any Error> in
             let key = Array(documentAddressID(address).utf8)
@@ -178,6 +179,7 @@ final class TransactionDocuments: Sendable {
 
     func startRetirement(_ definition: DocumentDefinition, address: DocumentAddress, tx: Transaction) throws -> Task<Void, any Error>? {
         try tx.assertOpen()
+        try address.validateKey()
         return state.withLock { state -> Task<Void, any Error>? in
             let key = Array(documentAddressID(address).utf8)
             if let latest = state.latest[key] {

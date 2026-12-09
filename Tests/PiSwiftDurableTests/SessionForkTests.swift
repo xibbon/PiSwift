@@ -284,7 +284,7 @@ private func forkCopies(_ writes: [StorageWrite]) -> [(DocumentCreate, DocumentC
         let h = try await openTestSession(); let parent = try await createConversation(h.session); let copied = try forkCurrent()
         let sessionDoc = try SessionDocToken<JSONObject>(kind: "session", version: 1, initial: { ["value": "session"] }, checkpointWhen: { _, _, _ in false })
         let taskDoc = try TaskDocToken<JSONObject>(kind: "task", version: 1, initial: { ["value": "task"] }, checkpointWhen: { _, _, _ in false })
-        let work = TaskKind<String, JSONObject>(name: "work", version: 1, initial: { _ in [:] })
+        let work = try TaskKind<String, JSONObject>(name: "work", version: 1, initial: { _ in [:] })
         let data = try await h.session.commit({ tx in
             let point = try await tx.appendEntry(parent, value: EntryDraft(kind: "point")).id
             let task = try await tx.createTask(work, input: "input", options: TaskOptions(ownership: .conversation(), conversationId: parent))

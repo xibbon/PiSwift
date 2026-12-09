@@ -11,8 +11,8 @@ import PiSwiftDurableTesting
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("owned-runtime.sqlite").path
-        let control = W3LifetimeControl(), hold = control.definition(), runtimes = SessionTestLog<TaskRuntime>()
-        let probe = harnessOneStep("test.w3.probe") { _, runtime, context in
+        let control = W3LifetimeControl(), hold = try control.definition(), runtimes = SessionTestLog<TaskRuntime>()
+        let probe = try harnessOneStep("test.w3.probe") { _, runtime, context in
             runtimes.append(runtime)
             // Upstream harness-scheduler-indexes.test.ts:49-56 waits for a gate or abort.
             // scheduler.ts:2168: hold the probe until its invocation is aborted.
@@ -58,8 +58,8 @@ import PiSwiftDurableTesting
     @Test func abortOwnedValidatesDirectOwnerAndWaitsForTerminalReceipt() async throws {
         let control = W3LifetimeControl(), runtimes = SessionTestLog<TaskRuntime>()
         control.holdAbort(1)
-        let hold = control.definition()
-        let probe = harnessOneStep("test.w3.abort-probe") { _, runtime, context in
+        let hold = try control.definition()
+        let probe = try harnessOneStep("test.w3.abort-probe") { _, runtime, context in
             runtimes.append(runtime)
             // No upstream abortOwned test. scheduler.ts:2168: hold until abort.
             try await harnessToolAwaitAbort(context.withAbortSignal(runtime.signal))
@@ -103,7 +103,7 @@ import PiSwiftDurableTesting
     }
 
     @Test func toolAdapterListsAndAbortsChildrenAndEndsWithInvocation() async throws {
-        let control = W3LifetimeControl(), hold = control.definition()
+        let control = W3LifetimeControl(), hold = try control.definition()
         let setup = HarnessChatSetup(clock: control.clock), retained = Mutex<ToolExecutionApi?>(nil)
         try setup.registry.install(Extension(name: "worker", tasks: [AnyTaskDefinition(hold)]))
         try installHarnessTool(harnessTestTool(execute: { _, api, context in
@@ -128,8 +128,8 @@ import PiSwiftDurableTesting
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("owned-restart-wait.sqlite").path
-        let control = W3LifetimeControl(), worker = control.definition(), runtimes = SessionTestLog<TaskRuntime>()
-        let probe = harnessOneStep("test.w3.restart-probe") { _, runtime, context in
+        let control = W3LifetimeControl(), worker = try control.definition(), runtimes = SessionTestLog<TaskRuntime>()
+        let probe = try harnessOneStep("test.w3.restart-probe") { _, runtime, context in
             runtimes.append(runtime)
             // No upstream abortOwned test. scheduler.ts:2168: hold until abort.
             try await harnessToolAwaitAbort(context.withAbortSignal(runtime.signal))

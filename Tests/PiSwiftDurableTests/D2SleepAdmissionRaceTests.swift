@@ -37,7 +37,7 @@ private final class AdvanceOnReadClock: DurableClock {
 @Test(arguments: [false, true])
 func sleepDeadlineCrossedBeforeFirstTimerRunsWithoutAnotherAdvance(advanceInsideArm: Bool) async throws {
     let clock = TestClock(), calls = SessionTestLog<Int>(), arms = SessionTestLog<Double>()
-    let definition = harnessOneStep("d2.sleep-admission") { _, runtime, context in
+    let definition = try harnessOneStep("d2.sleep-admission") { _, runtime, context in
         calls.append(1)
         try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
     }

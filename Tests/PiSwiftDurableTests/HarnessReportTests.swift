@@ -38,7 +38,7 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
     // emits one task_interrupted report after commit, with its restart count.
     @Test(.timeLimit(.minutes(1))) func failedCrashEndingEmitsTaggedInterruption() async throws {
         let reports = TypedHarnessReports()
-        let definition = harnessOneStep("test.report-interrupted") { _, runtime, context in
+        let definition = try harnessOneStep("test.report-interrupted") { _, runtime, context in
             try await runtime.commit({ _, _ in
                 .terminal(outcome: .failed(error: .init(message: "request interrupted",
                     detail: ["reason": "interrupted"])))
@@ -58,7 +58,7 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
     // v1.4.0 harness-reports.test.ts:47
     @Test func taskReportsNameTheTaskAndItsExtension() async throws {
         let reports = TypedHarnessReports()
-        let definition = harnessOneStep("test.faulty") { _, runtime, _ in
+        let definition = try harnessOneStep("test.faulty") { _, runtime, _ in
             try runtime.report(TaskDefinitionError("noted"))
             throw TaskDefinitionError("broken")
         }
@@ -82,7 +82,7 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
     @Test func faultNamesTheExtensionWhoseDefinitionRanAfterReplacement() async throws {
         let gate = SessionTestGate(), started = SessionTestGate()
         let reports = TypedHarnessReports(), registry = Registry()
-        let old = harnessOneStep("test.replaced") { _, _, _ in
+        let old = try harnessOneStep("test.replaced") { _, _, _ in
             started.release()
             await gate.wait()
             throw TaskDefinitionError("broken in old")
@@ -95,7 +95,7 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
         try harness.resume()
         await started.wait()
         registry.uninstall(oldExtension)
-        let replacement = harnessOneStep("test.replaced") { _, _, _ in throw TaskDefinitionError("broken in new") }
+        let replacement = try harnessOneStep("test.replaced") { _, _, _ in throw TaskDefinitionError("broken in new") }
         try registry.install(Extension(name: "new-extension", tasks: [AnyTaskDefinition(replacement)]))
         gate.release()
         _ = try await harness.waitForTask(id: id, context: .background)
@@ -136,7 +136,7 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
     // v1.4.0 harness-reports.test.ts:164. Swift commit listeners cannot throw.
     // A throwing document-watch listener checks the same listener report.
     @Test func wrapperListenerWakeTimerAndSessionFailuresHaveSeparateReportTypes() async throws {
-        let sleeper = harnessOneStep("test.sleeper") { task, runtime, context in
+        let sleeper = try harnessOneStep("test.sleeper") { task, runtime, context in
             if task.checkpoint.phase == .run {
                 _ = runtime.setTimer({}, delay: 10)
                 try await runtime.sleepUntil(Double(runtime.now()) + 60_000,
@@ -182,7 +182,7 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
 
     @Test func oneArgumentHarnessReportAdapterKeepsTheSameErrorInstance() async throws {
         let failure = HarnessStorageFailure("legacy task report"), errors = HarnessReports()
-        let definition = harnessOneStep("test.legacy-report") { _, runtime, context in
+        let definition = try harnessOneStep("test.legacy-report") { _, runtime, context in
             try runtime.report(failure)
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }
@@ -215,7 +215,7 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
         // Report callbacks run synchronously. A fault report must run outside the Session line.
         let entered = SessionTestGate(), release = DispatchSemaphore(value: 0)
         defer { release.signal() }
-        let definition = harnessOneStep("test.slow-fault-report") { _, _, _ in throw TaskDefinitionError("broken") }
+        let definition = try harnessOneStep("test.slow-fault-report") { _, _, _ in throw TaskDefinitionError("broken") }
         let registry = Registry()
         try registry.install(Extension(name: "test", tasks: [AnyTaskDefinition(definition)]))
         let harness = try await Harness.open(storage: MemoryStorage(), options: .init(models: FakeDurableModels(),
@@ -241,13 +241,13 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
 
     @Test func migrationFailureNamesTheSelectedDefinition() async throws {
         let reports = TypedHarnessReports()
-        let definition = HarnessTestTask(name: "test.report-migration", version: 2,
+        let definition = try HarnessTestTask(name: "test.report-migration", version: 2,
             initial: { _ in HarnessTaskCheckpoint() },
             phase: { _, _, _ in Issue.record("The failed migration ran") },
             abort: { _, _, _ in }, migrate: { _, _, _ in throw TaskDefinitionError("migration") })
         let harness = try await openReportHarness([AnyTaskDefinition(definition)], reports: reports)
         let root = try await harness.root(context: .background)
-        let old = TaskKind<Int, HarnessTaskCheckpoint>(name: definition.name, version: 1, initial: { _ in HarnessTaskCheckpoint() })
+        let old = try TaskKind<Int, HarnessTaskCheckpoint>(name: definition.name, version: 1, initial: { _ in HarnessTaskCheckpoint() })
         let id = try await root.commit({ tx in
             try await tx.createTask(old, input: 0, options: .init(ownership: .conversation()))
         }, context: .background)
@@ -262,7 +262,7 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
     // v1.5.2 D5a harness-blocked.test.ts:129–173,362: both normal extension phases and abort handlers fault.
     func restartLimitFaultsExtensionTasksAndAbortHandlers(abortRequested: Bool) async throws {
         let storage = MemoryStorage(), registry = Registry(), reports = TypedHarnessReports()
-        let definition = harnessOneStep("test.report-restarts") { _, _, _ in Issue.record("The restart limit task ran") }
+        let definition = try harnessOneStep("test.report-restarts") { _, _, _ in Issue.record("The restart limit task ran") }
         try registry.install(Extension(name: "test", tasks: [AnyTaskDefinition(definition)]))
         let id = try TaskID(20)
         let checkpoint = try JSONValue(encoding: HarnessTaskCheckpoint())
@@ -285,7 +285,7 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
     func outdatedTaskReportsNameTheDefinitionThatContinues(incompatible: Bool) async throws {
         let reports = TypedHarnessReports(), registry = Registry()
         let firstPhase = SessionTestGate(), proceed = SessionTestGate()
-        let definition = harnessOneStep("test.report-outdated") { task, runtime, context in
+        let definition = try harnessOneStep("test.report-outdated") { task, runtime, context in
             if task.checkpoint.phase == .run {
                 firstPhase.release()
                 await proceed.wait()
@@ -303,7 +303,7 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
         await firstPhase.wait()
         registry.uninstall(name: "test")
         if incompatible {
-            let replacement = harnessOneStep(definition.name, version: 2) { _, _, _ in Issue.record("The incompatible task ran") }
+            let replacement = try harnessOneStep(definition.name, version: 2) { _, _, _ in Issue.record("The incompatible task ran") }
             try registry.install(Extension(name: "replacement", tasks: [AnyTaskDefinition(replacement)]))
         }
         proceed.release()
@@ -318,7 +318,7 @@ private func openReportHarness(_ tasks: [AnyTaskDefinition] = [],
 
     @Test func explicitRuntimeReportSourcesKeepTheTaskAndSelectTheSource() async throws {
         let reports = TypedHarnessReports()
-        let definition = harnessOneStep("test.report-source") { _, runtime, context in
+        let definition = try harnessOneStep("test.report-source") { _, runtime, context in
             try runtime.report(TaskDefinitionError("unnamed extension"), from: .extension())
             try runtime.report(TaskDefinitionError("named extension"), from: .extension("hooks"))
             try runtime.report(TaskDefinitionError("host settings"), from: .host(callback: .settings))

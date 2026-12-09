@@ -357,7 +357,7 @@ extension HarnessNestedToolDocumentTests {
     @Test(arguments: [ToolReplay.safe, .unsafe])
     func toolCreatedTaskDefaultsFollowCallerReplayAndKeepExplicitPolicies(replay: ToolReplay) async throws {
         let setup = HarnessChatSetup(), saved = Mutex<[Bool]>([])
-        let child = harnessOneStep("test.nested-defaults", run: { _, runtime, context in
+        let child = try harnessOneStep("test.nested-defaults", run: { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         })
         try setup.registry.install(Extension(name: "task-defaults", tasks: [child.eraseToAnyTaskDefinition()]))

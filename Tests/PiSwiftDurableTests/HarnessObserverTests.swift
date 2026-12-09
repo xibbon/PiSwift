@@ -121,7 +121,7 @@ private struct HarnessObserverReferences: Sendable {
     }
 
     @Test(.timeLimit(.minutes(1))) func registryRefreshAdvancesGraphWithoutACommit() async throws {
-        let missing = harnessOneStep("test.observer-missing") { _, runtime, context in
+        let missing = try harnessOneStep("test.observer-missing") { _, runtime, context in
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
         }
         let storage = ControlledStorage(), opened = try await openTasks(storage: storage, tasks: [])

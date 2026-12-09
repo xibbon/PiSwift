@@ -28,7 +28,7 @@ struct HarnessToolParkTests {
         let setup = HarnessChatSetup()
         let done = try doneSignal()
         let ready = try done.key("child")
-        let child = harnessOneStep("test.park-child") { task, runtime, context in
+        let child = try harnessOneStep("test.park-child") { task, runtime, context in
             switch task.checkpoint.phase {
             case .run:
                 try await runtime.sleep(signals: [ready],

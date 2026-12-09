@@ -164,6 +164,9 @@ public struct DocumentAddress: Sendable, Equatable, Codable {
         self.scope = scope
         self.key = key
     }
+    func validateKey() throws {
+        if let key { try DurableIdentity.documentKey.validate(key) }
+    }
 }
 
 /// Incarnations alive in one exact scope at a selected point.

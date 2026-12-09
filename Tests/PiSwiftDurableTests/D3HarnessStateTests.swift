@@ -102,8 +102,8 @@ private func d3StateRecord(_ id: TaskID, state: TaskState, owner: TaskID? = nil,
         _ = try await storage.commitOne([.conversation(value: ConversationRecord(id: rootConversationID)),
             .task(value: d3StateRecord(old, state: .pending(checkpoint: checkpoint), kind: "test.old", version: 2)),
             .task(value: d3StateRecord(noMigration, state: .pending(checkpoint: checkpoint), kind: "test.no-migration"))], context: .background)
-        let first = harnessOneStep("test.old", version: 1) { _, _, _ in Issue.record("Old definition ran") }
-        let second = harnessOneStep("test.no-migration", version: 2) { _, _, _ in Issue.record("Missing migration ran") }
+        let first = try harnessOneStep("test.old", version: 1) { _, _, _ in Issue.record("Old definition ran") }
+        let second = try harnessOneStep("test.no-migration", version: 2) { _, _, _ in Issue.record("Missing migration ran") }
         let harness = try await harnessOpen([AnyTaskDefinition(first), AnyTaskDefinition(second)], storage: storage)
         let graph = try await harness.taskGraph(context: .background)
         #expect(graph.value.tasks[String(old.rawValue)]?.blocked == .taskTooOld)
@@ -122,7 +122,7 @@ private func d3StateRecord(_ id: TaskID, state: TaskState, owner: TaskID? = nil,
         let checkpoint = try JSONValue(encoding: HarnessTaskCheckpoint())
         _ = try await base.commitOne([.conversation(value: ConversationRecord(id: rootConversationID)),
             .task(value: d3StateRecord(id, state: .pending(checkpoint: checkpoint)))], context: .background)
-        let definition = harnessOneStep("test.state") { _, _, _ in Issue.record("Close started a handler") }
+        let definition = try harnessOneStep("test.state") { _, _, _ in Issue.record("Close started a handler") }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], storage: storage)
         // A reconcile task clears reconcileScheduled before it increments reconcilingWork.
         // Join the registered tasks so neither can restore the ownership cache after eviction.

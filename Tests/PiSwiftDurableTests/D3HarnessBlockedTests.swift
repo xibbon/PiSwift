@@ -82,7 +82,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
     // v1.5.2 D5a harness-blocked.test.ts:129,161,173: the successor to parking ends the task.
     @Test(.timeLimit(.minutes(1))) func faultsAfterThreeCrashesWithoutRetry() async throws {
         let base = MemoryStorage(), crashing = Mutex(true), runs = SessionTestLog<Int>()
-        let definition = harnessOneStep("test.loop") { _, runtime, context in
+        let definition = try harnessOneStep("test.loop") { _, runtime, context in
             runs.append(1)
             if crashing.withLock({ $0 }) { await d3Stop(runtime) }
             else { try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context) }
@@ -113,7 +113,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
     // upstream v1.4.0 harness-blocked.test.ts:179.
     @Test func closeDoesNotAddRestart() async throws {
         let base = MemoryStorage(), crashing = Mutex(true), runs = SessionTestLog<Int>()
-        let definition = harnessOneStep("test.loop") { _, runtime, context in
+        let definition = try harnessOneStep("test.loop") { _, runtime, context in
             runs.append(1)
             if crashing.withLock({ $0 }) { await d3Stop(runtime) }
             else { try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context) }
@@ -134,7 +134,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
     // upstream v1.4.0 harness-blocked.test.ts:201.
     @Test func closeKeepsAbortMarkAdmittedOnLine() async throws {
         let storage = ControlledStorage(), started = SessionTestGate()
-        let definition = harnessOneStep("test.abort-mark-close") { _, runtime, _ in started.release(); await d3Stop(runtime) }
+        let definition = try harnessOneStep("test.abort-mark-close") { _, runtime, _ in started.release(); await d3Stop(runtime) }
         let harness = try await harnessOpen([AnyTaskDefinition(definition)], storage: storage)
         let root = try await harness.root(context: .background), id = try await harnessStart(root, definition)
         try harness.resume(); await started.wait()
@@ -157,7 +157,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
     // upstream v1.4.0 harness-blocked.test.ts:228.
     @Test func abortCutoffFaultsAtLimitAndRemovesCount() async throws {
         let base = MemoryStorage(), aborts = SessionTestLog<TaskID>(), events = SessionTestLog<String>()
-        let definition = harnessOneStep("test.loop", run: { _, runtime, _ in await d3Stop(runtime) }, abort: { task, runtime, _ in
+        let definition = try harnessOneStep("test.loop", run: { _, runtime, _ in await d3Stop(runtime) }, abort: { task, runtime, _ in
             aborts.append(task.id); await d3Stop(runtime)
         })
         let registry = try d3Registry(definition), settings = HarnessSettingsProvider { .init(restartLimit: 1) }
@@ -181,7 +181,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
     // v1.5.2 D5a harness-blocked.test.ts:270: raising the limit before reservation lets the task run.
     @Test(.timeLimit(.minutes(1))) func raisedLiveLimitBeforeReservationRunsTask() async throws {
         let base = MemoryStorage(), runs = SessionTestLog<Int>(), limit = Mutex(1.0), id = try TaskID(20)
-        let definition = harnessOneStep("test.loop") { _, runtime, context in
+        let definition = try harnessOneStep("test.loop") { _, runtime, context in
             runs.append(1); try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }
         try await d3Seed(base, d3Record(id))
@@ -197,7 +197,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
     // upstream v1.4.0 harness-blocked.test.ts:300.
     @Test func parkedTaskCanRunAbortHandler() async throws {
         let base = MemoryStorage(), runs = SessionTestLog<Int>(), aborts = SessionTestLog<TaskID>(), id = try TaskID(20)
-        let definition = harnessOneStep("test.loop", run: { _, _, _ in runs.append(1) }, abort: { task, runtime, context in
+        let definition = try harnessOneStep("test.loop", run: { _, _, _ in runs.append(1) }, abort: { task, runtime, context in
             aborts.append(task.id); try await runtime.commit({ _, _ in .terminal(outcome: .aborted()) }, context: context)
         })
         try await d3Seed(base, d3Record(id))
@@ -212,7 +212,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
     // v1.5.2 D5a harness-blocked.test.ts:161: an equal checkpoint retains the count until the limit ends work.
     @Test(.timeLimit(.minutes(1))) func equalCheckpointDoesNotResetCount() async throws {
         let base = MemoryStorage(), runs = SessionTestLog<Int>()
-        let definition = harnessOneStep("test.loop") { task, runtime, context in
+        let definition = try harnessOneStep("test.loop") { task, runtime, context in
             try await runtime.commit({ _, _ in .running(checkpoint: try JSONValue(encoding: task.checkpoint)) }, context: context)
             runs.append(1); await d3Stop(runtime)
         }
@@ -232,7 +232,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
     @Test func changedCheckpointResetsCount() async throws {
         let base = MemoryStorage(), started = SessionTestGate(), id = try TaskID(20)
         try await d3Seed(base, d3Record(id))
-        let definition = harnessOneStep("test.loop") { task, runtime, context in
+        let definition = try harnessOneStep("test.loop") { task, runtime, context in
             if task.checkpoint.phase == .run {
                 try await runtime.commit({ _, _ in .running(checkpoint: try JSONValue(encoding: HarnessTaskCheckpoint(phase: .joined))) }, context: context)
             } else { started.release(); await d3Stop(runtime) }
@@ -248,7 +248,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
     @Test func migrationFailureBlocksGraphAndEndsWake() async throws {
         let base = MemoryStorage(), id = try TaskID(20)
         try await d3Seed(base, d3Record(id, state: .pending(checkpoint: JSONValue(encoding: HarnessTaskCheckpoint()))))
-        let definition = HarnessTestTask(name: "test.loop", version: 2, initial: { _ in HarnessTaskCheckpoint() },
+        let definition = try HarnessTestTask(name: "test.loop", version: 2, initial: { _ in HarnessTaskCheckpoint() },
             phase: { _, _, _ in Issue.record("Failed migration ran") }, abort: { _, _, _ in },
             migrate: { _, _, _ in throw TaskDefinitionError("cannot migrate") })
         let opened = try await d3Open(base, registry: d3Registry(definition))
@@ -280,7 +280,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
         try await harnessEventually { graph.value.tasks[String(id.rawValue)]?.blocked == .missingTask && !opened.harness.wake().active && opened.wakes.values.last?.active == false }
         let wakeCount = opened.wakes.count, entered = SessionTestGate(), release = SessionTestGate()
         defer { release.release() }
-        let definition = harnessOneStep("test.loop") { _, runtime, context in
+        let definition = try harnessOneStep("test.loop") { _, runtime, context in
             entered.release(); await release.wait()
             try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
         }
@@ -319,7 +319,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
         ])
         let record = try raw.decode(TaskRecord.self)
         try await d3Seed(base, record)
-        let definition = harnessOneStep("test.loop") { _, _, _ in runs.append(1) }
+        let definition = try harnessOneStep("test.loop") { _, _, _ in runs.append(1) }
         let opened = try await d3Open(base, registry: d3Registry(definition))
         let graph = try await opened.harness.taskGraph(context: .background)
         try opened.harness.resume()
@@ -336,7 +336,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
     func faultReportFollowsDecisionCommit(writeFails: Bool) async throws {
         let base = MemoryStorage(), events = SessionTestLog<String>()
         let entered = SessionTestGate(), release = SessionTestGate()
-        let definition = harnessOneStep("test.phase-fault") { _, _, _ in
+        let definition = try harnessOneStep("test.phase-fault") { _, _, _ in
             entered.release(); await release.wait(); throw TaskDefinitionError("D3 phase fault")
         }
         let opened = try await d3Open(base, registry: d3Registry(definition), events: events)
@@ -362,7 +362,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
     @Test func failedAbortCutoffDecisionDoesNotReportFault() async throws {
         let base = MemoryStorage(), id = try TaskID(20), events = SessionTestLog<String>()
         try await d3Seed(base, d3Record(id, abortRequested: true))
-        let definition = harnessOneStep("test.loop", run: { _, _, _ in Issue.record("Cutoff task ran") },
+        let definition = try harnessOneStep("test.loop", run: { _, _, _ in Issue.record("Cutoff task ran") },
             abort: { _, _, _ in Issue.record("Cutoff abort handler ran") })
         let opened = try await d3Open(base, registry: d3Registry(definition), settings: HarnessSettingsProvider { .init(restartLimit: 1) }, events: events)
         opened.storage.failNext("terminal"); try opened.harness.resume()
@@ -376,7 +376,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
 
     @Test func failedCloseWriteRetainsRunningRecordAndFailsSession() async throws {
         let base = MemoryStorage(), started = SessionTestGate()
-        let definition = harnessOneStep("test.close-failure") { _, runtime, _ in started.release(); await d3Stop(runtime) }
+        let definition = try harnessOneStep("test.close-failure") { _, runtime, _ in started.release(); await d3Stop(runtime) }
         let opened = try await d3Open(base, registry: d3Registry(definition))
         let id = try await harnessStart(opened.harness.root(context: .background), definition)
         try opened.harness.resume(); await started.wait()
@@ -401,7 +401,7 @@ private func d3WaitForParkedPass(_ harness: Harness) async throws {
         raw = .object(fields)
         try await d3Seed(base, raw.decode(TaskRecord.self))
         let output = try TaskDocToken<JSONObject>(kind: "test.d3-output", version: 1, initial: { ["text": ""] }, checkpointWhen: { _, _, _ in false })
-        let definition = harnessOneStep("test.loop") { task, runtime, context in
+        let definition = try harnessOneStep("test.loop") { task, runtime, context in
             if complete.withLock({ $0 }) {
                 try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .number(1))) }, context: context)
                 return
