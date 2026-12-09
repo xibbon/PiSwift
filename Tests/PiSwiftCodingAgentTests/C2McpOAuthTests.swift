@@ -28,6 +28,7 @@ private actor C2OAuthMcpServer {
         var complete: Bool
     }
     private let listener: NWListener
+    private let toolCallChallenge: String?
     private var ready = false
     private var waiter: CheckedContinuation<Void, Error>?
     private var connections: [UUID: NWConnection] = [:]
@@ -38,7 +39,8 @@ private actor C2OAuthMcpServer {
     private var received = 0
     private var origin = ""
 
-    init() throws {
+    init(toolCallChallenge: String? = nil) throws {
+        self.toolCallChallenge = toolCallChallenge
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -155,7 +157,12 @@ private actor C2OAuthMcpServer {
         case "initialize": result = ["protocolVersion": LATEST_PROTOCOL_VERSION, "capabilities": ["tools": [:]],
             "serverInfo": ["name": "docs", "version": "1.0.0"]]
         case "tools/list": result = ["tools": [["name": "whoami", "inputSchema": ["type": "object", "properties": [:]]]]]
-        case "tools/call": result = ["content": [["type": "text", "text": "token \(token)"]]]
+        case "tools/call":
+            if let toolCallChallenge {
+                await send(connection, status: "403 Forbidden", headers: ["WWW-Authenticate": toolCallChallenge])
+                return
+            }
+            result = ["content": [["type": "text", "text": "token \(token)"]]]
         default: result = [:]
         }
         let body = (try? JsonRpc.encodeServerResponseToLine(.init(id: rpc.id, result: AnyCodable(result), error: nil))) ?? Data()
@@ -513,6 +520,35 @@ private func c2McpHostCancellationMapsToCancellationError(_ kind: C2HostCancella
     #expect(await presenter.cancelCount() >= 1)
     #expect(try credentials.tokens(name: "docs", url: url) == nil)
     await server.stop()
+}
+
+@Test(.timeLimit(.minutes(1)))
+func toolCallScopeChallengeReachesNextSignIn() async throws {
+    let server = try C2OAuthMcpServer(toolCallChallenge: #"Bearer error="insufficient_scope", scope="docs:write""#)
+    let url = try await server.start()
+    let credentials = McpOAuthCredentialStore(backend: InMemoryAuthStorageBackend())
+    let connection = McpServerConnection(entry: c2Entry(url), cwd: FileManager.default.temporaryDirectory,
+                                         credentials: credentials)
+    defer { Task { await connection.close(); await server.stop() } }
+    let presenter = McpAuthPresenterFixture()
+    try await signInMcpServer(name: connection.name, serverURL: url, credentials: credentials,
+                              challenge: .init(scope: "docs:read"), presenter: presenter)
+    #expect(try credentials.tokens(name: connection.name, url: url)?.scope == "docs:read")
+    try await connection.connect()
+    #expect(await connection.state == .connected)
+    await #expect(throws: McpRuntimeError.self) {
+        try await connection.callTool(name: "whoami", arguments: [:])
+    }
+    #expect(await connection.state == .needsAuth)
+    let challenge = await connection.challenge
+    #expect(challenge == McpOAuthChallenge(scope: "docs:write", error: "insufficient_scope"))
+
+    try await signInMcpServer(name: connection.name, serverURL: url, credentials: credentials,
+                              settings: connection.oauthSettings(), challenge: challenge, presenter: presenter)
+    let requestedScopes = await presenter.authorizationURLs().map { url in
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "scope" }?.value
+    }
+    #expect(requestedScopes == ["docs:read", "docs:read docs:write"])
 }
 
 @Test(.timeLimit(.minutes(1)))

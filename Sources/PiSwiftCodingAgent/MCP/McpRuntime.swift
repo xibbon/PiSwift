@@ -408,6 +408,9 @@ public actor McpServerConnection {
                     continue
                 }
                 if needsSignIn(error) {
+                    // Keep the challenge of this request (for example an insufficient-scope 403), so the
+                    // next sign-in asks for the union of scopes (tag runtime.ts:209 stores each challenge).
+                    if let oauth = authProvider as? McpServerAuthProvider { challenge = await oauth.challenge }
                     if client === current { detachClient(); await current.close() }
                     state = .needsAuth
                     self.error = nil
