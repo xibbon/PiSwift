@@ -26,7 +26,7 @@ func sdkSessionDirectoryUsesSelectedProfile(explicitAgentDir: Bool) async throws
         noTools: .all, resourceLoader: TestResourceLoader(), hooks: [], noExtensions: true,
         settingsManager: .inMemory())).session
     defer { session.dispose() }
-    let cwdFolder = "--" + root.path.replacingOccurrences(of: "/", with: "-") + "--"
+    let cwdFolder = sessionFolderName(forCwd: root.path)
     let expected = URL(fileURLWithPath: explicitAgentDir ? sdkProfile : profile)
         .appendingPathComponent("sessions").appendingPathComponent(cwdFolder).path
     #expect(FileManager.default.fileExists(atPath: expected))

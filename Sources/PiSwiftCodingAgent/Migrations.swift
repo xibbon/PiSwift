@@ -101,10 +101,7 @@ public func migrateSessionsFromAgentRoot() {
             continue
         }
 
-        let safePath = "--" + cwd
-            .replacingOccurrences(of: "\\\\", with: "-")
-            .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: ":", with: "-") + "--"
+        let safePath = sessionFolderName(forCwd: cwd)
         let correctDir = URL(fileURLWithPath: agentDir).appendingPathComponent("sessions").appendingPathComponent(safePath).path
         try? fileManager.createDirectory(atPath: correctDir, withIntermediateDirectories: true)
 

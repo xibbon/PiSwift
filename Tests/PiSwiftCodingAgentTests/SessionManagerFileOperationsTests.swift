@@ -473,12 +473,94 @@ private func withSessionDirectoryProfile(_ test: (URL) throws -> Void) throws {
         let header = #"{"type":"session","version":3,"id":"saved","cwd":"/work/acme","timestamp":"2025-01-01T00:00:00Z"}"#
         try (header + "\n").write(toFile: path, atomically: true, encoding: .utf8)
 
-        let manager = SessionManager.continueRecent("/work/acme")
+        let cwd = "/work/acme"
+        let tagFolder = root.appendingPathComponent("profile/sessions/--work-acme--")
+        let manager = SessionManager.continueRecent(cwd)
         #expect(manager.getSessionId() == "saved")
-        #expect(manager.getSessionDir() == folder.path)
+        #expect(manager.getSessionDir() == tagFolder.path)
         #expect(manager.getSessionFile() == path)
         #expect(manager.getCustomSessionDir() == nil)
+        #expect(manager.getResumeTarget() == "saved")
+        #expect(SessionManager.findById(cwd, "saved") == path)
+
+        let opened = try SessionManager.open(path, folder.path)
+        #expect(opened.getCustomSessionDir() == nil)
+        let leaf = try opened.appendMessageChecked(userMsg("continued here"))
+        #expect(try SessionManager.open(path).getLeafId() == leaf)
+        let fork = try SessionManager.forkFrom(path, cwd, folder.path)
+        let forkPath = try #require(fork.getSessionFile())
+        let branch = try #require(opened.createBranchedSession(leaf))
+        let next = try #require(try manager.newSessionChecked())
+        try manager.appendMessageChecked(userMsg("new file"))
+        for file in [forkPath, branch, next] {
+            #expect(URL(fileURLWithPath: file).deletingLastPathComponent().path == tagFolder.path)
+            #expect(FileManager.default.fileExists(atPath: file))
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["saved.jsonl"])
     }
+}
+
+@Test func sessionFolderNamesMatchTheTagAndLegacyRules() {
+    let inputs = ["/Users/x", #"C:\x"#, "/", "/a:b", "", "relative/path", #"\project"#,
+                  #"\\server\share"#, "//double", "/🙂/café", "/\u{301}x", "/a:\u{301}b"]
+    for cwd in inputs {
+        let stripped = cwd.replacingOccurrences(of: #"^[/\\]"#, with: "", options: .regularExpression)
+        let tag = stripped.replacingOccurrences(of: #"[/\\:]"#, with: "-", options: .regularExpression)
+        #expect(sessionFolderName(forCwd: cwd) == "--" + tag + "--")
+    }
+    #expect(sessionFolderName(forCwd: "/Users/x") == "--Users-x--")
+    #expect(legacySessionFolderName(forCwd: "/Users/x") == "---Users-x--")
+    #expect(sessionFolderName(forCwd: "/") == "----")
+    #expect(legacySessionFolderName(forCwd: "/") == "-----")
+    #expect(sessionFolderName(forCwd: "/a:b") == "--a-b--")
+    #expect(sessionFolderName(forCwd: #"C:\x"#) == "--C--x--")
+    #expect(legacySessionFolderName(forCwd: #"C:\x"#) == "--C--x--")
+}
+
+@Test(.processEnvironment) func rootSessionMigrationUsesTheTagFolder() throws {
+    try withSessionDirectoryProfile { root in
+        let profile = root.appendingPathComponent("profile")
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        let source = profile.appendingPathComponent("root-session.jsonl")
+        let header = SessionHeader(version: 3, id: "root-session", timestamp: "2025-01-01T00:00:00Z",
+                                   cwd: #"/work\project:x"#)
+        let bytes = Data((encodeSessionHeader(header) + "\n").utf8)
+        try bytes.write(to: source)
+        migrateSessionsFromAgentRoot()
+        let target = profile.appendingPathComponent("sessions/--work-project-x--/root-session.jsonl")
+        #expect(try Data(contentsOf: target) == bytes)
+        #expect(!FileManager.default.fileExists(atPath: source.path))
+    }
+}
+
+@Test func listMergesBothProfileFoldersInModificationOrder() async throws {
+    let profile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: profile) }
+    let cwd = "/work/acme"
+    let sessions = profile.appendingPathComponent("sessions")
+    let current = sessions.appendingPathComponent("--work-acme--")
+    let legacy = sessions.appendingPathComponent("---work-acme--")
+    func save(_ id: String, in directory: URL, modified: TimeInterval) throws -> String {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent(id + ".jsonl")
+        let header = SessionHeader(version: 3, id: id, timestamp: "2025-01-01T00:00:00Z", cwd: cwd)
+        try (encodeSessionHeader(header) + "\n").write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: modified)],
+                                              ofItemAtPath: file.path)
+        return file.path
+    }
+    _ = try save("copied", in: current, modified: 100)
+    let recentCopy = try save("copied", in: legacy, modified: 200)
+    let currentOnly = try save("current-only", in: current, modified: 300)
+    let legacyOnly = try save("legacy-only", in: legacy, modified: 400)
+    let expected = [legacyOnly, currentOnly, recentCopy]
+    let listed = await SessionManager.list(cwd, agentDir: profile.path)
+    #expect(listed.map(\.path) == expected)
+    let all = await SessionManager.listAll(inAgentDir: profile.path)
+    func resolved(_ path: String) -> String {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    }
+    #expect(all.map { resolved($0.path) } == expected.map(resolved))
 }
 
 @Test func listAllCustomDirectoryPublishesEveryCwdAndHonorsCancellation() async throws {
@@ -609,10 +691,10 @@ func createRejectsInvalidSessionId(_ id: String) throws {
     let link = root.appendingPathComponent("agent-link")
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: agentDir)
     let cwd = "/work/project"
-    // The cwd folder does not exist yet; a symlinked profile path still matches.
-    // Swift keeps the leading slash ("---work-project--"); the tag drops it (follow-ups).
-    let viaLink = link.appendingPathComponent("sessions").appendingPathComponent("---work-project--").path
-    #expect(isProfileSessionDir(viaLink, cwd: cwd, agentDir: agentDir.path))
+    for name in ["--work-project--", "---work-project--"] {
+        let viaLink = link.appendingPathComponent("sessions").appendingPathComponent(name).path
+        #expect(isProfileSessionDir(viaLink, cwd: cwd, agentDir: agentDir.path))
+        #expect(!isProfileSessionDir(viaLink, cwd: "/work/other", agentDir: agentDir.path))
+    }
     #expect(!isProfileSessionDir(root.appendingPathComponent("flat").path, cwd: cwd, agentDir: agentDir.path))
-    #expect(!isProfileSessionDir(viaLink, cwd: "/work/other", agentDir: agentDir.path))
 }

@@ -785,30 +785,37 @@ private func sessionFileModificationDate(_ path: String) -> Date {
     return date
 }
 
-public func findMostRecentSession(_ dir: String, cwd: String? = nil) -> String? {
-    findMostRecentSession(dir, cwd: cwd, onInvalidSession: { _ in })
+private func sessionFiles(in directory: String) -> [String] {
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return [] }
+    let url = URL(fileURLWithPath: directory)
+    return names.filter { $0.hasSuffix(".jsonl") }.map { url.appendingPathComponent($0).path }
 }
 
-private func findMostRecentSession(
-    _ dir: String, cwd: String?, onInvalidSession: (SessionManagerError) -> Void
+private func newestSessionFiles(_ files: [String]) -> [String] {
+    files.map { (modified: sessionFileModificationDate($0), path: $0) }
+        .sorted { ($0.modified, $0.path) > ($1.modified, $1.path) }
+        .map(\.path)
+}
+
+public func findMostRecentSession(_ dir: String, cwd: String? = nil) -> String? {
+    let directories = cwd.map { SessionDirectories(cwd: $0, candidate: dir).read } ?? [dir]
+    return findSession(in: directories, cwd: cwd)
+}
+
+private func findSession(
+    in directories: [String], cwd: String?, id: String? = nil,
+    onInvalidSession: (SessionManagerError) -> Void = { _ in }
 ) -> String? {
-    guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return nil }
-    let jsonlFiles = files.filter { $0.hasSuffix(".jsonl") }
-    let candidates: [(path: String, modified: Date)] = jsonlFiles.map { file in
-        let path = URL(fileURLWithPath: dir).appendingPathComponent(file).path
-        return (path: path, modified: sessionFileModificationDate(path))
-    }
-    let sortedCandidates = candidates.sorted { left, right in
-        left.modified == right.modified ? left.path > right.path : left.modified > right.modified
-    }
+    let files = newestSessionFiles(directories.flatMap(sessionFiles(in:)))
     let resolvedCwd = cwd.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
-    return sortedCandidates.first { candidate in
-        guard let header = readSessionHeaderForDiscovery(candidate.path, onInvalidSession: onInvalidSession) else {
+    return files.first { path in
+        guard let header = readSessionHeaderForDiscovery(path, onInvalidSession: onInvalidSession) else {
             return false
         }
+        if let id, header.id != id { return false }
         guard let resolvedCwd else { return true }
         return !header.cwd.isEmpty && URL(fileURLWithPath: header.cwd).standardizedFileURL.path == resolvedCwd
-    }?.path
+    }
 }
 
 private func isMessageWithContent(_ message: AgentMessage) -> Bool {
@@ -921,22 +928,34 @@ public typealias SessionListSnapshotProgress = @Sendable (_ loaded: Int, _ total
 private struct SessionDirectories: Sendable {
     let effective: String
     let custom: String?
+    let read: [String]
 
-    init(cwd: String, candidate: String?, persist: Bool = true) {
-        let defaultDir = getDefaultSessionDirPath(cwd: cwd)
-        if persist, let candidate, !candidate.isEmpty {
-            let path = normalizedSessionPath(candidate)
-            custom = sessionPathsEqual(path, defaultDir) ? nil : path
-        } else {
+    init(cwd: String, candidate: String?, persist: Bool = true, agentDir: String = getAgentDir()) {
+        guard persist else {
+            effective = ""
             custom = nil
+            read = []
+            return
         }
-        effective = persist ? (custom ?? defaultDir) : ""
+        let profile = profileSessionDirectories(cwd: cwd, agentDir: agentDir)
+        if let candidate, !candidate.isEmpty {
+            let path = normalizedSessionPath(candidate)
+            if !profile.contains(where: { sessionPathsEqual($0, path) }) {
+                custom = path
+                effective = path
+                read = [path]
+                return
+            }
+        }
+        effective = profile[0]
+        custom = nil
+        read = profile
     }
 
-    static func forDiscovery(cwd: String, candidate: String?) -> Self {
-        let directories = Self(cwd: cwd, candidate: candidate)
+    static func forDiscovery(cwd: String, candidate: String?, agentDir: String = getAgentDir()) -> Self {
+        let directories = Self(cwd: cwd, candidate: candidate, agentDir: agentDir)
         if candidate == nil || candidate == "" {
-            _ = getDefaultSessionDir(cwd: cwd, sessionDir: directories.effective)
+            try? FileManager.default.createDirectory(atPath: directories.effective, withIntermediateDirectories: true)
         }
         return directories
     }
@@ -1138,24 +1157,21 @@ public final class SessionManager: Sendable {
         _ cwd: String, _ sessionDir: String? = nil, onInvalidSession: (SessionManagerError) -> Void
     ) throws -> SessionManager {
         let directories = SessionDirectories.forDiscovery(cwd: cwd, candidate: sessionDir)
-        guard let path = findMostRecentSession(
-            directories.effective, cwd: directories.custom == nil ? nil : cwd, onInvalidSession: onInvalidSession
+        guard let path = findSession(
+            in: directories.read, cwd: directories.custom == nil ? nil : cwd, onInvalidSession: onInvalidSession
         ) else { return create(cwd, sessionDir) }
         return try open(path, sessionDir, cwd)
     }
 
     public static func findById(_ cwd: String, _ id: String, _ sessionDir: String? = nil) -> String? {
-        let directories = SessionDirectories.forDiscovery(cwd: cwd, candidate: sessionDir)
-        let dir = directories.effective
-        guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return nil }
-        let resolvedCwd = URL(fileURLWithPath: cwd).standardizedFileURL.path
-        for file in files where file.hasSuffix(".jsonl") {
-            let path = URL(fileURLWithPath: dir).appendingPathComponent(file).path
-            guard let header = readSessionHeaderForDiscovery(path), header.id == id else { continue }
-            if directories.custom != nil && (header.cwd.isEmpty || URL(fileURLWithPath: header.cwd).standardizedFileURL.path != resolvedCwd) { continue }
-            return path
-        }
-        return nil
+        findById(cwd, id, sessionDir, agentDir: getAgentDir())
+    }
+
+    public static func findById(
+        _ cwd: String, _ id: String, _ sessionDir: String? = nil, agentDir: String
+    ) -> String? {
+        let directories = SessionDirectories.forDiscovery(cwd: cwd, candidate: sessionDir, agentDir: agentDir)
+        return findSession(in: directories.read, cwd: directories.custom == nil ? nil : cwd, id: id)
     }
 
     public static func inMemory(
@@ -1191,12 +1207,17 @@ public final class SessionManager: Sendable {
         }
     }
 
-    private static func sortedSessions(_ sessions: [SessionInfo]) -> [SessionInfo] {
-        sessions.sorted { $0.modified > $1.modified }
+    private enum SessionListKey: Hashable {
+        case session(cwd: String, id: String)
+        case file(String)
+    }
+
+    private static func isNewer(_ lhs: SessionInfo, _ rhs: SessionInfo) -> Bool {
+        (lhs.modified, lhs.path) > (rhs.modified, rhs.path)
     }
 
     private static func loadSessionCandidates(
-        _ files: [String], interval: Int, prioritizeFirst: Bool,
+        _ files: [String], interval: Int, prioritizeFirst: Bool, mergeProfileSessions: Bool,
         onProgress: SessionListProgress?, onPartial: SessionListSnapshotProgress?
     ) async throws -> [SessionInfo] {
         try Task.checkCancellation()
@@ -1204,7 +1225,7 @@ public final class SessionManager: Sendable {
         if total == 0 { return [] }
         var loaded = 0
         var firstLoaded = !prioritizeFirst
-        var partial: [SessionInfo] = []
+        var partial: [SessionListKey: SessionInfo] = [:]
         let results = try await withThrowingTaskGroup(of: (Int, SessionInfo?).self, returning: [SessionInfo].self) { group in
             var next = 0
             let count = min(10, total)
@@ -1222,7 +1243,10 @@ public final class SessionManager: Sendable {
                 try Task.checkCancellation()
                 loaded += 1
                 if index == 0 { firstLoaded = true }
-                if let info { partial.append(info) }
+                if let info {
+                    let key = mergeProfileSessions ? SessionListKey.session(cwd: info.cwd, id: info.id) : .file(info.path)
+                    if partial[key].map({ isNewer(info, $0) }) ?? true { partial[key] = info }
+                }
                 if next < total {
                     let pending = next
                     next += 1
@@ -1238,26 +1262,24 @@ public final class SessionManager: Sendable {
                 let publish = firstLoaded && (index == 0 || loaded == 1 || loaded % interval == 0 || loaded == total)
                 if publish {
                     try Task.checkCancellation()
-                    onPartial?(loaded, total, sortedSessions(partial))
+                    onPartial?(loaded, total, partial.values.sorted(by: isNewer))
                 }
                 try Task.checkCancellation()
             }
-            return partial
+            return partial.values.sorted(by: isNewer)
         }
         try Task.checkCancellation()
-        return sortedSessions(results)
+        return results
     }
 
     private static func listSessionFiles(
-        in directory: String, onProgress: SessionListProgress?,
+        in directories: [String], mergeProfileSessions: Bool, onProgress: SessionListProgress?,
         onPartial: @escaping SessionListSnapshotProgress
     ) async throws -> [SessionInfo] {
         try Task.checkCancellation()
-        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return [] }
-        let url = URL(fileURLWithPath: directory)
-        let files = entries.filter { $0.hasSuffix(".jsonl") }.sorted(by: >)
-            .map { url.appendingPathComponent($0).path }
+        let files = directories.flatMap(sessionFiles(in:)).sorted(by: >)
         return try await loadSessionCandidates(files, interval: 10, prioritizeFirst: false,
+                                               mergeProfileSessions: mergeProfileSessions,
                                                onProgress: onProgress, onPartial: onPartial)
     }
 
@@ -1267,15 +1289,21 @@ public final class SessionManager: Sendable {
         _ cwd: String, _ sessionDir: String? = nil, _ onProgress: SessionListProgress? = nil,
         onPartial: @escaping SessionListSnapshotProgress
     ) async throws -> [SessionInfo] {
+        try await list(cwd, sessionDir, onProgress, agentDir: getAgentDir(), onPartial: onPartial)
+    }
+
+    private static func list(
+        _ cwd: String, _ sessionDir: String?, _ onProgress: SessionListProgress?, agentDir: String,
+        onPartial: @escaping SessionListSnapshotProgress
+    ) async throws -> [SessionInfo] {
         try Task.checkCancellation()
-        let directories = SessionDirectories.forDiscovery(cwd: cwd, candidate: sessionDir)
-        let dir = directories.effective
+        let directories = SessionDirectories.forDiscovery(cwd: cwd, candidate: sessionDir, agentDir: agentDir)
         let filterCwd = directories.custom != nil
         let resolvedCwd = URL(fileURLWithPath: cwd).standardizedFileURL.path
         let include: @Sendable (SessionInfo) -> Bool = { info in
             !filterCwd || URL(fileURLWithPath: info.cwd).standardizedFileURL.path == resolvedCwd
         }
-        return try await listSessionFiles(in: dir, onProgress: onProgress) { loaded, total, partial in
+        return try await listSessionFiles(in: directories.read, mergeProfileSessions: !filterCwd, onProgress: onProgress) { loaded, total, partial in
             onPartial(loaded, total, partial.filter(include))
         }.filter(include)
     }
@@ -1283,7 +1311,13 @@ public final class SessionManager: Sendable {
     public static func list(
         _ cwd: String, _ sessionDir: String? = nil, _ onProgress: SessionListProgress? = nil
     ) async -> [SessionInfo] {
-        (try? await list(cwd, sessionDir, onProgress, onPartial: { _, _, _ in })) ?? []
+        await list(cwd, sessionDir, onProgress, agentDir: getAgentDir())
+    }
+
+    public static func list(
+        _ cwd: String, _ sessionDir: String? = nil, _ onProgress: SessionListProgress? = nil, agentDir: String
+    ) async -> [SessionInfo] {
+        (try? await list(cwd, sessionDir, onProgress, agentDir: agentDir, onPartial: { _, _, _ in })) ?? []
     }
 
     public static func listAll(
@@ -1300,7 +1334,7 @@ public final class SessionManager: Sendable {
         onPartial: @escaping SessionListSnapshotProgress
     ) async throws -> [SessionInfo] {
         if let customSessionDir, !customSessionDir.isEmpty {
-            return try await listSessionFiles(in: normalizedSessionPath(customSessionDir),
+            return try await listSessionFiles(in: [normalizedSessionPath(customSessionDir)], mergeProfileSessions: false,
                                               onProgress: onProgress, onPartial: onPartial)
         }
         return try await listAll(inAgentDir: getAgentDir(), onProgress, onPartial: onPartial)
@@ -1331,20 +1365,10 @@ public final class SessionManager: Sendable {
             try Task.checkCancellation()
             let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             guard values?.isDirectory == true || values?.isSymbolicLink == true else { continue }
-            if let names = try? FileManager.default.contentsOfDirectory(atPath: entry.path) {
-                files += names.filter { $0.hasSuffix(".jsonl") }.map { entry.appendingPathComponent($0).path }
-            }
+            files += sessionFiles(in: entry.path)
         }
-        let candidates = files.map { path -> (path: String, modified: Date) in
-            let modified = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date) ?? .distantPast
-            return (path, modified)
-        }.sorted { left, right in
-            if left.modified != right.modified { return left.modified > right.modified }
-            return URL(fileURLWithPath: left.path).lastPathComponent > URL(fileURLWithPath: right.path).lastPathComponent
-        }
-        return try await loadSessionCandidates(candidates.map(\.path), interval: 100,
-                                               prioritizeFirst: true, onProgress: onProgress,
-                                               onPartial: onPartial)
+        return try await loadSessionCandidates(newestSessionFiles(files), interval: 100, prioritizeFirst: true,
+                                               mergeProfileSessions: true, onProgress: onProgress, onPartial: onPartial)
     }
 
     public static func listAll(
@@ -1369,7 +1393,7 @@ public final class SessionManager: Sendable {
         state.withLock { st in
             guard persist, let file = st.sessionFile, FileManager.default.fileExists(atPath: file) else { return nil }
             let parent = URL(fileURLWithPath: file).deletingLastPathComponent().path
-            return sessionPathsEqual(parent, st.directories.effective) ? st.sessionId : file
+            return st.directories.read.contains(where: { sessionPathsEqual(parent, $0) }) ? st.sessionId : file
         }
     }
 
@@ -2050,25 +2074,48 @@ private func sessionPathsEqual(_ lhs: String, _ rhs: String) -> Bool {
 }
 
 public func getDefaultSessionDir(cwd: String, sessionDir: String? = nil, agentDir: String? = nil) -> String {
-    if let sessionDir, !sessionDir.isEmpty {
-        // v0.68.1: expand `~` in `sessionDir` so portable settings.json values
-        // (e.g., `"sessionDir": "~/sessions"`) work without a shell wrapper.
-        let expanded = (sessionDir as NSString).expandingTildeInPath
+    let agentDir = agentDir ?? getAgentDir()
+    let explicit = sessionDir.flatMap { $0.isEmpty ? nil : $0 } ?? getSessionDirEnvironmentOverride()
+    if let explicit, !isProfileSessionDir(explicit, cwd: cwd, agentDir: agentDir) {
+        let expanded = (explicit as NSString).expandingTildeInPath
         try? FileManager.default.createDirectory(atPath: expanded, withIntermediateDirectories: true)
         return expanded
     }
-    if let sessionDir = getSessionDirEnvironmentOverride() {
-        try? FileManager.default.createDirectory(atPath: sessionDir, withIntermediateDirectories: true)
-        return sessionDir
-    }
-    return getProfileSessionDir(cwd: cwd, agentDir: agentDir ?? getAgentDir())
+    return getProfileSessionDir(cwd: cwd, agentDir: agentDir)
 }
 
-private func getDefaultSessionDirPath(cwd: String, agentDir: String? = nil) -> String {
-    let resolvedAgentDir = normalizedSessionPath(agentDir ?? getAgentDir())
+func sessionFolderName(forCwd cwd: String) -> String {
+    let scalars = cwd.unicodeScalars
+    if scalars.first == "/" || scalars.first == "\\" {
+        return legacySessionFolderName(forCwd: String(scalars.dropFirst()))
+    }
+    return legacySessionFolderName(forCwd: cwd)
+}
+
+func legacySessionFolderName(forCwd cwd: String) -> String {
+    var name = "--"
+    for scalar in cwd.unicodeScalars {
+        switch scalar {
+        case "/", "\\", ":": name.append("-")
+        default: name.unicodeScalars.append(scalar)
+        }
+    }
+    return name + "--"
+}
+
+/// The first directory receives new files. All directories can contain existing files.
+private func profileSessionDirectories(cwd: String, agentDir: String) -> [String] {
+    let root = URL(fileURLWithPath: normalizedSessionPath(agentDir)).appendingPathComponent("sessions")
     let cwd = normalizedSessionPath(cwd)
-    let safePath = "--" + cwd.replacingOccurrences(of: "\\", with: "-").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + "--"
-    return URL(fileURLWithPath: resolvedAgentDir).appendingPathComponent("sessions").appendingPathComponent(safePath).path
+    let resolved = URL(fileURLWithPath: cwd).resolvingSymlinksInPath().path
+    var paths: [String] = []
+    for spelling in resolved == cwd ? [cwd] : [cwd, resolved] {
+        for name in [sessionFolderName(forCwd: spelling), legacySessionFolderName(forCwd: spelling)] {
+            let path = root.appendingPathComponent(name).path
+            if !paths.contains(path) { paths.append(path) }
+        }
+    }
+    return paths
 }
 
 /// True when `directory` is the cwd's folder in the given agent profile (ignores the environment override).
@@ -2076,12 +2123,11 @@ private func getDefaultSessionDirPath(cwd: String, agentDir: String? = nil) -> S
 /// (for example `/var` and `/private/var`) matches the folder of either spelling.
 public func isProfileSessionDir(_ directory: String, cwd: String, agentDir: String) -> Bool {
     let candidate = normalizedSessionPath(directory)
-    let spellings = [cwd, URL(fileURLWithPath: normalizedSessionPath(cwd)).resolvingSymlinksInPath().path]
-    return spellings.contains { sessionPathsEqual(candidate, getDefaultSessionDirPath(cwd: $0, agentDir: agentDir)) }
+    return profileSessionDirectories(cwd: cwd, agentDir: agentDir).contains { sessionPathsEqual(candidate, $0) }
 }
 
 func getProfileSessionDir(cwd: String, agentDir: String) -> String {
-    let dir = getDefaultSessionDirPath(cwd: cwd, agentDir: agentDir)
+    let dir = profileSessionDirectories(cwd: cwd, agentDir: agentDir)[0]
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     return dir
 }
