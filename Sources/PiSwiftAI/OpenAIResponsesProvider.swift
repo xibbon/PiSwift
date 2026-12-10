@@ -306,19 +306,25 @@ public func streamOpenAIResponses(
                 timeoutMs: options.timeoutMs,
                 middlewares: middlewares
             )
-            let builtQuery = try buildResponsesQuery(model: model, context: context, options: options)
-            let encodedQuery = try JSONEncoder().encode(builtQuery)
-            var capturedRequest = URLRequest(url: openAIResponsesURL(baseUrl: model.baseUrl, provider: model.provider))
-            capturedRequest.httpBody = encodedQuery
-            capturedRequest = middlewares.reduce(capturedRequest) { $1.intercept(request: $0) }
-            if options.serviceTier == .fast {
-                // The SDK query enum predates Fast mode. Preserve the requested wire value.
-                capturedRequest = rewritingOpenAIRequestBody(capturedRequest) { payload in
-                    payload["service_tier"] = OpenAIServiceTier.fast.rawValue
-                    return true
+            var requestOptions = options
+            var openRouterCreditLimitRetried = false
+            func makeCapturedRequest(for attemptOptions: OpenAIResponsesOptions) async throws -> (CreateModelResponseQuery, URLRequest) {
+                let builtQuery = try buildResponsesQuery(model: model, context: context, options: attemptOptions)
+                let encodedQuery = try JSONEncoder().encode(builtQuery)
+                var capturedRequest = URLRequest(url: openAIResponsesURL(baseUrl: model.baseUrl, provider: model.provider))
+                capturedRequest.httpBody = encodedQuery
+                capturedRequest = middlewares.reduce(capturedRequest) { $1.intercept(request: $0) }
+                if attemptOptions.serviceTier == .fast {
+                    // The SDK query enum predates Fast mode. Preserve the requested wire value.
+                    capturedRequest = rewritingOpenAIRequestBody(capturedRequest) { payload in
+                        payload["service_tier"] = OpenAIServiceTier.fast.rawValue
+                        return true
+                    }
                 }
+                capturedRequest.httpBody = try await transformPayload(attemptOptions.onPayload, data: capturedRequest.httpBody ?? encodedQuery)
+                return (builtQuery, capturedRequest)
             }
-            capturedRequest.httpBody = try await transformPayload(options.onPayload, data: capturedRequest.httpBody ?? encodedQuery)
+            var (builtQuery, capturedRequest) = try await makeCapturedRequest(for: requestOptions)
             client = builtClient
             query = builtQuery
             if model.api == .openAIResponses
@@ -329,31 +335,61 @@ public func streamOpenAIResponses(
                 || options.onProviderStreamEvent != nil
                 || options.onPayload != nil
                 || (options.maxRetries ?? 0) > 0 {
-                var request = capturedRequest
-                request.timeoutInterval = Double(options.timeoutMs ?? 600_000) / 1000
-                request.httpMethod = "POST"
-                request.setValue("Bearer \(options.apiKey ?? "")", forHTTPHeaderField: "Authorization")
-                applyProviderHeaders(
-                    identityHeaders(provider: model.provider, baseUrl: model.baseUrl, identity: options.identity),
-                    to: &request
-                )
-                request.setValue("text/event-stream", forHTTPHeaderField: "accept")
-                request.setValue("application/json", forHTTPHeaderField: "content-type")
-                applyProviderHeaders(mergeProviderHeaders(model.headers, options.headers), to: &request)
-                try await processRawOpenAIResponsesStream(
-                    request: request,
-                    model: model,
-                    httpClient: options.httpClient ?? DefaultProviderHTTPClient(env: options.env),
-                    signal: options.signal,
-                    maxRetries: options.maxRetries,
-                    maxRetryDelayMs: options.maxRetryDelayMs,
-                    onResponse: options.onResponse,
-                    onProviderStreamEvent: options.onProviderStreamEvent,
-                    serviceTier: options.serviceTier,
-                    grammarToolInputProperties: constrainedSamplingMiddleware.grammarToolInputProperties,
-                    stream: stream,
-                    output: &output
-                )
+                while true {
+                    var request = capturedRequest
+                    request.timeoutInterval = Double(requestOptions.timeoutMs ?? 600_000) / 1000
+                    request.httpMethod = "POST"
+                    request.setValue("Bearer \(requestOptions.apiKey ?? "")", forHTTPHeaderField: "Authorization")
+                    applyProviderHeaders(
+                        identityHeaders(provider: model.provider, baseUrl: model.baseUrl, identity: requestOptions.identity),
+                        to: &request
+                    )
+                    request.setValue("text/event-stream", forHTTPHeaderField: "accept")
+                    request.setValue("application/json", forHTTPHeaderField: "content-type")
+                    applyProviderHeaders(mergeProviderHeaders(model.headers, requestOptions.headers), to: &request)
+                    do {
+                        try await processRawOpenAIResponsesStream(
+                            request: request,
+                            model: model,
+                            httpClient: requestOptions.httpClient ?? DefaultProviderHTTPClient(env: requestOptions.env),
+                            signal: requestOptions.signal,
+                            maxRetries: requestOptions.maxRetries,
+                            maxRetryDelayMs: requestOptions.maxRetryDelayMs,
+                            onResponse: requestOptions.onResponse,
+                            onProviderStreamEvent: requestOptions.onProviderStreamEvent,
+                            serviceTier: requestOptions.serviceTier,
+                            grammarToolInputProperties: constrainedSamplingMiddleware.grammarToolInputProperties,
+                            stream: stream,
+                            output: &output
+                        )
+                        break
+                    } catch {
+                        guard requestOptions.signal?.isCancelled != true,
+                              !openRouterCreditLimitRetried,
+                              output.content.isEmpty,
+                              let fallback = parseOpenRouterCreditLimitError(
+                                  error,
+                                  model: model,
+                                  currentMaxTokens: requestOptions.maxTokens ?? model.maxTokens,
+                                  minimumAffordableTokens: 16
+                              ) else {
+                            throw error
+                        }
+                        let previousMaxTokens = requestOptions.maxTokens ?? model.maxTokens
+                        openRouterCreditLimitRetried = true
+                        requestOptions.maxTokens = fallback.affordableMaxTokens
+                        var diagnostics = output.diagnostics ?? []
+                        diagnostics.append(openRouterCreditLimitDiagnostic(
+                            requestedMaxTokens: previousMaxTokens,
+                            fallback: fallback
+                        ))
+                        output.diagnostics = diagnostics
+                        let rebuilt = try await makeCapturedRequest(for: requestOptions)
+                        builtQuery = rebuilt.0
+                        capturedRequest = rebuilt.1
+                        query = builtQuery
+                    }
+                }
                 try finishRawResponsesOutput(
                     output: output,
                     signal: options.signal,

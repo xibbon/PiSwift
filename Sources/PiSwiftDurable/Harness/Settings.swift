@@ -5,6 +5,8 @@ import PiSwiftChord
 public struct ConversationStreamOptions: Sendable, Codable {
     /// The model transport selected for the request.
     public var transport: Transport?
+    /// Optional cap on output tokens requested per turn.
+    public var maxTokens: Int?
     /// The model request timeout in milliseconds.
     public var timeoutMs: Int?
     /// The WebSocket connection timeout in milliseconds.
@@ -24,18 +26,18 @@ public struct ConversationStreamOptions: Sendable, Codable {
     /// The pending deferred response state, when present.
     public var deferred: DeferredRequest?
     /// Selects provider request overrides for this conversation.
-    public init(transport: Transport? = nil, timeoutMs: Int? = nil, websocketConnectTimeoutMs: Int? = nil,
+    public init(transport: Transport? = nil, maxTokens: Int? = nil, timeoutMs: Int? = nil, websocketConnectTimeoutMs: Int? = nil,
                 thinkingBudgets: ThinkingBudgets? = nil, maxRetries: Int? = nil,
                 maxRetryDelayMs: Int? = nil, headers: [String: String]? = nil, metadata: JSONObject? = nil,
                 cacheRetention: CacheRetention? = nil, deferred: DeferredRequest? = nil) {
-        self.transport = transport; self.timeoutMs = timeoutMs
+        self.transport = transport; self.maxTokens = maxTokens; self.timeoutMs = timeoutMs
         self.websocketConnectTimeoutMs = websocketConnectTimeoutMs; self.thinkingBudgets = thinkingBudgets
         self.maxRetries = maxRetries
         self.maxRetryDelayMs = maxRetryDelayMs; self.headers = headers; self.metadata = metadata
         self.cacheRetention = cacheRetention; self.deferred = deferred
     }
     private enum CodingKeys: String, CodingKey {
-        case transport, timeoutMs, websocketConnectTimeoutMs, thinkingBudgets, maxRetries, maxRetryDelayMs, headers, metadata, cacheRetention, deferred
+        case transport, maxTokens, timeoutMs, websocketConnectTimeoutMs, thinkingBudgets, maxRetries, maxRetryDelayMs, headers, metadata, cacheRetention, deferred
     }
     private struct DeferredValue: Codable { let window: DeferredWindow? }
     /// Decodes this value from its durable JSON representation.
@@ -50,6 +52,7 @@ public struct ConversationStreamOptions: Sendable, Codable {
             throw DecodingError.dataCorruptedError(forKey: .cacheRetention, in: c, debugDescription: "Unknown cache retention")
         }
         self.transport = transport.flatMap(Transport.init(rawValue:))
+        maxTokens = try c.decodeIfPresent(Int.self, forKey: .maxTokens)
         timeoutMs = try c.decodeIfPresent(Int.self, forKey: .timeoutMs)
         websocketConnectTimeoutMs = try c.decodeIfPresent(Int.self, forKey: .websocketConnectTimeoutMs)
         thinkingBudgets = try c.decodeIfPresent(ThinkingBudgets.self, forKey: .thinkingBudgets)
@@ -64,6 +67,7 @@ public struct ConversationStreamOptions: Sendable, Codable {
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(transport?.rawValue, forKey: .transport)
+        try c.encodeIfPresent(maxTokens, forKey: .maxTokens)
         try c.encodeIfPresent(timeoutMs, forKey: .timeoutMs)
         try c.encodeIfPresent(websocketConnectTimeoutMs, forKey: .websocketConnectTimeoutMs)
         try c.encodeIfPresent(thinkingBudgets, forKey: .thinkingBudgets)

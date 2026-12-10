@@ -319,7 +319,11 @@ private func requestGeneration(_ checkpoint: GenerationCheckpoint, _ runtime: Ta
     let sessionId = try await ensureProviderSessionId(runtime: runtime, context: context)
     let bridge = ContextCancellationBridge(context: context.withAbortSignal(runtime.signal))
     defer { withExtendedLifetime(bridge) {} }
-    var options = try generationStreamOptions(required(checkpoint.streamOptions, "streamOptions"), thinkingLevel: required(checkpoint.thinkingLevel, "thinkingLevel"), signal: bridge.token, sessionId: sessionId, context: context)
+    let streamOptions = try required(checkpoint.streamOptions, "streamOptions")
+    var options = try generationStreamOptions(streamOptions, thinkingLevel: required(checkpoint.thinkingLevel, "thinkingLevel"), signal: bridge.token, sessionId: sessionId, context: context)
+    if let cap = options.maxTokens {
+        options.maxTokens = cap > 0 ? (model.maxTokens > 0 ? min(cap, model.maxTokens) : cap) : nil
+    }
     // v1.5.2 durable/src/harness/generation.ts:675-683 runs this chain for every provider body.
     options.onPayload = { snapshot in
         let original = try JSONValue(jsonData: Data(snapshot.json.utf8))
@@ -342,7 +346,7 @@ private func requestGeneration(_ checkpoint: GenerationCheckpoint, _ runtime: Ta
 func generationStreamOptions(_ options: ConversationStreamOptions, thinkingLevel: ModelThinkingLevel, signal: CancellationToken, sessionId: String, context: ChordContext = .background) throws -> SimpleStreamOptions {
     var metadata: [String: AnyCodable]?
     if let value = options.metadata { metadata = (try foundationJSON(from: .object(value)) as! [String: Any]).mapValues(AnyCodable.init) }
-    return SimpleStreamOptions(signal: signal, telemetry: context.telemetry, transport: options.transport, reasoning: ThinkingLevel(rawValue: thinkingLevel.rawValue),
+    return SimpleStreamOptions(maxTokens: options.maxTokens, signal: signal, telemetry: context.telemetry, transport: options.transport, reasoning: ThinkingLevel(rawValue: thinkingLevel.rawValue),
         cacheRetention: options.cacheRetention, sessionId: sessionId, thinkingBudgets: options.thinkingBudgets,
         headers: options.headers, maxRetryDelayMs: options.maxRetryDelayMs,
         metadata: metadata, timeoutMs: options.timeoutMs, websocketConnectTimeoutMs: options.websocketConnectTimeoutMs,

@@ -1119,6 +1119,7 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
         followUpMode: AgentFollowUpMode(rawValue: settingsManager.getFollowUpMode()),
         sessionId: sessionManager.getSessionId(),
         transport: settingsManager.getTransport(),
+        maxTokens: settingsManager.getMaxTokens(),
         thinkingBudgets: settingsManager.getThinkingBudgets(),
         maxRetryDelayMs: providerRetrySettings.maxRetryDelayMs,
         getApiKey: { provider in

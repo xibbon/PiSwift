@@ -82,19 +82,45 @@ public func streamOpenAICompletions(
                 messages: context.messages,
                 grammarToolInputProperties: grammarToolInputProperties
             )
-            var replayFields: [Int: [String: AnyCodable]] = [:]
-            let query = try buildCompletionsQuery(model: model, context: context, options: options, compat: compat, replayFields: &replayFields)
+            var requestOptions = options
+            var openRouterCreditLimitRetried = false
             let openAIStream: AsyncThrowingStream<OpenAICompletionsStreamChunk, Error>
-            if compat.thinkingFormat == .zai {
-                openAIStream = try await streamZaiCompletions(model: model, context: context, options: options, query: query, compat: compat, replayFields: replayFields)
-            } else {
-                let middlewares = buildCompletionsMiddlewares(model: model, context: context, compat: compat, options: options)
-                openAIStream = try await streamManualOpenAICompletions(
-                    model: model,
-                    options: options,
-                    query: query,
-                    middlewares: [OpenAICompletionsReplayMiddleware(fields: replayFields)] + middlewares
-                )
+            while true {
+                var replayFields: [Int: [String: AnyCodable]] = [:]
+                let query = try buildCompletionsQuery(model: model, context: context, options: requestOptions, compat: compat, replayFields: &replayFields)
+                do {
+                    if compat.thinkingFormat == .zai {
+                        openAIStream = try await streamZaiCompletions(model: model, context: context, options: requestOptions, query: query, compat: compat, replayFields: replayFields)
+                    } else {
+                        let middlewares = buildCompletionsMiddlewares(model: model, context: context, compat: compat, options: requestOptions)
+                        openAIStream = try await streamManualOpenAICompletions(
+                            model: model,
+                            options: requestOptions,
+                            query: query,
+                            middlewares: [OpenAICompletionsReplayMiddleware(fields: replayFields)] + middlewares
+                        )
+                    }
+                    break
+                } catch {
+                    guard requestOptions.signal?.isCancelled != true,
+                          !openRouterCreditLimitRetried,
+                          let fallback = parseOpenRouterCreditLimitError(
+                              error,
+                              model: model,
+                              currentMaxTokens: requestOptions.maxTokens ?? model.maxTokens
+                          ) else {
+                        throw error
+                    }
+                    let previousMaxTokens = requestOptions.maxTokens ?? model.maxTokens
+                    openRouterCreditLimitRetried = true
+                    requestOptions.maxTokens = fallback.affordableMaxTokens
+                    var diagnostics = output.diagnostics ?? []
+                    diagnostics.append(openRouterCreditLimitDiagnostic(
+                        requestedMaxTokens: previousMaxTokens,
+                        fallback: fallback
+                    ))
+                    output.diagnostics = diagnostics
+                }
             }
             stream.push(.start(partial: output))
 

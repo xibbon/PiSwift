@@ -14,6 +14,7 @@ public func harnessSettings(from settingsManager: SettingsManager, afterFailedRu
         let compaction = settingsManager.getCompactionSettingsOverrides()
         return HarnessSettings(
             stream: ConversationStreamOptions(
+                maxTokens: settingsManager.getMaxTokens(),
                 timeoutMs: provider.timeoutMs ?? (idle == 0 ? Int(Int32.max) : idle),
                 websocketConnectTimeoutMs: settingsManager.getWebSocketConnectTimeoutMs(),
                 thinkingBudgets: settingsManager.getThinkingBudgets(),

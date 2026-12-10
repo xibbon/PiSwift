@@ -186,6 +186,8 @@ func streamAnthropicResponse(
                 ? Set(initialTools.map { isOAuthToken ? toClaudeCodeName($0.name) : $0.name })
                 : Set<String>()
             var disablePreferredStrictTools = hasExceededStrictToolLimits(options.sessionId)
+            var requestOptions = options
+            var openRouterCreditLimitRetried = false
             let cacheRetention = resolveCacheRetention(options.cacheRetention, env: options.env)
             let cacheTtl = anthropicCacheTtl(baseUrl: model.baseUrl, provider: model.provider,
                 supportsLongCacheRetention: compat.supportsLongCacheRetention, cacheRetention: cacheRetention)
@@ -196,7 +198,10 @@ func streamAnthropicResponse(
             var recordedFullBody: Data?
             var recordedBetas: [String]?
             while true {
-                if options.signal?.isCancelled == true { throw AnthropicStreamError.aborted }
+                if requestOptions.signal?.isCancelled == true { throw AnthropicStreamError.aborted }
+                let attemptOptions = requestOptions
+                output.providerThinkingLevel = model.compat?.supportsMidConvoEffort == true && !anthropicThinkingDisabled(model: model, options: attemptOptions)
+                    ? (attemptOptions.effort?.rawValue ?? "high") : nil
                 let toolDefinitions = try orderedTools.map {
                     try anthropicToolDefinitionJSON($0, isOAuthToken: isOAuthToken,
                         supportsEagerToolInputStreaming: compat.supportsEagerToolInputStreaming,
@@ -206,7 +211,7 @@ func streamAnthropicResponse(
                 let betaHeaders = anthropicBetaFeatures(
                     model: model,
                     context: Context(messages: context.messages, tools: currentTools),
-                    options: options,
+                    options: attemptOptions,
                     nativeToolChanges: nativeToolChanges,
                     messageThreads: threadSessionId != nil
                 )
@@ -216,14 +221,14 @@ func streamAnthropicResponse(
                     logAnthropicDebug("anthropic betaHeaders=none")
                 }
                 var affinityHeaders: ProviderHeaders?
-                if cacheEnabled, let sessionId = options.sessionId,
+                if cacheEnabled, let sessionId = attemptOptions.sessionId,
                    !sessionId.isEmpty, compat.sendSessionAffinityHeaders {
                     let name = compat.sessionAffinityFormat == .openrouter ? "x-session-id" : "x-session-affinity"
                     affinityHeaders = [name: sessionId]
                 }
                 let defaults: ProviderHeaders = isOAuthToken
                     ? ["user-agent": "claude-cli/\(claudeCodeVersion)", "x-app": "cli"]
-                    : identityHeaders(provider: model.provider, baseUrl: model.baseUrl, identity: options.identity)
+                    : identityHeaders(provider: model.provider, baseUrl: model.baseUrl, identity: attemptOptions.identity)
                 var mergedHeaders = mergeProviderHeaders(defaults, affinityHeaders)
                 mergedHeaders = mergeProviderHeaders(mergedHeaders, model.headers)
                 // Copilot: add dynamic headers for vision and initiator
@@ -231,14 +236,14 @@ func streamAnthropicResponse(
                     let copilotHeaders = buildCopilotDynamicHeaders(messages: context.messages)
                     mergedHeaders = mergeProviderHeaders(mergedHeaders, copilotHeaders)
                 }
-                mergedHeaders = mergeProviderHeaders(mergedHeaders, options.headers)
-                mergedHeaders = openCodeSessionHeaders(model: model, sessionId: options.sessionId, headers: mergedHeaders)
+                mergedHeaders = mergeProviderHeaders(mergedHeaders, attemptOptions.headers)
+                mergedHeaders = openCodeSessionHeaders(model: model, sessionId: attemptOptions.sessionId, headers: mergedHeaders)
                 // Apply the resolved beta list after user overrides, including explicit deletion.
                 mergedHeaders = mergeProviderHeaders(mergedHeaders, ["anthropic-beta": betaHeaders?.joined(separator: ",")])
                 let (parameters, pendingInsertions) = buildAnthropicParameters(
                     model: model,
                     context: context,
-                    options: options,
+                    options: attemptOptions,
                     isOAuthToken: isOAuthToken,
                     compat: compat,
                     orderedTools: orderedTools
@@ -259,35 +264,35 @@ func streamAnthropicResponse(
                 let constrainedBody = injectAnthropicRequestBody(
                     body: encodedBody,
                     ttl: cacheTtl,
-                    metadataUserId: extractAnthropicMetadataUserId(options.metadata),
+                    metadataUserId: extractAnthropicMetadataUserId(attemptOptions.metadata),
                     cacheEnabled: cacheEnabled,
                     supportsEagerToolInputStreaming: compat.supportsEagerToolInputStreaming,
                     supportsCacheControlOnTools: compat.supportsCacheControlOnTools,
-                    thinkingDisabled: anthropicThinkingDisabled(model: model, options: options),
+                    thinkingDisabled: anthropicThinkingDisabled(model: model, options: attemptOptions),
                     initialToolNames: initialToolNames,
                     nativeToolChanges: nativeToolChanges,
                     systemInsertions: systemInsertions,
                     isOAuthToken: isOAuthToken,
                     toolDefinitions: toolDefinitions
                 ) ?? encodedBody
-                let rawRequestBody = try await transformPayload(options.onPayload, data: prepareAnthropicRawPayload(
-                    constrainedBody, model: model, context: Context(messages: context.messages), options: options
+                let rawRequestBody = try await transformPayload(attemptOptions.onPayload, data: prepareAnthropicRawPayload(
+                    constrainedBody, model: model, context: Context(messages: context.messages), options: attemptOptions
                 ))
                 let preparedThread = try threadSessionId.flatMap { sessionId in
-                    options.disableContinuation == true ? nil : try AnthropicMessageThreadStore.shared.prepare(
+                    attemptOptions.disableContinuation == true ? nil : try AnthropicMessageThreadStore.shared.prepare(
                         model: model, sessionId: sessionId, fullBody: rawRequestBody, betas: betaHeaders)
                 }
                 let httpClient = buildAnthropicHttpClient(
-                    providerHTTPClient: options.httpClient ?? (options.env == nil ? nil : DefaultProviderHTTPClient(env: options.env)),
+                    providerHTTPClient: attemptOptions.httpClient ?? (attemptOptions.env == nil ? nil : DefaultProviderHTTPClient(env: attemptOptions.env)),
                     isOAuthToken: isOAuthToken,
                     isFederated: federation != nil,
                     extraHeaders: mergedHeaders ?? [:],
-                    metadataUserId: extractAnthropicMetadataUserId(options.metadata),
+                    metadataUserId: extractAnthropicMetadataUserId(attemptOptions.metadata),
                     cacheTtl: cacheTtl,
                     cacheEnabled: cacheEnabled,
                     supportsEagerToolInputStreaming: compat.supportsEagerToolInputStreaming,
                     supportsCacheControlOnTools: compat.supportsCacheControlOnTools,
-                    thinkingDisabled: anthropicThinkingDisabled(model: model, options: options),
+                    thinkingDisabled: anthropicThinkingDisabled(model: model, options: attemptOptions),
                     rawRequestBody: preparedThread?.body ?? rawRequestBody
                 )
                 let service = AnthropicServiceFactory.service(
@@ -303,7 +308,7 @@ func streamAnthropicResponse(
                 let toolCount = currentTools.count
                 logAnthropicDebug("anthropic request model=\(model.id) maxTokens=\(parameters.maxTokens) messages=\(parameters.messages.count) system=\(parameters.system != nil) tools=\(toolCount) thinking=\(parameters.thinking != nil)")
                 let usesBearerTransport = model.provider == "github-copilot"
-                    || usesAnthropicBearerTransport(apiKey, env: options.env)
+                    || usesAnthropicBearerTransport(apiKey, env: attemptOptions.env)
                     || providerHeaderValue(mergedHeaders, name: "Authorization")?
                         .lowercased().hasPrefix("bearer ") == true
                 let hasPreferredStrictTools = zip(orderedTools, toolDefinitions).contains {
@@ -316,31 +321,31 @@ func streamAnthropicResponse(
                 let requestHeaders = mergedHeaders ?? [:]
                 let send: @Sendable (Data) async throws -> AsyncThrowingStream<AnthropicDecodedMessageEvent, Error> = { body in
                         let requestClient = buildAnthropicHttpClient(
-                            providerHTTPClient: options.httpClient ?? (options.env == nil ? nil : DefaultProviderHTTPClient(env: options.env)),
+                            providerHTTPClient: attemptOptions.httpClient ?? (attemptOptions.env == nil ? nil : DefaultProviderHTTPClient(env: attemptOptions.env)),
                             isOAuthToken: isOAuthToken, isFederated: federation != nil,
                             extraHeaders: requestHeaders,
-                            metadataUserId: extractAnthropicMetadataUserId(options.metadata),
+                            metadataUserId: extractAnthropicMetadataUserId(attemptOptions.metadata),
                             cacheTtl: cacheTtl,
                             cacheEnabled: cacheEnabled,
                             supportsEagerToolInputStreaming: compat.supportsEagerToolInputStreaming,
                             supportsCacheControlOnTools: compat.supportsCacheControlOnTools,
-                            thinkingDisabled: anthropicThinkingDisabled(model: model, options: options),
+                            thinkingDisabled: anthropicThinkingDisabled(model: model, options: attemptOptions),
                             rawRequestBody: body)
                         return try await streamAnthropicMessagesWithFederation(
                             federation: federation,
-                            federationClient: options.httpClient ?? DefaultProviderHTTPClient(env: options.env),
+                            federationClient: attemptOptions.httpClient ?? DefaultProviderHTTPClient(env: attemptOptions.env),
                             apiKey: apiKey, usesBearerTransport: usesBearerTransport,
                             baseUrl: model.baseUrl, betaHeaders: betaHeaders,
                             httpClient: requestClient, parameters: parameters,
-                            onResponse: options.onResponse, model: model,
-                            onProviderStreamEvent: options.onProviderStreamEvent)
+                            onResponse: attemptOptions.onResponse, model: model,
+                            onProviderStreamEvent: attemptOptions.onProviderStreamEvent)
                 }
                 do {
                     anthropicStream = try await retryProviderRequest(
-                        maxRetries: options.maxRetries,
-                        maxRetryDelayMs: options.maxRetryDelayMs,
-                        signal: options.signal,
-                        onErrorResponse: { snapshot in options.onResponse?(snapshot) }
+                        maxRetries: attemptOptions.maxRetries,
+                        maxRetryDelayMs: attemptOptions.maxRetryDelayMs,
+                        signal: attemptOptions.signal,
+                        onErrorResponse: { snapshot in attemptOptions.onResponse?(snapshot) }
                     ) {
                         try await send(preparedThread?.body ?? rawRequestBody)
                     }
@@ -349,7 +354,29 @@ func streamAnthropicResponse(
                     recordedBetas = betaHeaders
                     break
                 } catch {
-                    if let preparedThread, options.signal?.isCancelled != true,
+                    if attemptOptions.signal?.isCancelled != true,
+                       !openRouterCreditLimitRetried,
+                       let fallback = parseOpenRouterCreditLimitError(
+                           error,
+                           model: model,
+                           currentMaxTokens: attemptOptions.maxTokens ?? model.maxTokens
+                       ) {
+                        let previousMaxTokens = attemptOptions.maxTokens ?? model.maxTokens
+                        openRouterCreditLimitRetried = true
+                        applyOpenRouterCreditLimitToAnthropicOptions(
+                            &requestOptions,
+                            model: model,
+                            affordableMaxTokens: fallback.affordableMaxTokens
+                        )
+                        var diagnostics = output.diagnostics ?? []
+                        diagnostics.append(openRouterCreditLimitDiagnostic(
+                            requestedMaxTokens: previousMaxTokens,
+                            fallback: fallback
+                        ))
+                        output.diagnostics = diagnostics
+                        continue
+                    }
+                    if let preparedThread, attemptOptions.signal?.isCancelled != true,
                        let rejection = anthropicThreadRejection(error) {
                         var diagnostics = output.diagnostics ?? []
                         diagnostics.append(AssistantMessageDiagnostic(type: "anthropic_thread_fallback",
@@ -368,9 +395,9 @@ func streamAnthropicResponse(
                             fallbackBody = rawRequestBody
                         }
                         anthropicStream = try await retryProviderRequest(
-                            maxRetries: options.maxRetries, maxRetryDelayMs: options.maxRetryDelayMs,
-                            signal: options.signal,
-                            onErrorResponse: { snapshot in options.onResponse?(snapshot) }
+                            maxRetries: attemptOptions.maxRetries, maxRetryDelayMs: attemptOptions.maxRetryDelayMs,
+                            signal: attemptOptions.signal,
+                            onErrorResponse: { snapshot in attemptOptions.onResponse?(snapshot) }
                         ) { try await send(fallbackBody) }
                         if !rejection.startNew { AnthropicMessageThreadStore.shared.turnOff(preparedThread) }
                         recordedThread = fallbackThread
@@ -378,11 +405,11 @@ func streamAnthropicResponse(
                         recordedBetas = betaHeaders
                         break
                     }
-                    guard options.signal?.isCancelled != true,
+                    guard attemptOptions.signal?.isCancelled != true,
                           !disablePreferredStrictTools, hasPreferredStrictTools,
                           let message = anthropicStrictToolLimitErrorMessage(error) else { throw error }
                     disablePreferredStrictTools = true
-                    markStrictToolLimitsExceeded(options.sessionId)
+                    markStrictToolLimitsExceeded(attemptOptions.sessionId)
                     var diagnostics = output.diagnostics ?? []
                     diagnostics.append(AssistantMessageDiagnostic(
                         type: "anthropic_strict_tools_fallback",

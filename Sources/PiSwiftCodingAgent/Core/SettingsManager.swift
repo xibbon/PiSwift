@@ -302,6 +302,7 @@ public struct Settings: Sendable {
     public var fullscreenExitOutput: FullscreenExitOutput?
     public var fullscreenCopyOnSelect: Bool?
     public var transport: Transport?
+    public var maxTokens: Int?
     public var steeringMode: String?
     public var followUpMode: String?
     public var sessionShareDestination: SessionShareDestination?
@@ -914,6 +915,18 @@ public final class SettingsManager: Sendable {
     public func setTransport(_ transport: Transport) {
         globalSettings.transport = transport
         markModified("transport")
+        save()
+    }
+
+    public func getMaxTokens() -> Int? {
+        guard let value = settings.maxTokens, value > 0 else { return nil }
+        return value
+    }
+
+    public func setMaxTokens(_ maxTokens: Int?) {
+        let sanitized = maxTokens.flatMap { $0 > 0 ? $0 : nil }
+        globalSettings.maxTokens = sanitized
+        markModified("maxTokens")
         save()
     }
 
@@ -1812,6 +1825,12 @@ public final class SettingsManager: Sendable {
         } else if settings.transport == nil, let websockets = jsonBoolean(json["websockets"]) {
             settings.transport = websockets ? .websocket : .sse
         }
+        if let number = json["maxTokens"] as? NSNumber,
+           CFGetTypeID(number) != CFBooleanGetTypeID(),
+           let parsed = Int(exactly: number.doubleValue),
+           parsed > 0 {
+            settings.maxTokens = parsed
+        }
         settings.steeringMode = json["steeringMode"] as? String ?? settings.steeringMode
         settings.followUpMode = json["followUpMode"] as? String
         if let value = json["sessionShareDestination"] {
@@ -2141,6 +2160,7 @@ public final class SettingsManager: Sendable {
         json["fullscreenExitOutput"] = settings.fullscreenExitOutput?.rawValue
         json["fullscreenCopyOnSelect"] = settings.fullscreenCopyOnSelect
         json["transport"] = settings.transport?.rawValue
+        json["maxTokens"] = settings.maxTokens
         json["steeringMode"] = settings.steeringMode
         json["followUpMode"] = settings.followUpMode
         json["sessionShareDestination"] = settings.sessionShareDestination?.rawValue
@@ -2381,6 +2401,7 @@ public final class SettingsManager: Sendable {
         if override.fullscreenExitOutput != nil { result.fullscreenExitOutput = override.fullscreenExitOutput }
         if override.fullscreenCopyOnSelect != nil { result.fullscreenCopyOnSelect = override.fullscreenCopyOnSelect }
         if override.transport != nil { result.transport = override.transport }
+        if override.maxTokens != nil { result.maxTokens = override.maxTokens }
         if override.steeringMode != nil { result.steeringMode = override.steeringMode }
         if override.followUpMode != nil { result.followUpMode = override.followUpMode }
         if override.sessionShareDestination != nil { result.sessionShareDestination = override.sessionShareDestination }

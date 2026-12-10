@@ -24,6 +24,7 @@ public struct AgentOptions: Sendable {
     public var disableContinuation: Bool?
     public var identity: ClientIdentity?
     public var transport: Transport?
+    public var maxTokens: Int?
     public var thinkingBudgets: ThinkingBudgets?
     public var maxRetryDelayMs: Int?
     public var getApiKey: (@Sendable (String) async -> String?)?
@@ -65,6 +66,7 @@ public struct AgentOptions: Sendable {
         disableContinuation: Bool? = nil,
         identity: ClientIdentity? = nil,
         transport: Transport? = nil,
+        maxTokens: Int? = nil,
         thinkingBudgets: ThinkingBudgets? = nil,
         maxRetryDelayMs: Int? = nil,
         getApiKey: (@Sendable (String) async -> String?)? = nil,
@@ -97,6 +99,7 @@ public struct AgentOptions: Sendable {
         self.disableContinuation = disableContinuation
         self.identity = identity
         self.transport = transport
+        self.maxTokens = maxTokens
         self.thinkingBudgets = thinkingBudgets
         self.maxRetryDelayMs = maxRetryDelayMs
         self.getApiKey = getApiKey
@@ -138,6 +141,7 @@ public final class Agent: Sendable {
         var disableContinuation: Bool?
         var identity: ClientIdentity?
         var transport: Transport
+        var maxTokens: Int?
         var thinkingBudgets: ThinkingBudgets?
         var maxRetryDelayMs: Int?
         var getApiKey: (@Sendable (String) async -> String?)?
@@ -313,6 +317,11 @@ public final class Agent: Sendable {
         set { stateBox.withLock { $0.maxRetries = newValue } }
     }
 
+    public var maxTokens: Int? {
+        get { stateBox.withLock { $0.maxTokens } }
+        set { stateBox.withLock { $0.maxTokens = newValue } }
+    }
+
     public var beforeToolCall: BeforeToolCallFn? {
         get { stateBox.withLock { $0.beforeToolCall } }
         set { stateBox.withLock { $0.beforeToolCall = newValue } }
@@ -377,6 +386,7 @@ public final class Agent: Sendable {
             disableContinuation: options.disableContinuation,
             identity: options.identity,
             transport: options.transport ?? .sse,
+            maxTokens: options.maxTokens,
             thinkingBudgets: options.thinkingBudgets,
             maxRetryDelayMs: options.maxRetryDelayMs,
             getApiKey: options.getApiKey,
@@ -722,8 +732,13 @@ public final class Agent: Sendable {
         let context = AgentContext(messages: _state.messages, tools: _state.tools)
 
         let skipInitialSteeringPoll = LockedState(options?.skipInitialSteeringPoll == true)
+        let effectiveMaxTokens: Int? = maxTokens.flatMap { cap in
+            guard cap > 0 else { return nil }
+            return model.maxTokens > 0 ? min(cap, model.maxTokens) : cap
+        }
         var config = AgentLoopConfig(
             model: model,
+            maxTokens: effectiveMaxTokens,
             reasoning: reasoning,
             transport: transport,
             sessionId: sessionId,
