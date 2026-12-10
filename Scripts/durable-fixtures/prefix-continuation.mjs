@@ -6,7 +6,7 @@ import { sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
-export const fixtureBackends = process.argv.includes('--v180') ? ['sqlite', 'prefix', 'jsonl'] : ['sqlite', 'jsonl'];
+export const fixtureBackends = (process.argv.includes('--v190') || process.argv.includes('--v180')) ? ['sqlite', 'prefix', 'jsonl'] : ['sqlite', 'jsonl'];
 export const sqliteOptions = backend => backend === 'prefix' ? { prefix: 'pi_' } : {};
 
 export function prefixLegacyCopy(path) {

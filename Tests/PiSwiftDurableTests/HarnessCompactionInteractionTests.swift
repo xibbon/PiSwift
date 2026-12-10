@@ -173,14 +173,25 @@ func interactionBlockingRun(_ chat: CompactionChat) async throws -> (Submission,
     }
     // Upstream :1492; H9 events adapted to fresh pi.live snapshots.
     @Test func retryStatusIsVisibleToLateReaderAndRemovedOnAbort() async throws {
-        let chat = try await compactionOpen(); try await compactionHistory(chat)
+        let clock = TestClock(now: 900)
+        let chat = try await compactionOpen(clock: clock); try await compactionHistory(chat)
         chat.setup.updateSettings { $0.retry = .init(enabled: true, maxRetries: 2, baseDelayMs: 60_000) }
-        chat.script.appendSummary([.message(compactionFailure("overloaded"))])
+        chat.script.appendSummary([.factory { _, _, _, _ in
+            // v1.9.0 compaction.ts:193–204 samples the clock after the provider responds.
+            clock.advance(by: 100)
+            return compactionFailure("overloaded")
+        }])
         let id = try await chat.root.compact(context: .background)
         try await eventually { try await compactionLive(chat).compactions?.first?.retry != nil }
         let status = try #require(await compactionLive(chat).compactions?.first)
         #expect(status.taskId == id && status.reason == .manual && !status.blocking && status.attempt == 1)
-        #expect(status.retry?.error == "overloaded" && status.retry?.at == 61000)
+        // v1.9.0 harness-compaction.test.ts:1590–1596. The decision and the sleep use the same deadline.
+        #expect(status.retry == .init(from: 1_000, at: 61_000, error: "overloaded"))
+        let record = try #require(await chat.harness.getTask(id: id, context: .background))
+        guard case .sleeping(let checkpoint, let until, _) = record.state else {
+            throw TaskDefinitionError("Expected sleeping compaction retry")
+        }
+        #expect(checkpoint["until"] == 61_000 && until == 61_000)
         _ = try await chat.harness.abortTask(id: id, context: .background)
         #expect(try await compactionOutcome(chat, id).status == "aborted")
         #expect(try await compactionLive(chat).compactions == nil)

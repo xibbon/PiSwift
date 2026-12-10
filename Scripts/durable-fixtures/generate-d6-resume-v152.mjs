@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { schema3, schema3Tag, schema3Version, schema3Mirror } from './continuation-tag.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -16,14 +16,13 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(child.status ?? 1);
 }
 const check = process.argv.includes('--check');
-const v180 = process.argv.includes('--v180');
 const v160 = process.argv.includes('--v160');
-const continuationTag = v180 ? 'v1.8.0' : 'v1.6.0';
-const continuationVersion = v180 ? 'v180' : 'v160';
+const continuationTag = schema3 ? schema3Tag : 'v1.6.0';
+const continuationVersion = schema3 ? schema3Version : 'v160';
 const output = fileURLToPath(new URL('./d6-resume-v152/', import.meta.url));
 const oracleOutput = fileURLToPath(new URL(`./d6-resume-${continuationVersion}/manifest.json`, import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-d6-resume-'));
-const source = await (v180 ? mirrorV180 : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const source = await (schema3 ? schema3Mirror : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
 const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
 const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -217,7 +216,7 @@ async function resume(backend, path, scenario, ids, rootId) {
 }
 
 try {
-  if (v160 || v180) {
+  if (v160 || schema3) {
     const reverse = process.argv.indexOf('--resume-swift');
     if (reverse >= 0) {
       const name = process.argv[reverse + 1], path = process.argv[reverse + 2];

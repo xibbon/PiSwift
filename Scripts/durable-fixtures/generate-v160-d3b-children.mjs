@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV160, upstreamTag } from './mirror-v160.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { schema3, schema3Mirror, schema3Tag } from './continuation-tag.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -193,11 +194,10 @@ async function runtime(source, modern) {
   return { run, snapshot };
 }
 
-const reader = await mirrorV180();
-const v180 = process.argv.includes('--v180');
-const reference = v180 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const reader = await (schema3 ? schema3Mirror() : mirrorV190());
+const reference = schema3 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 try {
-  const { run, snapshot } = await runtime(reference, v180);
+  const { run, snapshot } = await runtime(reference, schema3);
   const current = await runtime(reader, true);
   const plan = [];
   const checks = [];
@@ -247,7 +247,7 @@ try {
     equal(await current.snapshot(swiftPark), settled, `${label}: tag continued the Swift file`);
     equal(await current.snapshot(tagPark), settled, `${label}: Swift continued the tag file`);
   }
-  console.log(`D3b child fixtures passed: ${process.argv.includes('--v180') ? 'v1.8.0' : upstreamTag} seed and v1.8.0 reader with Swift, three scenarios both ways on SQLite and JSONL.`);
+  console.log(`D3b child fixtures passed: ${schema3 ? schema3Tag : upstreamTag} seed and ${schema3 ? schema3Tag : 'v1.9.0'} reader with Swift, three scenarios both ways on SQLite and JSONL.`);
 } finally {
   await reference.close();
   await reader.close();

@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { mirrorV160, upstreamTag } from './mirror-v160.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { schema3, schema3Mirror, schema3Tag } from './continuation-tag.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -125,9 +126,8 @@ async function runtime(source) {
   return { step, snapshot };
 }
 
-const reader = await mirrorV180();
-const v180 = process.argv.includes('--v180');
-const reference = v180 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const reader = await (schema3 ? schema3Mirror() : mirrorV190());
+const reference = schema3 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 try {
   const { step, snapshot } = await runtime(reference);
   const current = await runtime(reader);
@@ -158,7 +158,7 @@ try {
     assert.deepEqual(await current.snapshot(swiftPark), finished, `${swiftPark.backend}: Swift to TS gate`);
     assert.deepEqual(await current.snapshot(swiftFinish), finished, `${swiftPark.backend}: TS to Swift gate`);
   }
-  console.log(`D4 gate passed: ${process.argv.includes('--v180') ? 'v1.8.0' : upstreamTag} seed and v1.8.0 reader with Swift, both directions on SQLite and JSONL.`);
+  console.log(`D4 gate passed: ${schema3 ? schema3Tag : upstreamTag} seed and ${schema3 ? schema3Tag : 'v1.9.0'} reader with Swift, both directions on SQLite and JSONL.`);
 } finally {
   await reference.close();
   await reader.close();

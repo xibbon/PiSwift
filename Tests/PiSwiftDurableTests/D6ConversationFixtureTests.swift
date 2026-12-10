@@ -16,15 +16,16 @@ struct D6ConversationFixtureTests {
     private var fixture: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-            // v1.8.0: generate-d6-conversations-v152.mjs --v180 runs the
+            // v1.9.0 live.ts:207: generate-d6-conversations-v152.mjs --v190 runs the
             // same scripts with tool.ts:159 and generation.ts:188 versions.
-            .appendingPathComponent("Scripts/durable-fixtures/d6-conversations-v180.json")
+            .appendingPathComponent("Scripts/durable-fixtures/d6-conversations-v190.json")
     }
 
     private var taggedAtomicFixture: URL {
         let directory = fixture.deletingLastPathComponent()
         switch ProcessInfo.processInfo.environment["PISWIFT_D12_TAGGED_ATOMIC_TAG"] {
         case "v1.5.2": return directory.appendingPathComponent("d6-conversations-v152.json")
+        case "v1.8.0": return directory.appendingPathComponent("d6-conversations-v180.json")
         case "v1.6.0": return directory.appendingPathComponent("d6-conversations-v160.json")
         default: return fixture
         }

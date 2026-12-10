@@ -41,6 +41,22 @@ or document family key must be nonempty and free of NUL. Omit the request ID if 
 submission has none. An invalid identity in a guarded read throws `StorageRequestError`.
 Correct the input and use the same Session.
 
+## Upgrade a shared store to live document version 4
+
+Before you upgrade, save a copy of the SQLite database or the complete JSONL directory.
+Upgrade every reader and writer of a shared store before the first version 4 write.
+A typed read migrates a version 1, 2, or 3 `pi.live` document in memory. A transaction
+that opens a draft of the document writes a version 4 base, even if the draft has no edits.
+A v1.8 reader that accesses this document through its token gets
+`Document <id> (pi.live) has newer version 4 than 3`. Use the saved copy for rollback.
+
+For a pending generation or compaction, read `retry.from` and `retry.at` in harness
+clock milliseconds. The first value gives the time when the harness scheduled the
+retry. The second gives its deadline. Equal endpoints indicate an unknown start.
+Use the deadline to show when the next attempt is due. For new retry values, call
+`LiveRetry(from:at:error:)`. The deprecated `init(at:error:)` uses the deadline as
+the start, as does a raw decoder that reads an old retry without `from`.
+
 ## Quick Start
 
 Use `FakeDurableModels` from PiSwiftDurableTesting for deterministic tests.

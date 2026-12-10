@@ -47,14 +47,29 @@ public struct RunFailure: Sendable, Equatable, Codable {
         self.taskId = taskId; self.inputs = inputs; self.reason = reason; self.detail = detail; self.first = first
     }
 }
-/// The scheduled retry time and last request error.
+/// The scheduled retry interval and last request error.
 public struct LiveRetry: Sendable, Equatable, Codable {
-    /// The inclusive history boundary or scheduled time for this value.
+    /// The harness clock time, in milliseconds, when the retry was scheduled.
+    /// A retry with an unknown start uses its deadline.
+    public var from: Int64
+    /// The deadline for the next attempt, in harness clock milliseconds.
     public var at: Int64
-    /// The saved error message or structured task failure.
+    /// The error message from the last attempt.
     public var error: String
-    /// Records the next retry time and last request error.
-    public init(at: Int64, error: String) { self.at = at; self.error = error }
+    public init(from: Int64, at: Int64, error: String) {
+        self.from = from
+        self.at = at
+        self.error = error
+    }
+    @available(*, deprecated, message: "Use init(from:at:error:). Use the deadline for an unknown start.")
+    public init(at: Int64, error: String) { self.init(from: at, at: at, error: error) }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        at = try container.decode(Int64.self, forKey: .at)
+        from = container.contains(.from) ? try container.decode(Int64.self, forKey: .from) : at
+        error = try container.decode(String.self, forKey: .error)
+    }
 }
 /// The next poll time for a deferred model request.
 public struct LiveDeferred: Sendable, Equatable, Codable {
@@ -238,7 +253,7 @@ public struct CompactionStatus: Sendable, Equatable, Codable {
     public var taskId: TaskID
     /// The saved cause of cancellation, unanswered input, or compaction.
     public var reason: CompactionReason
-    /// The stored v2/v3 name of the compaction cause.
+    /// The stored name of the compaction cause since version 2.
     public var trigger: CompactionReason { get { reason } set { reason = newValue } }
     /// Whether the generation must wait for this compaction.
     public var blocking: Bool
@@ -272,7 +287,7 @@ public struct CompactionFailure: Sendable, Equatable, Codable {
     public var taskId: TaskID
     /// The cause of the compaction.
     public var reason: CompactionReason
-    /// The stored v2/v3 name of the compaction cause.
+    /// The stored name of the compaction cause since version 2.
     public var trigger: CompactionReason { get { reason } set { reason = newValue } }
     /// The error message or reason the scheduler orphaned the task.
     public var error: String
@@ -314,30 +329,44 @@ public struct LiveState: Sendable, Equatable, Codable {
     }
 }
 /// The typed token for the built-in live conversation document.
-public let LiveDoc = try! ConversationDocToken<LiveState>(kind: "pi.live", version: 3, fork: .initial,
+public let LiveDoc = try! ConversationDocToken<LiveState>(kind: "pi.live", version: 4, fork: .initial,
     initial: { LiveState() }, migrate: { value, _ in migrateLiveState(value) }, checkpointWhen: { value, _, _ in
         value["generation"] == nil &&
         !(value["tools"]?.arrayValue ?? []).contains { $0.objectValue?["status"] == .string("running") } &&
         !(value["nestedTools"]?.arrayValue ?? []).contains { $0.objectValue?["status"] == .string("running") }
     })
 
-/// Ports `LiveDoc.migrate` at v1.5.2 live.ts:205-213. The tagged function applies the same transform to v1 and v2.
+/// Migrates a live document from versions 1 through 3.
 public func migrateLiveState(_ value: JSONObject) -> JSONObject {
     var live = value
     if case .object(var run)? = live["run"] {
         if case .number = run["turns"] { } else { run["turns"] = 0 }
         live["run"] = .object(run)
     }
+    if case .object(let generation)? = live["generation"] {
+        live["generation"] = .object(startRetry(generation))
+    }
     if case .array(let items)? = live["compactions"] {
         live["compactions"] = .array(items.map { item in
             guard case .object(let object) = item else { return item }
-            return .object(renameReason(object))
+            return .object(startRetry(renameReason(object)))
         })
     }
     if case .object(let failure)? = live["compactionFailure"] {
         live["compactionFailure"] = .object(renameReason(failure))
     }
     return live
+}
+
+/// Matches the member order of `{ from: retry.at, ...retry }` in v1.9.0 live.ts:254.
+private func startRetry(_ value: JSONObject) -> JSONObject {
+    guard case .object(let retry)? = value["retry"] else { return value }
+    var fields: JSONObject = [:]
+    fields["from"] = retry["from"] ?? retry["at"]
+    for (key, field) in retry { fields[key] = field }
+    var result = value
+    result["retry"] = .object(fields)
+    return result
 }
 
 /// Ports `renameReason` at v1.5.2 live.ts:227-229.

@@ -173,7 +173,8 @@ struct CodemodeWarningFileTests {
             try await resume(item)
             try await export(item, writes: item.stage == "legacy" ? clean : modern)
         }
-        try tagged("--verify-codemode", directory: directory)
+        // v1.9.0 live.ts:207. Fresh Swift files store pi.live version 4.
+        try tagged("--verify-codemode-v190", directory: directory)
     }
 }
 #endif

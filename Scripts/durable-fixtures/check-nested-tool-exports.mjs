@@ -1,10 +1,10 @@
-// Build the tests first. Read Swift files with the unmodified v1.8.0 adapters.
+// Build the tests first. Read Swift files with the unmodified v1.9.0 adapters.
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 import { readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -12,7 +12,7 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(run.status ?? 1);
 }
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-nested-tool-exports-'));
-const source = await mirrorV180();
+const source = await mirrorV190();
 try {
   const sqlitePath = join(temporary, 'swift.sqlite');
   const jsonlPath = join(temporary, 'swift-jsonl');
@@ -41,7 +41,7 @@ try {
     finally { await jsonl.close(context); }
   }
   const checkpointReads = checkpoints.reduce((count, step) => count + step.reads.length, 0);
-  console.log(`Upstream v1.8.0 reads match Swift nested tool exports: ${reads.length} final reads and ${checkpointReads} checkpoint reads for each of SQLite and JSONL.`);
+  console.log(`Upstream v1.9.0 reads match Swift nested tool exports: ${reads.length} final reads and ${checkpointReads} checkpoint reads for each of SQLite and JSONL.`);
 } finally {
   await source.close();
   await rm(temporary, { recursive: true, force: true });

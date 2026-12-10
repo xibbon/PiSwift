@@ -8,14 +8,17 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV152 } from './mirror-v152.mjs';
 
+import { mirrorV190 } from './mirror-v190.mjs';
+
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
     ['--experimental-strip-types', fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit' });
   process.exit(child.status ?? 1);
 }
+const v190 = process.argv.includes('--v190');
 const check = process.argv.includes('--check');
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const output = fileURLToPath(new URL('./d12-harness-streams-v152.json', import.meta.url));
+const output = fileURLToPath(new URL(v190 ? './d12-harness-streams-v190.json' : './d12-harness-streams-v152.json', import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-d12-streams-'));
 let source;
 const oldDateNow = Date.now, oldMathRandom = Math.random, oldGetRandomValues = crypto.getRandomValues;
@@ -43,7 +46,7 @@ function difference(actual, expected, path = '$') {
   return `${path}: ${JSON.stringify(actual)} != ${JSON.stringify(expected)}`;
 }
 try {
-  source = await mirrorV152({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+  source = await (v190 ? mirrorV190 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
   const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -165,7 +168,7 @@ try {
     if (mismatch) throw new Error(`${scenario} tagged storage: ${mismatch}`);
     cases[scenario] = sqlite;
   }
-  const serialized = JSON.stringify({ tag: 'v1.5.2', clock, cases }) + '\n';
+  const serialized = JSON.stringify({ tag: v190 ? 'v1.9.0' : 'v1.5.2', clock, cases }) + '\n';
   if (check) {
     if (await readFile(output, 'utf8') !== serialized) throw new Error('Harness stream fixture differs');
     const child = spawnSync('swift', ['test', '--skip-build', '--filter', 'D12HarnessStreamTests'], {

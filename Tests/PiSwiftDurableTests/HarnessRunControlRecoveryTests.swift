@@ -146,7 +146,7 @@ private func h6Reacquire(_ harness: Harness, _ id: SubmissionID) async throws ->
         try await opened.harness.close(context: .background)
     }
 
-    // Upstream v1.4.0 harness-generation-recovery.test.ts:186.
+    // v1.9.0 harness-generation-recovery.test.ts:167, “resumes a retry backoff after reopen”.
     @Test func retryBackoffResumesAtStoredDeadline() async throws {
         let path = try h6RecoveryPath()
         defer { try? FileManager.default.removeItem(at: path.deletingLastPathComponent()) }
@@ -168,6 +168,15 @@ private func h6Reacquire(_ harness: Harness, _ id: SubmissionID) async throws ->
         let checkpoint = try raw.decode(GenerationCheckpoint.self)
         #expect(until == 61_000)
         #expect(checkpoint.phase == .retry && checkpoint.until == 61000 && checkpoint.attempt == 1)
+        // v1.9.0 harness-generation-recovery.test.ts:193–202. An early wake keeps the same interval.
+        try opened.harness.resume()
+        let reopened = opened.harness
+        try await eventually { reopened.wake() == HarnessWake(active: false, at: 61_000) }
+        #expect(retained.models.state().callCount == 1)
+        let first = try #require(await allEntries(opened.root).first?.id)
+        let live = try await reopened.snapshot(LiveDoc, conversationId: rootId, context: .background)
+        #expect(live == LiveState(run: .init(taskId: taskId, inputs: [submitted.id], first: first),
+            generation: .init(attempt: 1, retry: .init(from: 1_000, at: 61_000, error: "503 Service Unavailable"))))
         clock.advance(by: 60000)
         #expect(try await h6Reacquire(opened.harness, submitted.id).wait(context: .background).status == "done")
         #expect(try await allEntries(opened.root).map(\.kind) == ["pi.user", "pi.assistant", "pi.assistant"])

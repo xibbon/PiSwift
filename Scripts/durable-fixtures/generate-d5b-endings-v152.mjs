@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { fixFixtureTiming, schema3, schema3Tag, schema3Version, schema3Mirror } from './continuation-tag.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -18,16 +18,15 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(child.status ?? 1);
 }
 const check = process.argv.includes('--check');
-const v180 = process.argv.includes('--v180');
 const v160 = process.argv.includes('--v160');
-const continuationTag = v180 ? 'v1.8.0' : 'v1.6.0';
-const readerTag = v160 || v180 ? continuationTag : upstreamTag;
-const continuationVersion = v180 ? 'v180' : 'v160';
-const output = fileURLToPath(new URL((v160 || v180) ? `./d5b-endings-${continuationVersion}/` : './d5b-endings-v152/', import.meta.url));
+const continuationTag = schema3 ? schema3Tag : 'v1.6.0';
+const readerTag = v160 || schema3 ? continuationTag : upstreamTag;
+const continuationVersion = schema3 ? schema3Version : 'v160';
+const output = fileURLToPath(new URL((v160 || schema3) ? `./d5b-endings-${continuationVersion}/` : './d5b-endings-v152/', import.meta.url));
 const oldOutput = fileURLToPath(new URL('./d5b-endings-v152/', import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-d5b-endings-'));
 const swiftSeeds = join(temporary, 'swift-seeds');
-const source = await (v180 ? mirrorV180 : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const source = await (schema3 ? schema3Mirror : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
 const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
 const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -43,8 +42,7 @@ const { openNodeSqliteStorage } = await source.import('packages/durable/src/stor
 const { openNodeJsonlStorage } = await source.import('packages/durable/src/storage/jsonl/node.ts');
 const clock = 1700000000000;
 const json = value => value === undefined ? null : JSON.parse(JSON.stringify(value));
-const oldDateNow = Date.now;
-Date.now = () => clock;
+const restoreTiming = fixFixtureTiming(() => clock);
 
 async function storage(kind, path) {
   return kind === 'sqlite' ? openContinuationSqlite(openNodeSqliteStorage, path) : openNodeJsonlStorage(path, context);
@@ -192,7 +190,7 @@ async function generateContinuations() {
     const path = join(temporary, `v160-${name}${kind === 'sqlite' ? '.sqlite' : ''}`);
     if (kind === 'sqlite') await writeFile(path, gunzipSync(await readFile(input)));
     else await copy(kind, input, path);
-    if (v180 && check) {
+    if (schema3 && check) {
       const seed = join(swiftSeeds, name);
       await mkdir(seed, { recursive: true });
       await copy(kind, path, join(seed, kind === 'sqlite' ? 'pre.sqlite' : 'pre'));
@@ -216,7 +214,7 @@ async function generateContinuations() {
   const serialized = JSON.stringify(manifest) + '\n';
   if (check) {
     if (await readFile(join(output, 'manifest.json'), 'utf8') !== serialized) throw new Error('Tagged endings manifest differs');
-    if (v180) await checkSwiftExport(manifest);
+    if (schema3) await checkSwiftExport(manifest);
   } else {
     await mkdir(output, { recursive: true });
     await writeFile(join(output, 'manifest.json'), serialized);
@@ -241,8 +239,8 @@ async function addFutureOrphan(manifest) {
     }, context);
     const pre = await snapshot(store, oldCase.rootId);
     await session.close(context);
-    const dest = v180 ? fileURLToPath(new URL(`./d5b-endings-v160/${name}`, import.meta.url)) : join(output, name);
-    if (check || v180) {
+    const dest = schema3 ? fileURLToPath(new URL(`./d5b-endings-v160/${name}`, import.meta.url)) : join(output, name);
+    if (check || schema3) {
       const saved = join(dest, kind === 'sqlite' ? 'pre.sqlite.gz' : 'pre');
       const copyPath = join(temporary, `v160-check-${name}${kind === 'sqlite' ? '.sqlite' : ''}`);
       if (kind === 'sqlite') await writeFile(copyPath, gunzipSync(await readFile(saved)));
@@ -287,7 +285,7 @@ try {
     const after = await resume(kind, copied, saved.ids, saved.rootId, saved.ending);
     if (!isDeepStrictEqual(after, saved.post)) throw new Error(`${name} Swift pre resumes differently under ${readerTag}`);
     console.log(`Swift ${name} pre file resumes under ${readerTag} to the tagged final records.`);
-  } else if (v160 || v180) {
+  } else if (v160 || schema3) {
     await generateContinuations();
   } else {
   const manifest = { tag: upstreamTag, clock, normalization: 'pi.provider.sessionId only', cases: {} };
@@ -335,7 +333,7 @@ try {
   console.log(`D5b tagged endings ${check ? 'match' : 'written'}: 12 endings, SQLite and JSONL.`);
   }
 } finally {
-  Date.now = oldDateNow;
+  restoreTiming();
   await source.close();
   await rm(temporary, { recursive: true, force: true });
 }

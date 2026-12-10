@@ -73,7 +73,10 @@ struct D5bPlainByteProbeTests {
             // commit is held and folded into the next stored commit. All other bytes keep the D5b diff.
             var prior = try #require(before.arrayValue)
             prior.remove(at: 9); prior.remove(at: 4)
+            // v1.9.0 live.ts:207 writes version 4 on each live base.
             #expect(Set(changedPaths(.array(prior), current)) == Set([
+                "$[0][1].content.version", "$[1][3].content.version", "$[4][3].content.version",
+                "$[5][3].content.version", "$[8][3].content.version",
                 "$[1][3].content.value.run.first", "$[4][0].value.model[0].thinkingLevel",
                 "$[5][3].content.value.run.first", "$[8][0].value.model[0].thinkingLevel",
                 "$[1][2].value.version", "$[2][0].value.version", "$[3][0].value.version", "$[4][2].value.version",

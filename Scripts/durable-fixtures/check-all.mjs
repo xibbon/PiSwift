@@ -22,7 +22,7 @@ for (const name of names) {
   // This two-language chain must use the current tag after Swift's built-ins advance.
   // Its original v1.5.2 mode remains available on the generator itself.
   const args = name === 'generate-d12-migration-chains-v152.mjs'
-    ? ['--experimental-strip-types', path, '--v180', '--check']
+    ? ['--experimental-strip-types', path, '--v190', '--check']
     : ['--experimental-strip-types', path, '--check'];
   run(name, process.execPath, args);
 }
@@ -38,6 +38,11 @@ for (const name of ['generate-v152-fixtures.mjs', 'generate-d5b-phase-v152.mjs',
   run(`${name} --v160`, process.execPath, ['--experimental-strip-types',
     fileURLToPath(new URL(name, import.meta.url)), '--v160', '--check']);
 }
+for (const name of ['generate-d5b-conversations-v152.mjs', 'generate-d12-harness-streams-v152.mjs',
+  'generate-d12-codemode-image-v152.mjs']) {
+  run(`${name} --v190`, process.execPath, ['--experimental-strip-types',
+    fileURLToPath(new URL(name, import.meta.url)), '--v190', '--check']);
+}
 // Repeat the current continuation with a real pi_ namespace on each SQLite file.
 const restartDrivers = ['d5b-phase', 'd5b-reverse', 'd5b-restart-round1', 'd5b-endings',
   'd6-resume', 'd6-conversations', 'restart-endings', 'd7-deferred'];
@@ -45,15 +50,15 @@ const prefixEnvironment = { env: { ...process.env, PI_DU2_PREFIX: '1' } };
 for (const driver of restartDrivers) {
   const name = `generate-${driver}-v152.mjs`;
   const args = ['--experimental-strip-types', fileURLToPath(new URL(name, import.meta.url)), '--check'];
-  run(`${name} --v180`, process.execPath, [...args, '--v180']);
-  run(`${name} --v180 (prefixed)`, process.execPath, [...args, '--v180'], prefixEnvironment);
+  run(`${name} --v190`, process.execPath, [...args, '--v190']);
+  run(`${name} --v190 (prefixed)`, process.execPath, [...args, '--v190'], prefixEnvironment);
 
 }
 for (const driver of ['v160-signals', 'v160-tool-parks', 'v160-d3b-children',
   'v160-d4-gate', 'v160-d4-input', 'v160-d5-hooks', 'v170-signal-usage']) {
   const name = `generate-${driver}.mjs`;
-  run(`${name} --v180`, process.execPath, ['--experimental-strip-types',
-    fileURLToPath(new URL(name, import.meta.url)), '--v180', '--check']);
+  run(`${name} --v190`, process.execPath, ['--experimental-strip-types',
+    fileURLToPath(new URL(name, import.meta.url)), '--v190', '--check']);
 }
 for (const name of ['retrySleep', 'pollSleep', 'legacyRunningRetry']) {
   run(`generate-v152-resume-oracle.mjs --v160 --case ${name}`, process.execPath,
@@ -80,7 +85,7 @@ for (const name of chordNames) {
 // cross-language fixture in the same result. The full durable suite is still
 // run separately by the release proof command.
 const suites = [
-  'D1SqliteMigrationTests', 'DU2SqliteMigrationTests', 'Schema3CrossLanguageTests', 'CodemodeWarningFileTests',
+  'LiveRetryFileTests', 'D1SqliteMigrationTests', 'DU2SqliteMigrationTests', 'Schema3CrossLanguageTests', 'CodemodeWarningFileTests',
   'D3aBaselineProbeTests.sequentialBytes', 'SqliteStorageTests', 'SqliteFacadeTests',
   'D2SignalFixtureTests', 'D3aToolParkFixtureTests', 'D3bCrossLanguageFixtureTests', 'D5HookFixtureTests',
   'SharedFileCloseoutTests', 'D4SharedFileCloseoutTests', 'D4SharedFileResumeTests',
@@ -119,15 +124,18 @@ const rows = [
   ['JSONL first sidecar and first append after reclaim', 'FILE',
     'N/A (JSONL format)', 'N/A (JSONL format)', 'N/A (JSONL format)', 'N/A (JSONL format)',
     'DU2 markers and sidecar records', 'DU2 markers and sidecar records'],
+  ...['v3 generation retry', 'v3 compaction retry', 'new v4 retry'].map(feature =>
+    [feature, 'FILE', 'LiveRetryFileTests', 'LiveRetryFileTests', 'LiveRetryFileTests pi_',
+      'LiveRetryFileTests pi_', 'LiveRetryFileTests', 'LiveRetryFileTests']),
   ['B4 batch and torn cut', 'FILE', 'D2', 'D2', 'D2', 'D2', 'D2', 'D2'],
   ['v1.6.0 signal sleep, delivery, and expiry', 'FILE', 'D2 parked, early delivery, expiry',
-    'D2 parked', 'prefixed v1.8 continuation', 'prefixed v1.8 continuation', 'D2 parked, early delivery, expiry', 'D2 parked'],
+    'D2 parked', 'prefixed v1.9 continuation', 'prefixed v1.9 continuation', 'D2 parked, early delivery, expiry', 'D2 parked'],
   ['v1.7.0 SignalState task result and continuation', 'FILE', 'DV3', 'DV3', 'DV3 pi_', 'DV3 pi_', 'DV3', 'DV3'],
   ['v1.7.0 pi.usage imageOutput and cost.totalFromProvider', 'FILE', 'DV3', 'DV3', 'DV3 pi_', 'DV3 pi_', 'DV3', 'DV3'],
   ['v1.6.0 tool parks, any wait, cancel, and duration across reopen', 'FILE', 'D3a all four cases',
-    'D3a all four cases', 'prefixed v1.8 continuation', 'prefixed v1.8 continuation', 'D3a all four cases', 'D3a all four cases'],
+    'D3a all four cases', 'prefixed v1.9 continuation', 'prefixed v1.9 continuation', 'D3a all four cases', 'D3a all four cases'],
   ['v1.6.0 keyed nested calls, notify settlement, and parked-child restart', 'FILE', 'D3b three cases',
-    'D3b three cases', 'prefixed v1.8 continuation', 'prefixed v1.8 continuation', 'D3b three cases', 'D3b three cases'],
+    'D3b three cases', 'prefixed v1.9 continuation', 'prefixed v1.9 continuation', 'D3b three cases', 'D3b three cases'],
   ['v1.6.0 beforeTool gated call', 'FILE', 'D4 gate', 'D4 gate', 'D4 gate pi_', 'D4 gate pi_', 'D4 gate', 'D4 gate'],
   ['v1.6.0 kept input after abort', 'FILE', 'D4 kept input', 'D4 kept input', 'D4 kept input pi_', 'D4 kept input pi_', 'D4 kept input', 'D4 kept input'],
   ['B5 live read-only refresh', 'FILE', 'D12', 'D12', 'D12', 'D12', 'D9', 'D9'],

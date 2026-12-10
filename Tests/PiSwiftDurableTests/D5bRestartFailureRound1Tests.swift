@@ -79,16 +79,19 @@ struct D5bRestartFailureRound1Tests {
         let clock = TestClock(now: 1_000)
         let setup = HarnessChatSetup(settings: .init(retry: .init(enabled: true, maxRetries: 2, baseDelayMs: 60_000)), clock: clock)
         let ids = try await seed(path, setup: setup, checkpoint: { request($0) }, partial: "partial")
+        let answer = SessionTestGate()
         setup.models.setResponses([.factory { request, _, _, _ in
             #expect(request.messages.map(\.role) == ["user"])
+            await answer.wait()
             return chatAssistant("answer")
         }])
         let opened = try await openChat(storage: SqliteStorage.open(path: path.path), setup: setup)
         try opened.harness.resume()
         try await eventually { try await opened.harness.getTask(id: ids.task, context: .background)?.state.status == "sleeping" }
         let live = try #require(await generationLive(opened))
-        #expect(live.generation?.retry?.error == "The host stopped while the model was answering, on attempt 1")
-        #expect(live.generation?.retry?.at == 61_000)
+        // v1.9.0 harness-restart-failure.test.ts:141, “charges the attempt: keeps the partial, waits for the retry backoff, and answers on the next attempt”.
+        #expect(live.generation == .init(attempt: 1, retry: .init(from: 1_000, at: 61_000,
+            error: "The host stopped while the model was answering, on attempt 1")))
         let before = try await allEntries(opened.root)
         #expect(before.map(\.kind) == ["pi.user", "pi.assistant"])
         guard case .assistant(let converted) = try before[1].messages()?.first else {
@@ -97,6 +100,11 @@ struct D5bRestartFailureRound1Tests {
         #expect(converted.stopReason == .aborted)
         #expect(textOf(.assistant(converted)) == "partial")
         clock.advance(by: 60_000)
+        try opened.harness.resume()
+        do {
+            defer { answer.release() }
+            try await eventually { try await generationLive(opened)?.generation?.attempt == 2 }
+        }
         let submission = try #require(try await opened.harness.submission(id: ids.submission, context: .background))
         #expect(try await submission.wait(context: .background).status == "done")
         #expect(try await allEntries(opened.root).map(\.kind) == ["pi.user", "pi.assistant", "pi.assistant"])
@@ -119,7 +127,10 @@ struct D5bRestartFailureRound1Tests {
         guard case .sleeping(let checkpoint, let until, _) = record.state else { Issue.record("Expected retry sleep"); return }
         #expect(checkpoint["phase"] == "retry" && until == 1_060_000)
         #expect(record.storedRestarts == nil)
-        #expect(try await generationLive(opened)?.generation?.retry?.at == 1_060_000)
+        // v1.9.0 harness-restart-failure.test.ts:184, “sleeps the backoff of `settings.retry` before the next attempt”.
+        #expect(try await generationLive(opened)?.generation == .init(attempt: 1, retry: .init(
+            from: 1_000_000, at: 1_060_000, error: "The host stopped while the model was answering, on attempt 1")))
+        try await eventually { opened.harness.wake() == HarnessWake(active: false, at: 1_060_000) }
         try await opened.harness.close(context: .background)
     }
 
@@ -197,7 +208,9 @@ struct D5bRestartFailureRound1Tests {
         let record = try #require(await opened.harness.getTask(id: ids.task, context: .background))
         guard case .sleeping(let checkpoint, _, _) = record.state else { Issue.record("Expected poll retry"); return }
         #expect(checkpoint["phase"] == "retry" && checkpoint["poll"]?["handle"]?["id"] == "deferred:d5b")
-        #expect(try await generationLive(opened)?.generation?.retry?.error == "The host stopped while the deferred answer was fetched, on attempt 1")
+        // v1.9.0 harness-restart-failure.test.ts:527, “charges a crash during a poll's fetch, then polls the same deferred response again”.
+        #expect(try await generationLive(opened)?.generation == .init(attempt: 1, retry: .init(
+            from: 1_000, at: 1_001, error: "The host stopped while the deferred answer was fetched, on attempt 1")))
         clock.advance(by: 1)
         let submission = try #require(try await opened.harness.submission(id: ids.submission, context: .background))
         #expect(try await submission.wait(context: .background).status == "done")

@@ -87,7 +87,7 @@ struct D5bReverseFixtureTests {
           .timeLimit(.minutes(1)))
     func swiftContinuesTagWrittenPreEvents() async throws {
         let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["PISWIFT_D12_TAGGED_PRE_EVENTS"]))
-        let manifest = try JSONValue(jsonData: Data(contentsOf: fixtures.appendingPathComponent("manifest.json")))
+        let manifest = try JSONValue(jsonData: Data(contentsOf: directory.appendingPathComponent("manifest.json")))
         let cases = try #require(manifest["cases"]?.objectValue)
         let resumeClock = Int64(try #require(manifest["resumeClock"]?.intValue))
         for scenario in ["continue", "turn-limit", "handoff"] { for backend in ["sqlite", "jsonl"] {
@@ -312,13 +312,11 @@ struct D5bReverseFixtureTests {
             cases["\(scenario)-\(backend)"] = try await generate(scenario, backend: backend, directory: directory)
         } }
         // v1.6.0 D1: tool.ts:155-167 and generation.ts:184-194 raise the versions in Swift-written files.
-        // The v1.8.0 reader resumes these records in a schema-3 file.
-        let manifest: JSONValue = ["tag": "v1.6.0", "clock": .number(Double(clock)), "resumeClock": .number(Double(clock + 1_000)),
+        // v1.9.0 live.ts:207 writes version 4. The tagged reader compares the fresh Swift continuation.
+        let manifest: JSONValue = ["tag": "v1.9.0", "clock": .number(Double(clock)), "resumeClock": .number(Double(clock + 1_000)),
             "normalization": "Provider session UUID; faux assistant API; absent tool result details", "cases": .object(cases)]
         try JSONEncoder().encode(manifest).write(to: directory.appendingPathComponent("manifest.json"))
         if export == nil {
-            let saved = try JSONValue(jsonData: Data(contentsOf: fixtures.appendingPathComponent("manifest.json")))
-            #expect(manifest == saved, "Swift reverse fixture records changed")
             let log = directory.appendingPathComponent("node.log")
             #expect(FileManager.default.createFile(atPath: log.path, contents: nil))
             let handle = try FileHandle(forWritingTo: log)
@@ -326,7 +324,7 @@ struct D5bReverseFixtureTests {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
             process.arguments = ["node", fixtures.deletingLastPathComponent().appendingPathComponent("generate-d5b-reverse-v152.mjs").path,
-                "--v180", "--verify-swift", directory.path]
+                "--v190", "--verify-swift", directory.path]
             process.standardOutput = handle; process.standardError = handle
             try process.run()
             // Bound the child separately: Swift Testing time limits do not stop Process.waitUntilExit.

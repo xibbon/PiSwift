@@ -19,7 +19,8 @@ struct D12HarnessStreamTests {
     }
     private var fixture: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Scripts/durable-fixtures/d12-harness-streams-v152.json")
+            // v1.9.0 live.ts:207 changes the version on each stored live write.
+            .deletingLastPathComponent().appendingPathComponent("Scripts/durable-fixtures/d12-harness-streams-v190.json")
     }
     private func difference(_ actual: JSONValue, _ expected: JSONValue, path: String = "$") -> String? {
         if actual == expected { return nil }

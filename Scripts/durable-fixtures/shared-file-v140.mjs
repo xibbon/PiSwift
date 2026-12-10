@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { mirror } from './mirror.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 import { mirrorV170 } from './mirror-v170.mjs';
 import { readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
@@ -15,7 +15,7 @@ const fixtures = fileURLToPath(new URL('../../Tests/PiSwiftDurableTests/Fixtures
 const load = async name => JSON.parse(await readFile(join(fixtures, name), 'utf8'));
 const prefix = backend === 'prefix' ? 'pi_' : '';
 const current = mode.startsWith('verify-') || mode === 'prepare-migration';
-const source = current ? await mirrorV180() : await mirror({ tag: 'v1.4.0' });
+const source = current ? await mirrorV190() : await mirror({ tag: 'v1.4.0' });
 try {
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { MemoryStorage } = await source.import('packages/durable/src/storage/memory.ts');
@@ -204,7 +204,7 @@ try {
     }
     finally { await sleepStorage.close(context); }
     await writeFile(join(directory, 'migration.json'), JSON.stringify({ fixture, before, after, sleepingWrite, sleepingSeq, sleepAfter: snapshot(sleepPath) }));
-    console.log(`Matrix prepared migration ${backend}: frozen schema 1; TS v1.8.0 migrates identities and preserves records, indexes and metadata.`);
+    console.log(`Matrix prepared migration ${backend}: frozen schema 1; TS v1.9.0 migrates identities and preserves records, indexes and metadata.`);
   } else if (mode === 'verify-migration') {
     const manifest = JSON.parse(await readFile(join(directory, 'migration.json'), 'utf8'));
     const old = await mirror({ tag: 'v1.3.0' });

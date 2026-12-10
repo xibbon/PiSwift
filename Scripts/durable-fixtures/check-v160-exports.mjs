@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 import { readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -21,7 +21,7 @@ try {
   const jsonl = join(temporary, 'swift-jsonl');
   const fixture = JSON.parse(await readFile(join(root,
     'Tests/PiSwiftDurableTests/Fixtures/v160-record-records-v160.json'), 'utf8'));
-  source = await mirrorV180();
+  source = await mirrorV190();
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { openNodeSqliteStorage } = await source.import('packages/durable/src/storage/sqlite/node.ts');
   const { openNodeJsonlStorage } = await source.import('packages/durable/src/storage/jsonl/node.ts');
@@ -41,7 +41,7 @@ try {
     try {
       const reads = await readRecordedCalls(storage, fixture.reads, context);
       compareRecordedReads(reads, fixture.reads, `${backend}/v1.6.0 Swift export`);
-      console.log(`Tagged v1.8.0 reads Swift ${backend}: ${reads.length} exact reads.`);
+      console.log(`Tagged v1.9.0 reads Swift ${backend}: ${reads.length} exact reads.`);
     } finally { await storage.close(context); }
   }
 } finally {

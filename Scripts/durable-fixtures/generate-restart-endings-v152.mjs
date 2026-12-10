@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { fixFixtureTiming, schema3, schema3Tag, schema3Version, schema3Mirror, v190 } from './continuation-tag.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -17,14 +17,13 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(child.status ?? 1);
 }
 
-const v180 = process.argv.includes('--v180');
 const check = process.argv.includes('--check');
 const outputIndex = process.argv.indexOf('--output-dir');
 const output = outputIndex < 0
   ? fileURLToPath(new URL('./restart-endings-v152/', import.meta.url))
   : process.argv[outputIndex + 1];
 if (!output) throw new Error('--output-dir needs a path');
-const source = v180 ? await mirrorV180() : await mirrorV152({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const source = schema3 ? await schema3Mirror() : await mirrorV152({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-restart-endings-v152-'));
 const swiftSeeds = join(temporary, 'swift-seeds');
 const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
@@ -39,6 +38,7 @@ const { openNodeSqliteStorage } = await source.import('packages/durable/src/stor
 const { openNodeJsonlStorage } = await source.import('packages/durable/src/storage/jsonl/node.ts');
 const json = value => value === undefined ? null : JSON.parse(JSON.stringify(value));
 
+const restoreTiming = v190 ? fixFixtureTiming(() => 1700000000000) : undefined;
 const scenarios = [
   { name: 'extension-run', kind: 'extension', restartLimit: 2 },
   { name: 'extension-abort', kind: 'extension', restartLimit: 2, abortRequested: true },
@@ -161,8 +161,8 @@ async function checkSwiftExport(manifest) {
 try {
   // Reverse proof: Swift writes a pre-restart file, then this tagged Node Harness resumes its copy.
   // The caller chooses an existing manifest case and backend, so IDs and every record are compared.
-  const expectation = v180
-    ? fileURLToPath(new URL('./restart-endings-v180.json', import.meta.url))
+  const expectation = schema3
+    ? fileURLToPath(new URL(`./restart-endings-${schema3Version}.json`, import.meta.url))
     : join(output, 'manifest.json');
   const reverseIndex = process.argv.indexOf('--resume-swift');
   if (reverseIndex >= 0) {
@@ -180,8 +180,8 @@ try {
     if (!isDeepStrictEqual(before, expected.pre)) throw new Error(`${name} Swift pre file differs from tagged pre records`);
     const after = await resume(expected.backend, copy, scenario, expected.ids, expected.rootId);
     if (!isDeepStrictEqual(after.after, expected.post.after)) throw new Error(`${name} Swift pre file resumes differently under tagged Node`);
-    console.log(`Swift ${name} pre file resumes under ${v180 ? 'v1.8.0' : upstreamTag} to the tagged final records.`);
-  } else if (v180) {
+    console.log(`Swift ${name} pre file resumes under ${schema3 ? schema3Tag : upstreamTag} to the tagged final records.`);
+  } else if (schema3) {
     const frozen = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
     const cases = {};
     for (const [name, item] of Object.entries(frozen.cases)) {
@@ -195,9 +195,9 @@ try {
       const scenario = scenarios.find(value => value.name === item.scenario);
       cases[name] = { ...item, post: await resume(item.backend, copy, scenario, item.ids, item.rootId) };
     }
-    const text = JSON.stringify({ sourceTag: frozen.tag, tag: 'v1.8.0', cases }) + '\n';
+    const text = JSON.stringify({ sourceTag: frozen.tag, tag: schema3Tag, cases }) + '\n';
     if (check) {
-      if (await readFile(expectation, 'utf8') !== text) throw new Error('v1.8.0 restart endings differ');
+      if (await readFile(expectation, 'utf8') !== text) throw new Error(`${schema3Tag} restart endings differ`);
       await checkSwiftExport({ cases });
     } else await writeFile(expectation, text);
   } else {
@@ -248,6 +248,7 @@ try {
   console.log(`Restart endings ${check ? 'match' : 'written'}: ${scenarios.length} cases, SQLite and JSONL, tagged pre/post records.`);
   }
 } finally {
+  restoreTiming?.();
   await source.close();
   await rm(temporary, { recursive: true, force: true });
 }

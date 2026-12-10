@@ -53,7 +53,10 @@ import Testing
         let task = try TaskID(2)
         let input = try SubmissionID(3)
         let failure = RunFailure(taskId: task, inputs: [input], reason: .turnLimit, detail: "Two turns")
-        let live = LiveState(generation: .init(attempt: 2, retry: .init(at: 123, error: "Retry")), runFailure: failure)
+        // v1.9.0 live.ts:179,251–253. The host adapter migrates the mounted value again.
+        let live = LiveState(generation: .init(attempt: 2, retry: .init(from: 100, at: 123, error: "Retry")),
+            compactions: [.init(taskId: task, reason: .manual, blocking: false, attempt: 1,
+                retry: .init(from: 0, at: 120, error: "Busy"))], runFailure: failure)
         let inbox = InboxState(items: [.init(id: input, mode: .followUp, content: "Next input")])
         let docs: [String: JSONObject] = [
             "pi.live": try #require(JSONValue(encoding: live).objectValue),
@@ -80,6 +83,23 @@ import Testing
         #expect(snapshot.conversations == legacy.conversations)
         #expect(snapshot.terminal == .closed)
         #expect(snapshot.openMode == .readOnly)
+    }
+
+    @Test func rawHostViewPreservesBothKnownAndUnknownRetryStarts() throws {
+        // v1.9.0 live.ts:229–232,249–253. Mounted views and older raw views use this adapter.
+        let conversation = ConversationRecord(id: rootConversationID)
+        let document: JSONObject = [
+            "generation": ["attempt": 1, "retry": ["at": 500, "error": "Overloaded"]],
+            "compactions": [["taskId": 7, "trigger": "manual", "blocking": false, "attempt": 1,
+                "retry": ["from": 50, "at": 800, "error": "Busy"]]],
+        ]
+        for raw in [document, migrateLiveState(document)] {
+            let transcript = TranscriptView(conversation: conversation, docs: ["pi.live": raw], items: [])
+            let snapshot = DurableHostView(legacy: legacyView(conversation: conversation), transcript: transcript, mode: .readOnly)
+            #expect(snapshot.documentError == nil)
+            #expect(snapshot.live.generation?.retry == .init(from: 500, at: 500, error: "Overloaded"))
+            #expect(snapshot.live.compactions?.first?.retry == .init(from: 50, at: 800, error: "Busy"))
+        }
     }
 
     @Test func invalidDocumentsHaveAnExplicitDiagnostic() {

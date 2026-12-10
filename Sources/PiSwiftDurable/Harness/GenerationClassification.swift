@@ -50,13 +50,14 @@ func classifyGeneration(_ runtime: TaskRuntime, request: GenerationCheckpoint, m
     let retry = message.stopReason == .error && !overflow && isRetryableAssistantError(message) && policy.enabled && attempt <= policy.maxRetries
     let delay = retryDelayMs(policy: RetryPolicy(enabled: policy.enabled, maxRetries: policy.maxRetries,
         baseDelayMs: Double(policy.baseDelayMs), maxAgentDelayMs: policy.maxAgentDelayMs.map(Double.init)), attempt: attempt)
-    let until = retry ? try runtime.now() + Int64(delay) : 0
+    let from = try runtime.now()
+    let until = retry ? from + Int64(delay) : 0
     try await runtime.commit({ tx, _ in
         let failure = retry ? nil : try await prepareFailure(tx: tx, runtime: runtime)
         let live = try await tx.doc(LiveDoc, conversationId: runtime.conversationId)
         _ = try await appendGenerationAssistant(tx: tx, conversationId: runtime.conversationId, message: message)
         if retry {
-            try live.set("generation", JSONValue(encoding: LiveGeneration(attempt: attempt, retry: LiveRetry(at: until, error: message.errorMessage ?? ""))))
+            try live.set("generation", JSONValue(encoding: LiveGeneration(attempt: attempt, retry: LiveRetry(from: from, at: until, error: message.errorMessage ?? ""))))
             return try generationTask.sleeping(GenerationCheckpoint(phase: .retry, attempt: attempt, compacted: request.compacted, until: until), until: Double(until))
         }
         let text = message.errorMessage ?? "Model response ended with stop reason \(message.stopReason.rawValue)"

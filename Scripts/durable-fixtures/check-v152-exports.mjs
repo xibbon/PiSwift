@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mirrorV152 } from './mirror-v152.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 import { readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -43,7 +43,7 @@ try {
   });
   if (exported.error) throw exported.error;
   if (exported.status !== 0) throw new Error(`Swift v1.5.2 export exited ${exported.status}`);
-  current = await mirrorV180();
+  current = await mirrorV190();
   const { openNodeSqliteStorage: readSqlite } = await current.import('packages/durable/src/storage/sqlite/node.ts');
   const { openNodeJsonlStorage: readJsonl } = await current.import('packages/durable/src/storage/jsonl/node.ts');
   for (const [backend, path, open] of [
@@ -55,7 +55,7 @@ try {
     try {
       const reads = await readRecordedCalls(storage, fixture.reads, context);
       compareRecordedReads(reads, fixture.reads, `${backend}/v1.5.2 Swift export`);
-      console.log(`Tagged v1.8.0 reads Swift ${backend}: ${reads.length} exact reads.`);
+      console.log(`Tagged v1.9.0 reads Swift ${backend}: ${reads.length} exact reads.`);
     } finally { await storage.close(context); }
   }
 } finally {

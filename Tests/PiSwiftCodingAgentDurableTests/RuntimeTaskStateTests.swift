@@ -31,7 +31,7 @@ private struct TaskStateDirectory: Sendable {
     }
 
     // v1.5.2 D5a harness-restart-failure.test.ts:275–325: sleeping retry work is not charged by reopen.
-    func seedSleeping(until: Int64) async throws -> TaskID {
+    func seedSleeping(from: Int64, until: Int64) async throws -> TaskID {
         let location = try await selectSession(cwd, continueSession: false, agentDirectory: agent)
         defer { location.release() }
         let setup = HarnessChatSetup()
@@ -45,8 +45,9 @@ private struct TaskStateDirectory: Sendable {
                 let draft = try await tx.doc(LiveDoc, conversationId: rootConversationID)
                 let checkpoint = GenerationCheckpoint(phase: .retry, attempt: 1, until: until)
                 try tx.setTask(record.replacing(state: try generationTask.sleeping(checkpoint, until: Double(until))))
+                // v1.9.0 generation.ts:908. Use a known start for a newly written retry.
                 try draft.set("generation", JSONValue(encoding: LiveGeneration(attempt: 1,
-                    retry: LiveRetry(at: until, error: "503 Service Unavailable"))))
+                    retry: LiveRetry(from: from, at: until, error: "503 Service Unavailable"))))
             }, context: .background)
             try await opened.harness.close(context: .background)
             return generation
@@ -108,8 +109,9 @@ private func taskStateTexts(_ view: DurableView, kind: String) throws -> [String
     @Test func storedBackoffShowsItsDeadlineWhileTheTaskPanelIsHidden() async throws {
         let directory = try TaskStateDirectory()
         defer { directory.remove() }
-        let until = Int64(Date().timeIntervalSince1970 * 1000) + 600_000
-        let id = try await directory.seedSleeping(until: until)
+        let from = Int64(Date().timeIntervalSince1970 * 1000)
+        let until = from + 600_000
+        let id = try await directory.seedSleeping(from: from, until: until)
         let models = FakeDurableModels()
         let result = try await directory.open(models)
         do {
@@ -123,7 +125,9 @@ private func taskStateTexts(_ view: DurableView, kind: String) throws -> [String
             #expect(sleeping.kind == "pi.generation")
             #expect(sleeping.phase == "retry")
             #expect(sleeping.until == Double(until))
-            #expect(try decodeLiveOf(view.conversation).generation?.retry?.at == until)
+            // v1.9.0 live.ts:249–253. A second migration preserves the stored start.
+            #expect(try decodeLiveOf(view.conversation).generation?.retry ==
+                .init(from: from, at: until, error: "503 Service Unavailable"))
             #expect(models.calls().streamSimple == 0)
         } catch { await result.close(); throw error }
         await result.close()

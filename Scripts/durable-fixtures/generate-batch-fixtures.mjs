@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 import { readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -18,7 +18,7 @@ const fixtures = fileURLToPath(new URL('../../Tests/PiSwiftDurableTests/Fixtures
 const fixturePath = join(fixtures, 'batch-v152.json');
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-batch-v152-'));
 const verifyingExport = ['--verify-sqlite', '--verify-jsonl'].some(flag => process.argv.includes(flag));
-const source = verifyingExport ? await mirrorV180() : await mirrorV152();
+const source = verifyingExport ? await mirrorV190() : await mirrorV152();
 const entry = id => ({ type: 'entry', value: { id, conversationId: 1, kind: 'batch.entry', data: { id } } });
 const document = { id: 20, kind: 'batch.document', scope: { kind: 'conversation', conversationId: 1 }, history: 'rewindable', fork: 'asOf' };
 const seed = [[{ type: 'conversation', value: { id: 1 } }]];
@@ -71,7 +71,7 @@ try {
       for (let attempt = 0; attempt < 2; attempt++) await verify(kind === 'sqlite'
         ? await openNodeSqliteStorage(path, { prefix: prefixIndex === -1 ? undefined : process.argv[prefixIndex + 1] })
         : await openNodeJsonlStorage(path, context), `Swift ${kind}`);
-      console.log(`Tagged v1.8.0 reads match Swift ${kind} export twice.`);
+      console.log(`Tagged v1.9.0 reads match Swift ${kind} export twice.`);
       process.exitCode = 0;
       // The finally block still removes the mirror.
       await source.close(); await rm(temporary, { recursive: true, force: true });

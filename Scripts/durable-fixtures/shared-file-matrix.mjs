@@ -5,7 +5,7 @@ import { readFile, writeFile, mkdir, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mirror } from './mirror.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 import { jsonResult, readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -22,7 +22,7 @@ if (!['prepare', 'verify'].includes(mode) || !directory || !['sqlite', 'prefix',
 }
 const fixtures = fileURLToPath(new URL('../../Tests/PiSwiftDurableTests/Fixtures/', import.meta.url));
 const load = async name => JSON.parse(await readFile(join(fixtures, name), 'utf8'));
-const source = mode === 'verify' ? await mirrorV180() : await mirror({ tag: 'v1.4.0' });
+const source = mode === 'verify' ? await mirrorV190() : await mirror({ tag: 'v1.4.0' });
 try {
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { openNodeSqliteStorage } = await source.import('packages/durable/src/storage/sqlite/node.ts');

@@ -8,7 +8,8 @@ func interruptedGeneration(_ checkpoint: GenerationCheckpoint, _ runtime: TaskRu
     let retry = policy.enabled && attempt <= policy.maxRetries
     let delay = retryDelayMs(policy: RetryPolicy(enabled: policy.enabled, maxRetries: policy.maxRetries,
         baseDelayMs: Double(policy.baseDelayMs), maxAgentDelayMs: policy.maxAgentDelayMs.map(Double.init)), attempt: attempt)
-    let until = retry ? try runtime.now() + Int64(delay) : 0
+    let from = try runtime.now()
+    let until = retry ? from + Int64(delay) : 0
     let polling = checkpoint.phase == .poll
     let text = polling
         ? "The host stopped while the deferred answer was fetched, on attempt \(attempt)"
@@ -19,7 +20,7 @@ func interruptedGeneration(_ checkpoint: GenerationCheckpoint, _ runtime: TaskRu
         let live = try await tx.doc(LiveDoc, conversationId: runtime.conversationId)
         try await convertPartial(tx: tx, live: live, conversationId: runtime.conversationId)
         if retry {
-            try live.set("generation", JSONValue(encoding: LiveGeneration(attempt: attempt, retry: LiveRetry(at: until, error: text))))
+            try live.set("generation", JSONValue(encoding: LiveGeneration(attempt: attempt, retry: LiveRetry(from: from, at: until, error: text))))
             let poll: GenerationRetryPoll?
             if polling, let model = checkpoint.model, let cutoff = checkpoint.cutoff, let handle = checkpoint.handle {
                 poll = GenerationRetryPoll(model: model, thinkingLevel: checkpoint.thinkingLevel, cutoff: cutoff, handle: handle)

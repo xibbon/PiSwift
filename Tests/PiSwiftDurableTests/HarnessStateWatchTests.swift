@@ -79,8 +79,11 @@ import PiSwiftDurableTesting
         try await eventually { try await compactionLive(chat).compactions?.first?.retry != nil }
         let watch = try await chat.root.watch(context: .background)
         let live = try JSONValue.object(#require(watch.value.docs["pi.live"])).decode(LiveState.self)
+        // v1.9.0 harness-compaction.test.ts:1575–1596, “lists a compaction from start to end, with its retry backoff in a late joiner's view”.
         #expect(live.compactions == [.init(taskId: id, reason: .manual, blocking: false,
-            attempt: 1, retry: .init(at: 61000, error: "overloaded"))])
+            attempt: 1, retry: .init(from: 1_000, at: 61_000, error: "overloaded"))])
+        let retry = try #require(live.compactions?.first?.retry)
+        #expect(retry.at - retry.from == 60_000)
         try watch.start { _, _ in }
         _ = try await chat.harness.abortTask(id: id, context: .background)
         _ = try await compactionOutcome(chat, id)

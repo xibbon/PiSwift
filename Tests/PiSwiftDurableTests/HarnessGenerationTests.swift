@@ -58,6 +58,8 @@ struct HarnessGenerationTests {
         ])
         let opened = try await openChat(setup: setup), submission = try await generationSubmit(opened)
         try await eventually { try await generationLive(opened)?.generation?.retry?.at == 30 && clock.pendingSleeperCount > 0 }
+        // v1.9.0 generation.ts:900–908 records the decision time before the retry sleep.
+        #expect(try await generationLive(opened)?.generation?.retry == .init(from: 10, at: 30, error: "503 Service Unavailable"))
         #expect(setup.models.state().callCount == 1)
         clock.advance(by: 19); #expect(setup.models.state().callCount == 1)
         clock.advance(by: 1)

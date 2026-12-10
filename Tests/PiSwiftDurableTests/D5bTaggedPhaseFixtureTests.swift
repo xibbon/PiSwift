@@ -13,10 +13,10 @@ struct D5bTaggedPhaseFixtureTests {
             .appendingPathComponent("Scripts/durable-fixtures/d5b-phase-v152")
     }
     private func item(_ name: String) throws -> JSONValue {
-        // v1.8.0: generate-d5b-phase-v152.mjs --v180 resumes the frozen pre
+        // v1.9.0 live.ts:207: generate-d5b-phase-v152.mjs --v190 resumes the frozen pre
         // with generation.ts:188 version 3; the v1.5.2 input files stay unchanged.
         let data = try Data(contentsOf: fixtureDirectory.deletingLastPathComponent()
-            .appendingPathComponent("d5b-phase-v180/manifest.json"))
+            .appendingPathComponent("d5b-phase-v190/manifest.json"))
         return try #require(JSONValue(jsonData: data)["cases"]?[name])
     }
     private func open(_ path: URL, backend: String) async throws -> any DurableStorage {
@@ -134,7 +134,7 @@ struct D5bTaggedPhaseFixtureTests {
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         child.arguments = ["node", fixtureDirectory.deletingLastPathComponent()
-            .appendingPathComponent("generate-d5b-phase-v152.mjs").path, "--v180", "--resume-swift", name, path.path]
+            .appendingPathComponent("generate-d5b-phase-v152.mjs").path, "--v190", "--resume-swift", name, path.path]
         child.standardOutput = handle; child.standardError = handle
         try child.run(); child.waitUntilExit()
         let output = try String(contentsOf: log, encoding: .utf8)

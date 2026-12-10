@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mirrorV152 } from './mirror-v152.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { schema3, schema3Tag, schema3Mirror, v190 } from './continuation-tag.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -17,10 +17,9 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
     ['--experimental-strip-types', fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit' });
   process.exit(child.status ?? 1);
 }
-const v180 = process.argv.includes('--v180');
 const v160 = process.argv.includes('--v160');
-const tag = (v160 || v180) ? 'v1.6.0' : 'v1.5.2';
-const output = fileURLToPath(new URL((v160 || v180) ? './d5b-reverse-v160/' : './d5b-reverse-v152/', import.meta.url));
+const tag = (v160 || schema3) ? 'v1.6.0' : 'v1.5.2';
+const output = fileURLToPath(new URL((v160 || schema3) ? './d5b-reverse-v160/' : './d5b-reverse-v152/', import.meta.url));
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const check = process.argv.includes('--check');
 const verifyIndex = process.argv.indexOf('--verify-swift');
@@ -54,12 +53,13 @@ function equal(actual, expected, description) {
   if (mismatch) throw new Error(`${description}: ${mismatch}`);
 }
 try {
-  if (v180 && !check && verifyIndex < 0) throw new Error('Use --v180 with --check or --verify-swift');
+  const recordContinuation = v190 && !check && verifyIndex < 0;
+  if (schema3 && !v190 && !check && verifyIndex < 0) throw new Error('Use --v180 with --check or --verify-swift');
   let generated;
   if (verifyIndex >= 0) {
     generated = process.argv[verifyIndex + 1];
     if (!generated) throw new Error('--verify-swift needs a fixture directory');
-  } else if (check && !v180) {
+  } else if (recordContinuation || (check && !v190)) {
     // Check frozen inputs with the tag that produced their expectations.
     generated = output;
   } else {
@@ -74,10 +74,11 @@ try {
   const manifest = JSON.parse(await readFile(join(generated, 'manifest.json'), 'utf8'));
   const expectedNames = ['continue', 'turn-limit', 'model-error-retry', 'host-death-request', 'interrupted-poll', 'handoff']
     .flatMap(scenario => ['sqlite', 'jsonl'].map(backend => `${scenario}-${backend}`)).sort();
-  if (manifest.tag !== tag || !isDeepStrictEqual(Object.keys(manifest.cases).sort(), expectedNames)) {
+  const freshTag = v190 && !recordContinuation ? schema3Tag : tag;
+  if (manifest.tag !== freshTag || !isDeepStrictEqual(Object.keys(manifest.cases).sort(), expectedNames)) {
     throw new Error('Expected six scenarios on two backends');
   }
-  source = await (v180 ? mirrorV180 : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+  source = await (schema3 ? schema3Mirror : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
   const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
@@ -147,7 +148,7 @@ try {
       equal(await snapshot(store, item.rootId), pre, `${item.scenario} tagged pre records`);
     } finally { await store.close(context); }
   }
-  async function verify(directory, name, item, suffix) {
+  async function verify(directory, name, item, suffix, record = false) {
     const file = item.backend === 'sqlite' ? 'pre.sqlite' : 'pre';
     const path = join(temporary, `${name}-${suffix}${item.backend === 'sqlite' ? '.sqlite' : ''}`);
     if (item.backend === 'sqlite') {
@@ -192,14 +193,43 @@ try {
         new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error(`${name} did not settle`)), 10_000); }),
       ]).finally(() => clearTimeout(timeout));
       equal(normalize(json(result)), item.result, `${name} final submission`);
-      equal(await snapshot(store, root.id), item.post, `${name} tagged continuation vs Swift continuation`);
+      const post = await snapshot(store, root.id);
+      if (!record) equal(post, item.post, `${name} tagged continuation vs Swift continuation`);
+      return post;
     } finally { await harness.close(context); }
   }
-  for (const [name, item] of Object.entries(manifest.cases)) await verify(generated, name, item, 'fresh');
+  const currentOracle = fileURLToPath(new URL('./d5b-reverse-v190.json', import.meta.url));
+  if (recordContinuation) {
+    const cases = {};
+    for (const [name, item] of Object.entries(manifest.cases)) {
+      cases[name] = await verify(output, name, item, 'saved', true);
+    }
+    await writeFile(currentOracle, JSON.stringify({ sourceTag: tag, tag: schema3Tag, cases }) + '\n');
+  } else {
+    if (v190) {
+      const expected = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
+      const { LiveDoc } = await source.import('packages/durable/src/harness/live.ts');
+      const continuations = JSON.parse(await readFile(currentOracle, 'utf8')).cases;
+      expected.tag = schema3Tag;
+      for (const [name, item] of Object.entries(expected.cases)) {
+        // v1.9.0 live.ts:207 and generation.ts:900–908. The fresh writer
+        // knows the fixed decision time even when the frozen input omitted it.
+        const live = item.pre.values.find(doc => doc.record.kind === 'pi.live');
+        live.version = LiveDoc.definition.version;
+        if (item.scenario === 'model-error-retry') live.value.generation.retry.from = expected.clock;
+        item.post = continuations[name];
+      }
+      equal(manifest, expected, 'Fresh Swift records vs frozen preimages and tagged continuations');
+    }
+    for (const [name, item] of Object.entries(manifest.cases)) await verify(generated, name, item, 'fresh');
+  }
   if (check) {
     const saved = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
-    equal(manifest, saved, 'Fresh Swift records vs saved fixture records');
-    for (const [name, item] of Object.entries(saved.cases)) await verify(output, name, item, 'saved');
+    if (!v190) equal(manifest, saved, 'Fresh Swift records vs saved fixture records');
+    const continuations = v190 ? JSON.parse(await readFile(currentOracle, 'utf8')).cases : {};
+    for (const [name, item] of Object.entries(saved.cases)) {
+      await verify(output, name, v190 ? { ...item, post: continuations[name] } : item, 'saved');
+    }
     const taggedPre = join(temporary, 'tagged-pre');
     await mkdir(taggedPre);
     for (const scenario of ['continue', 'turn-limit', 'handoff']) {
@@ -209,16 +239,17 @@ try {
         await writeTaggedPre(manifest.cases[name], join(directory, backend === 'sqlite' ? 'pre.sqlite' : 'pre'));
       }
     }
-    if (v180) {
-    const resumed = spawnSync('swift', ['test', '--skip-build', '--filter',
-      'D5bReverseFixtureTests.swiftContinuesTagWrittenPreEvents'], {
-      cwd: root, stdio: 'inherit', timeout: 120_000,
-      env: { ...process.env, PISWIFT_D12_TAGGED_PRE_EVENTS: taggedPre },
-    });
-    if (resumed.error) throw resumed.error;
-    if (resumed.status !== 0) throw new Error(`Swift tagged pre-event continuation exited ${resumed.status}`);
+    if (v190) {
+      await writeFile(join(taggedPre, 'manifest.json'), JSON.stringify(manifest));
+      const resumed = spawnSync('swift', ['test', '--skip-build', '--filter',
+        'D5bReverseFixtureTests.swiftContinuesTagWrittenPreEvents'], {
+        cwd: root, stdio: 'inherit', timeout: 120_000,
+        env: { ...process.env, PISWIFT_D12_TAGGED_PRE_EVENTS: taggedPre },
+      });
+      if (resumed.error) throw resumed.error;
+      if (resumed.status !== 0) throw new Error(`Swift tagged pre-event continuation exited ${resumed.status}`);
     }
-  } else if (verifyIndex < 0) {
+  } else if (!recordContinuation && verifyIndex < 0) {
     for (const [name, item] of Object.entries(manifest.cases)) {
       const destination = join(output, name), file = item.backend === 'sqlite' ? 'pre.sqlite' : 'pre';
       await mkdir(destination, { recursive: true });
@@ -229,7 +260,7 @@ try {
     }
     await writeFile(join(output, 'manifest.json'), JSON.stringify(manifest) + '\n');
   }
-  console.log(`D5b ${tag} reverse fixtures, reader ${v180 ? 'v1.8.0' : tag}, ${check || verifyIndex >= 0 ? 'match' : 'written'}: six Swift scenarios, SQLite and JSONL${v180 && check ? ', plus three tag-written pre-events resumed by Swift in check mode' : ''}.`);
+  console.log(`D5b ${tag} reverse fixtures, reader ${schema3 ? schema3Tag : tag}, ${check || verifyIndex >= 0 ? 'match' : 'written'}: six Swift scenarios, SQLite and JSONL${v190 && check ? ', plus three tag-written pre-events resumed by Swift in check mode' : ''}.`);
 } finally {
   Date.now = oldDateNow; Math.random = oldMathRandom; crypto.getRandomValues = oldGetRandomValues;
   if (oldPerformanceNow) Object.defineProperty(performance, 'now', oldPerformanceNow);

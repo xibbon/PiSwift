@@ -9,7 +9,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { mirrorV170, upstreamTag } from './mirror-v170.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { schema3, schema3Mirror, schema3Tag } from './continuation-tag.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -165,7 +166,7 @@ async function runtime(source) {
   return { tagStep, records, signal };
 }
 const reference = await mirrorV170();
-const reader = await mirrorV180();
+const reader = await (schema3 ? schema3Mirror() : mirrorV190());
 try {
   const legacy = await runtime(reference);
   const current = await runtime(reader);
@@ -272,7 +273,7 @@ try {
     console.log(`DV3 ${backend} before (both directions): ${JSON.stringify(before)}`);
     console.log(`DV3 ${backend} after (both directions): ${JSON.stringify(after)}`);
   }
-  console.log(`DV3 fixtures passed: ${upstreamTag} seed, v1.8.0 and Swift, two directions on SQLite and JSONL.`);
+  console.log(`DV3 fixtures passed: ${upstreamTag} seed, ${schema3 ? schema3Tag : 'v1.9.0'} and Swift, two directions on SQLite and JSONL.`);
 } finally {
   await reference.close();
   await reader.close();

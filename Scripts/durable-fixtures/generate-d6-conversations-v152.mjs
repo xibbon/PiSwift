@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { schema3, schema3Tag, schema3Version, schema3Mirror, v190 } from './continuation-tag.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -16,18 +17,17 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(child.status ?? 1);
 }
 const check = process.argv.includes('--check');
-const v180 = process.argv.includes('--v180');
 const v160 = process.argv.includes('--v160');
-const continuationTag = v180 ? 'v1.8.0' : 'v1.6.0';
-const continuationVersion = v180 ? 'v180' : 'v160';
-const output = fileURLToPath(new URL((v160 || v180) ? `./d6-conversations-${continuationVersion}.json` : './d6-conversations-v152.json', import.meta.url));
-const source = await (v180 ? mirrorV180 : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const continuationTag = schema3 ? schema3Tag : 'v1.6.0';
+const continuationVersion = schema3 ? schema3Version : 'v160';
+const output = fileURLToPath(new URL((v160 || schema3) ? `./d6-conversations-${continuationVersion}.json` : './d6-conversations-v152.json', import.meta.url));
+const source = await (schema3 ? schema3Mirror : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-d6-conversations-'));
 const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
 const { Harness } = await source.import('packages/durable/src/harness/harness.ts');
 const { createRegistry } = await source.import('packages/durable/src/harness/registry.ts');
 const { defineExtension, defineTool, hook, runEndTask: oldRunEndTask, hookTask } = await source.import('packages/durable/src/harness/define.ts');
-const runEndTask = (v160 || v180) ? hookTask : oldRunEndTask;
+const runEndTask = (v160 || schema3) ? hookTask : oldRunEndTask;
 const { defineTask } = await source.import('packages/durable/src/tasks.ts');
 const { GenerationTask } = await source.import('packages/durable/src/harness/generation.ts');
 const { ToolTask } = await source.import('packages/durable/src/harness/tool.ts');
@@ -121,7 +121,7 @@ async function run(backend, seed) {
   if (kind === 'atomicSubmit') {
     const id = await root.commit(async tx => {
       const draft = { type: 'input', content: `question-${seed}` };
-      const admitted = v180 ? await root.admit(tx, draft) : await root.submit(tx, draft);
+      const admitted = schema3 ? await root.admit(tx, draft) : await root.submit(tx, draft);
       await tx.appendEntry(root.id, { kind: 'd6.host-write', data: { submission: admitted } });
       return admitted;
     }, context);
@@ -151,16 +151,16 @@ try {
     const swift = spawnSync('swift', ['test', '--skip-build', '--filter', 'D6ConversationFixtureTests'], {
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
       env: { ...process.env, PISWIFT_D12_ATOMIC_EXPORT: temporary, PISWIFT_D12_TAGGED_ATOMIC_DIR: temporary,
-        PISWIFT_D12_TAGGED_ATOMIC_TAG: (v160 || v180) ? continuationTag : 'v1.5.2' },
+        PISWIFT_D12_TAGGED_ATOMIC_TAG: (v160 || schema3) ? continuationTag : 'v1.5.2' },
       stdio: 'inherit', timeout: 180_000,
     });
     if (swift.error) throw swift.error;
     if (swift.status !== 0) throw new Error(`Swift atomic cross-open exited ${swift.status}`);
     // v1.6.0 D1: Swift's continuation installs the current built-ins even
     // when this generator is checking a frozen v1.5.2 read-only export.
-    const currentScripts = v180 ? scripts
-      : JSON.parse(await readFile(fileURLToPath(new URL('./d6-conversations-v180.json', import.meta.url)), 'utf8')).scripts;
-    const reader = await mirrorV180();
+    const currentScripts = v190 ? scripts
+      : JSON.parse(await readFile(fileURLToPath(new URL('./d6-conversations-v190.json', import.meta.url)), 'utf8')).scripts;
+    const reader = await mirrorV190();
     const { openNodeSqliteStorage: readSqlite } = await reader.import('packages/durable/src/storage/sqlite/node.ts');
     const { openNodeJsonlStorage: readJsonl } = await reader.import('packages/durable/src/storage/jsonl/node.ts');
     for (const backend of ['sqlite', 'jsonl']) {
@@ -176,7 +176,7 @@ try {
     }
     await reader.close();
   }
-  const serialized = JSON.stringify({ tag: (v160 || v180) ? continuationTag : upstreamTag, clock, scripts }) + '\n';
+  const serialized = JSON.stringify({ tag: (v160 || schema3) ? continuationTag : upstreamTag, clock, scripts }) + '\n';
   if (check) {
     if (await readFile(output, 'utf8') !== serialized) throw new Error('D6 conversations differ');
   } else await writeFile(output, serialized);

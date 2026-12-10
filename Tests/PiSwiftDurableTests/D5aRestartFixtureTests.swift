@@ -23,8 +23,9 @@ struct D5aRestartFixtureTests {
     }
 
     private func item(_ name: String) throws -> JSONValue {
-        let manifest = try JSONValue(jsonData: Data(contentsOf: fixtureDirectory.deletingLastPathComponent().appendingPathComponent("restart-endings-v180.json")))
-        #expect(manifest["sourceTag"] == "v1.5.2" && manifest["tag"] == "v1.8.0")
+        // v1.9.0 live.ts:207 writes version 4 in the current continuation.
+        let manifest = try JSONValue(jsonData: Data(contentsOf: fixtureDirectory.deletingLastPathComponent().appendingPathComponent("restart-endings-v190.json")))
+        #expect(manifest["sourceTag"] == "v1.5.2" && manifest["tag"] == "v1.9.0")
         return try #require(manifest["cases"]?[name])
     }
 
@@ -131,7 +132,7 @@ struct D5aRestartFixtureTests {
         defer { try? handle.close() }
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        child.arguments = ["node", generator.path, "--v180", "--resume-swift", name, path.path]
+        child.arguments = ["node", generator.path, "--v190", "--resume-swift", name, path.path]
         child.standardOutput = handle; child.standardError = handle
         try child.run(); child.waitUntilExit()
         let output = try String(contentsOf: log, encoding: .utf8)

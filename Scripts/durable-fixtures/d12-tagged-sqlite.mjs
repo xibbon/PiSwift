@@ -1,9 +1,9 @@
-// A two-step v1.8.0 Harness writer or passive viewer for the D12 SQLite test.
+// A two-step v1.9.0 Harness writer or passive viewer for the D12 SQLite test.
 // Stdout is a small line protocol; stdin advances each step. No pipe EOF is used.
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -19,7 +19,7 @@ const advance = async () => {
   if (next.done) throw new Error('Caller closed the step protocol');
 };
 const signal = name => process.stdout.write(`${name}\n`);
-const source = await mirrorV180();
+const source = await mirrorV190();
 try {
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { Harness } = await source.import('packages/durable/src/harness/harness.ts');

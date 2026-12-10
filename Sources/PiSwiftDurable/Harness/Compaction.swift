@@ -223,7 +223,8 @@ private func summarizeCompaction(_ task: RunningTask<CompactionInput, Compaction
     try runtime.signal.throwIfAborted()
     let summary = compactionSummaryText(message), policy = runtime.settings.retry
     let retry = message.stopReason == .error && isRetryableAssistantError(message) && policy.enabled && request.attempt <= policy.maxRetries
-    let until = retry ? try runtime.now() + Int64(retryDelayMs(policy: RetryPolicy(enabled: policy.enabled,
+    let from = try runtime.now()
+    let until = retry ? from + Int64(retryDelayMs(policy: RetryPolicy(enabled: policy.enabled,
         maxRetries: policy.maxRetries, baseDelayMs: Double(policy.baseDelayMs), maxAgentDelayMs: policy.maxAgentDelayMs.map(Double.init)),
         attempt: request.attempt)) : 0
     try await runtime.commit({ tx, current in
@@ -233,7 +234,7 @@ private func summarizeCompaction(_ task: RunningTask<CompactionInput, Compaction
         let live = try await tx.doc(LiveDoc, conversationId: runtime.conversationId)
         if retry {
             if let status = try compactionStatus(live: live, taskId: runtime.taskId) {
-                try status.set("retry", JSONValue(encoding: LiveRetry(at: until, error: message.errorMessage ?? "")))
+                try status.set("retry", JSONValue(encoding: LiveRetry(from: from, at: until, error: message.errorMessage ?? "")))
             }
             return try compactionTask.sleeping(.retry(request, until: until), until: Double(until))
         }

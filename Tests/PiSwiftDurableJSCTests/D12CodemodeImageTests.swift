@@ -51,6 +51,8 @@ struct D12CodemodeImageTests {
     func persistedReadImageConversationMatchesTag(backend: String) async throws {
         // v1.6.0 D1: generate-d12-codemode-image-v152.mjs --v160 runs this
         // scripted operation under the tag, whose tool.ts:159 writes tool v4.
+        let currentURL = fixture.deletingLastPathComponent().appendingPathComponent("d12-codemode-image-v190.json")
+        let current = try JSONValue(jsonData: Data(contentsOf: currentURL))
         let fixture = try JSONValue(jsonData: Data(contentsOf: fixture))
         #expect(fixture["tag"] == "v1.6.0")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("d12-image-\(UUID())")
@@ -108,8 +110,14 @@ struct D12CodemodeImageTests {
             "entries": try JSONValue(encoding: entries.items),
             "documents": try JSONValue(encoding: documents.items), "values": .array(values)]
         let actual = normalize(records, cwd: directory.path)
-        let expected = try #require(fixture["records"])
-        if let mismatch = difference(actual, expected) { Issue.record("\(backend): \(mismatch)") }
+        // v1.9.0 live.ts:207 changes the full pi.live record. The codemode description
+        // and its faux token counts have a separate upstream change and fixture.
+        var expected = try #require(fixture["records"]?.objectValue)
+        var historical = try #require(expected["values"]?.arrayValue)
+        let index = try #require(historical.firstIndex { $0["record"]?["kind"] == "pi.live" })
+        historical[index] = try #require(current["records"]?["values"]?.arrayValue?.first { $0["record"]?["kind"] == "pi.live" })
+        expected["values"] = .array(historical)
+        if let mismatch = difference(actual, .object(expected)) { Issue.record("\(backend): \(mismatch)") }
         try await harness.close(context: .background)
         await sandbox.close()
     }

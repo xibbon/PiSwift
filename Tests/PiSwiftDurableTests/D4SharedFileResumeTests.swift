@@ -229,6 +229,15 @@ struct D4SharedFileResumeTests {
             try await idle(harness)
             let sleeping = try #require(oracle["sleeping"])
             #expect(try JSONValue(encoding: await harness.getTask(id: record.id, context: .background)) == sleeping)
+            // v1.9.0 live.ts:249–253. The v1.4 writer stored only the retry deadline.
+            let generation = try #require(await harness.snapshot(LiveDoc, conversationId: record.conversationId,
+                context: .background)?.generation)
+            if name == "pollSleep" {
+                #expect(generation == .init(attempt: 1, deferred: .init(pollAt: 61_000)))
+            } else {
+                #expect(generation == .init(attempt: 1, retry: .init(from: 61_000, at: 61_000,
+                    error: "503 Service Unavailable")))
+            }
             #expect(models.base.calls().streamSimple == 0)
             #expect(models.handles == [])
             clock.advance(by: 59_999)

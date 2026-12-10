@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV152 } from './mirror-v152.mjs';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { schema3, schema3Mirror } from './continuation-tag.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -16,8 +17,7 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   process.exit(child.status ?? 1);
 }
 const check = process.argv.includes('--check');
-const v180 = process.argv.includes('--v180');
-if (v180 && !check) throw new Error('Use --v180 --check to verify the frozen stream records');
+if (schema3 && !check) throw new Error('Use --check with a schema-3 reader to verify the frozen stream records');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = fileURLToPath(new URL('./d7-deferred-v152/', import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-d7-deferred-'));
@@ -47,8 +47,8 @@ try {
   if (manifest.tag !== 'v1.5.2' || !isDeepStrictEqual(Object.keys(manifest.cases).sort(), expected)) {
     throw new Error('Expected six Swift scripts on SQLite and JSONL');
   }
-  reader = await mirrorV180();
-  source = v180 ? reader : await mirrorV152({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+  reader = await (schema3 ? schema3Mirror() : mirrorV190());
+  source = schema3 ? reader : await mirrorV152({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
   const { SessionImpl } = await source.import('packages/durable/src/session/session.ts');
   const { defineDoc } = await source.import('packages/durable/src/documents.ts');

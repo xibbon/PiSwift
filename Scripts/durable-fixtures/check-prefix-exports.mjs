@@ -1,10 +1,10 @@
-// Build the tests first. Read the Swift-written prefix file with unmodified v1.8.0 code.
+// Build the tests first. Read the Swift-written prefix file with unmodified v1.9.0 code.
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mirrorV180 } from './mirror-v180.mjs';
+import { mirrorV190 } from './mirror-v190.mjs';
 import { readRecordedCalls, compareRecordedReads } from './sqlite-fixtures.mjs';
 
 async function run(command, args, options = {}) {
@@ -18,7 +18,7 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
   await run(process.execPath, ['--experimental-strip-types', fileURLToPath(import.meta.url), ...process.argv.slice(2)]);
 } else {
   const temporary = await mkdtemp(join(tmpdir(), 'piswift-prefix-exports-'));
-  const source = await mirrorV180();
+  const source = await mirrorV190();
   try {
     const defaultPath = join(temporary, 'default.sqlite');
     const cwd = fileURLToPath(new URL('../../', import.meta.url));
@@ -40,7 +40,7 @@ if (!process.execArgv.includes('--experimental-strip-types')) {
       try { compareRecordedReads(await readRecordedCalls(storage, reads, context), reads, 'Swift prefixed SQLite'); }
       finally { await storage.close(context); }
     }
-    console.log(`Upstream v1.8.0 reads match Swift prefixed SQLite export: ${reads.length} reads before and after reopen.`);
+    console.log(`Upstream v1.9.0 reads match Swift prefixed SQLite export: ${reads.length} reads before and after reopen.`);
   } finally {
     await source.close();
     await rm(temporary, { recursive: true, force: true });

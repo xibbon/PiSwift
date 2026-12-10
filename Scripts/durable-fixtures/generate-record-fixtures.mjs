@@ -19,7 +19,7 @@ if (process.argv.includes('--verify-sqlite')) {
   if (flag !== '--verify-sqlite' || !path || extra.length) throw new Error('Expected --verify-sqlite <export>');
   const reader = fileURLToPath(new URL('read-sqlite.mjs', import.meta.url));
   const records = fileURLToPath(new URL('../../Tests/PiSwiftDurableTests/Fixtures/records.json', import.meta.url));
-  const run = spawnSync(process.execPath, [...process.execArgv, reader, path, '--compare', records, '--v180'], { stdio: 'inherit' });
+  const run = spawnSync(process.execPath, [...process.execArgv, reader, path, '--compare', records, '--v190'], { stdio: 'inherit' });
   if (run.error) throw run.error;
   process.exit(run.status ?? 1);
 }
