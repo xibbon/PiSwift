@@ -50,7 +50,8 @@ internal struct CodemodeStart: Sendable, Codable {
     var fingerprint: String?
     var deadline: Double?
     var tools: [Tool]
-    var namespaces: [Namespace]
+    // Older starts include these declarations. Discovery reads the resolved agent.
+    var namespaces: [Namespace]?
     var globals: [CodemodeDeclaredGlobal]
     var maxOutputTokens: Int
     var store: JSONObject

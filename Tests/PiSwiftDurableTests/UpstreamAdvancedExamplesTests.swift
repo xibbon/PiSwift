@@ -4,6 +4,7 @@ import Synchronization
 import Testing
 import PiSwiftAI
 import PiSwiftChord
+import PiSwiftCodemodeDiscovery
 import PiSwiftDurable
 import PiSwiftDurableTesting
 
@@ -170,20 +171,38 @@ private func advancedShow(_ conversation: Conversation, label: String) async thr
         try await chat.harness.close(context: .background)
     }
 
-    // 22-subagent-foreground.ts: the tool owns the child and returns its answer.
+    // v1.9.0 21-subagent-foreground.ts:49–79,99–109,124–131. Prime the child from its parent's APIs.
     @Test func foregroundSubagent() async throws {
         let setup = HarnessChatSetup()
         let childIDs = AdvancedExampleLog<ConversationID>(), childViews = AdvancedExampleLog<ConversationView>()
         let childWatches = AdvancedExampleLog<Watch<ConversationView>>()
         let harnessCell = Mutex<Harness?>(nil)
         let extensionName = "subagent"
-        let tool = try advancedTool("subagent", replay: .safe) { arguments, api, context in
+        let tool = try ToolRegistration(name: "subagent",
+            description: "Delegate a self-contained task to a subagent and get its answer back.",
+            parameters: [
+                "type": "object", "required": ["task"], "properties": [
+                    "task": ["type": "string", "description": "What the subagent should do"],
+                    "apis": ["type": "array", "items": ["type": "string"],
+                             "description": "Namespaces the subagent will use; it starts with their APIs"],
+                ],
+            ], replay: .safe) { arguments, api, context -> ToolExecutionOutcome in
             let taskText = try #require(arguments["task"]?.stringValue)
+            let apis = arguments["apis"]?.arrayValue ?? []
+            let parent = try await api.agent(context)
+            let extensions = parent.extensions.filter { $0.name != extensionName }
+            let instructions: AgentFieldChange<String>
+            if apis.isEmpty {
+                instructions = .unchanged
+            } else {
+                let answer = try discover(discoveryCatalog(parent), global: .api, args: apis.map(orderedJSON(from:)))
+                instructions = .set("Already looked up for you, no need to again:\n" + (try #require(answer?.stringValue)))
+            }
+            let childConfiguration = AgentChange(extensions: .set(.exact(extensions)), instructions: instructions)
             let child = try await api.commit({ tx in
                 if let existing = try await tx.scanConversations(.init(ownerTaskId: api.taskId), limit: 1).items.first { return existing.id }
                 let created = try await tx.createConversation(ownership: .task(taskId: api.taskId))
-                try await configure(tx: tx, conversationId: created.id,
-                    change: .init(extensions: .set(.edit(remove: [Extension(name: extensionName)]))))
+                try await configure(tx: tx, conversationId: created.id, change: childConfiguration)
                 return created.id
             }, context: context)
             childIDs.append(child)
@@ -196,18 +215,33 @@ private func advancedShow(_ conversation: Conversation, label: String) async thr
             let handle = try #require(try await api.conversation(id: child, context: context))
             let submission = try await handle.submit(.input(content: .text(taskText), requestId: "subagent:\(api.taskId.rawValue)"), context: context)
             let settled = try await submission.wait(context: context)
-            #expect(settled.status == "done")
-            let answer = try #require(settled.answer)
+            guard case .input(_, _, _, .done(_, let answer, _)) = settled.record else {
+                throw TaskDefinitionError("Subagent failed: \(settled.status)")
+            }
             let text = try await api.commit({ tx in
                 let entry = try await tx.entry(answer)
                 return try textOf(entry?.messages()?.first)
             }, context: context)
-            return .init(output: [.text(TextContent(text: try #require(text)))], details: ["conversationId": .number(Double(child.rawValue))])
+            return .result(.init(output: [.text(TextContent(text: try #require(text)))],
+                                 details: ["conversationId": .number(Double(child.rawValue))]))
+        }
+        let primes = try ToolRegistration(name: "primes_first", description: "The first `count` prime numbers.",
+            parameters: ["type": "object", "required": ["count"], "properties": [
+                "count": ["type": "number", "description": "How many, 1 to 100"],
+            ]]) { args, _, _ -> ToolExecutionOutcome in
+            #expect(args["count"] == 3)
+            return .result(.init(output: [.text(.init(text: "2, 3, 5"))]))
         }
         try setup.registry.install(Extension(name: extensionName, tools: [tool]))
-        setup.models.setResponses([.message(try advancedCall("subagent", ["task": "Name three prime numbers."])),
+        try setup.registry.install(Extension(name: "primes", namespace: .init(name: "primes", description: "Prime numbers."), tools: [primes]))
+        setup.models.setResponses([.message(try advancedCall("subagent", ["task": "Name three prime numbers.", "apis": ["primes"]])),
+            .message(try advancedCall("primes_first", ["count": 3], id: "call-2")),
             .message(chatAssistant("2, 3, and 5.")), .message(chatAssistant("The subagent says: 2, 3, and 5."))])
         let chat = try await openChat(setup: setup)
+        let selected = try await chat.root.agent(context: .background).extensions
+        try await chat.root.configure(change: .init(extensions: .set(.exact(selected))), context: .background)
+        // An extension outside the parent's selection must also stay outside the child's selection.
+        try setup.registry.install(Extension(name: "other"))
         harnessCell.withLock { $0 = chat.harness }
         let parentViews = AdvancedExampleLog<ConversationView>()
         let watch = try await chat.root.watch(context: .background)
@@ -226,7 +260,16 @@ private func advancedShow(_ conversation: Conversation, label: String) async thr
             } == true
         })
         let child = try #require(try await chat.harness.conversation(id: childID, context: .background))
-        #expect(try await child.agent(context: .background).tools.isEmpty)
+        let childAgent = try await child.agent(context: .background)
+        #expect(childAgent.extensions.map(\.name) == ["primes"])
+        #expect(childAgent.tools.map(\.name) == ["primes_first"])
+        #expect(childAgent.instructions == """
+            Already looked up for you, no need to again:
+            // primes
+            // The first `count` prime numbers.
+            tools.primes_first(args: { count: number /* How many, 1 to 100 */ }): Promise<string>;
+            """)
+        #expect(try await advancedTexts(child, role: "toolResult") == ["2, 3, 5"])
         #expect(try await advancedTexts(chat.root, role: "toolResult") == ["2, 3, and 5."])
         #expect(try await advancedTexts(child, role: "user") == ["Name three prime numbers."])
         _ = await watch.stop()

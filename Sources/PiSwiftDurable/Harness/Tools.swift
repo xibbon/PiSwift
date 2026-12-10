@@ -208,15 +208,26 @@ public enum ToolCaller: String, Sendable, Equatable, Codable {
 
 /// A tool declaration and execution callback with replay and output policies.
 public struct ToolRegistration: Sendable {
+    // Keep the dictionary before a legacy declaration edit. The ordered schema can
+    // contain distinct property names that this dictionary represents as one key.
+    private var parametersBeforeEdit: [String: AnyCodable]?
+
     /// The model-facing tool name, description, and argument schema.
     public var declaration: AITool {
         didSet {
+            if parametersBeforeEdit == nil, declaration.parameters != oldValue.parameters {
+                parametersBeforeEdit = oldValue.parameters
+            }
             orderedDeclaration["name"] = .string(declaration.name)
             orderedDeclaration["description"] = .string(declaration.description)
         }
     }
     /// Full declaration with the original JSON member order, including nested schema objects.
-    public var orderedDeclaration: JSONObject
+    public var orderedDeclaration: JSONObject {
+        didSet {
+            if oldValue["parameters"] != orderedDeclaration["parameters"] { parametersBeforeEdit = nil }
+        }
+    }
     /// An optional override of the tool replay policy.
     public var replay: ToolReplay?
     /// Permitted callers. Nil permits both caller types; an empty list permits none.
@@ -262,6 +273,18 @@ public struct ToolRegistration: Sendable {
         let dictionary = try foundationJSON(from: .object(parameters)) as! [String: Any]
         declaration.parameters = dictionary.mapValues(AnyCodable.init)
         orderedDeclaration["parameters"] = .object(parameters)
+        parametersBeforeEdit = nil
+    }
+
+    /// Preserve the registered schema. Apply only the fields changed through the dictionary interface.
+    func discoveryInputSchema() throws -> OrderedJSON {
+        guard let registered = orderedDeclaration["parameters"] else {
+            return try orderedJSON(from: durableJSON(fromFoundation: declaration.parameters.mapValues(\.value)))
+        }
+        guard let parametersBeforeEdit else { return try orderedJSON(from: registered) }
+        let previous = try durableJSON(fromFoundation: parametersBeforeEdit.mapValues(\.value))
+        let current = try durableJSON(fromFoundation: declaration.parameters.mapValues(\.value))
+        return try orderedJSON(from: applyingParameterChanges(from: previous, to: current, registered: registered))
     }
     /// Reflects direct AITool edits. Retained schema members keep their prior order.
     /// New members of a dictionary-only edit use the deterministic bridge order.
@@ -324,6 +347,27 @@ public struct ToolRegistration: Sendable {
                       deferred: deferred, executionMode: executionMode, prepareArguments: prepareArguments,
                       outputLimits: outputLimits, structuredOutputSchema: structuredOutputSchema,
                       execute: { args, api, context -> ToolExecutionOutcome in .result(try await execute(args, api, context)) })
+    }
+}
+
+private func applyingParameterChanges(from previous: JSONValue?, to current: JSONValue,
+                                     registered: JSONValue) -> JSONValue {
+    if previous == current { return registered }
+    switch (previous, current, registered) {
+    case let (.object(before), .object(after), .object(original)):
+        var result = original
+        for key in before.keys where after[key] == nil { result[key] = nil }
+        for (key, value) in after where before[key] != value {
+            result[key] = original[key].map { applyingParameterChanges(from: before[key], to: value, registered: $0) } ?? value
+        }
+        return .object(result)
+    case let (.array(before), .array(after), .array(original)):
+        return .array(after.enumerated().map { index, value in
+            guard before.indices.contains(index), original.indices.contains(index) else { return value }
+            return applyingParameterChanges(from: before[index], to: value, registered: original[index])
+        })
+    default:
+        return current
     }
 }
 

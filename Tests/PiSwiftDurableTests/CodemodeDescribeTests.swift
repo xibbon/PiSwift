@@ -1,6 +1,7 @@
 import Foundation
 import PiSwiftAI
 import PiSwiftChord
+import PiSwiftCodemodeDiscovery
 import PiSwiftDurable
 import PiSwiftDurableTesting
 import Testing
@@ -8,10 +9,9 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 struct CodemodeDescribeTests {
     @Test func readDeclarationMatchesTaggedText() throws {
-        // v1.5.2 durable/src/tools/read.ts:34-56; durable/src/codemode/describe.ts:43-108.
+        // v1.9.0 codemode/src/discovery.ts:105–107 surrounds each inline sample with newlines.
+        // The verbose read declaration is the v1.5.2 durable/src/tools/read.ts:34–56 sample.
         let expected = """
-        Tools scripts can call (`await tools.<name>(args)`):
-
         ### `read`
         Read the contents of a file. Supports text files and images (jpg, png, gif, webp). Images are sent as attachments. For text files, output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete.
 
@@ -27,7 +27,7 @@ struct CodemodeDescribeTests {
         }): Promise<string | { data: string; mimeType: string; type: "image"; }>; };
         ```
         """
-        #expect(try codemodeSection(tools: [createReadTool()], extensions: [], inlineBudget: 10_000) == expected)
+        #expect(try codemodeSection(tools: [createReadTool()], extensions: [], inlineBudget: 10_000) == "\n" + expected + "\n")
     }
 
     @Test func malformedLocalReferenceRendersUnknown() {
@@ -37,15 +37,34 @@ struct CodemodeDescribeTests {
     }
     let github = ToolNamespace(name: "mcp__github", description: "GitHub MCP server", instructions: "Pass repositories as owner/name.")
 
-    @Test func fixedDescription() {
+    // v1.9.0 codemode-describe.test.ts:41 · keeps the tool description the same for every conversation
+    @Test func fixedDescription() throws {
         let text = codemodeDescription(models: false)
-        #expect(text.contains("`await tools.<name>({ ...args })`"))
-        #expect(text.contains("searchTools(query"))
-        #expect(text.contains("The `codemode` section of the system prompt lists the tools scripts can call"))
+        #expect(text == PiSwiftCodemodeDiscovery.codemodeDescription)
+        #expect(text.contains("`await tools.<name>(args)`"))
+        #expect(text.contains("`return await api(...)`"))
+        #expect(!text.contains("searchTools"))
         #expect(!text.contains("`models`"))
-        #expect(codemodeDescription(models: true).contains("`models`"))
+        let withModels = codemodeDescription(models: true)
+        #expect(withModels.hasPrefix(text + "\n\n`models` (all functions return promises):\n"))
+        let sandbox = DeterministicCodemodeSandbox()
+        #expect(try createCodemodeTool(options: .init(sandbox: sandbox, models: false)).description == text)
+        #expect(try createCodemodeTool(options: .init(sandbox: sandbox)).description == withModels)
         #expect(!text.contains("QuickJS"))
     }
+    // v1.9.0 codemode-describe.test.ts:62 · lists each namespace in one line, then the names of the other tools
+    @Test func zeroBudgetSection() throws {
+        let read = try e10Tool("read", description: "Read a file.")
+        let issues = try e10Tool("list_issues", description: "List issues.")
+        let extensions = [Extension(name: "coding", tools: [read]), Extension(name: "github", namespace: github, tools: [issues])]
+        #expect(try codemodeSection(tools: [read, issues], extensions: extensions, inlineBudget: 0, offered: []) == """
+        Tools scripts can call: read
+        Namespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:
+        - mcp__github: GitHub MCP server
+        """)
+    }
+
+    // v1.9.0 codemode-describe.test.ts:75 · with a budget, lists ungrouped tools first, then each namespace's line, then its declarations
     @Test func namespaceDeclarations() throws {
         let read = try e10Tool("read", description: "Read a file.")
         let issues = try e10Tool("list_issues", description: "List issues.")
@@ -53,32 +72,53 @@ struct CodemodeDescribeTests {
         let text = try #require(try codemodeSection(tools: [read, issues], extensions: extensions, inlineBudget: 3000))
         #expect(text.contains("### `read`\nRead a file."))
         #expect(text.contains("read(args: {"))
-        #expect(text.contains("## mcp__github\nGitHub MCP server"))
+        #expect(text.contains("- mcp__github: GitHub MCP server"))
         #expect(!text.contains("owner/name"))
-        #expect(try #require(text.range(of: "### `read`")) .lowerBound < #require(text.range(of: "## mcp__github")).lowerBound)
-        #expect(try #require(text.range(of: "## mcp__github")).lowerBound < #require(text.range(of: "### `list_issues`")) .lowerBound)
+        #expect(!text.contains("Tools scripts can call:"))
+        #expect(try #require(text.range(of: "### `read`")) .lowerBound < #require(text.range(of: "- mcp__github")).lowerBound)
+        #expect(try #require(text.range(of: "- mcp__github")).lowerBound < #require(text.range(of: "### `list_issues`")) .lowerBound)
         #expect(text.contains("Promise<string>"))
     }
+    private func bashTool() throws -> ToolRegistration {
+        try e10Tool("bash", description: "Run a command.", schema: [
+            "type": "object", "properties": ["output": ["type": "string"], "exitCode": ["type": "number"]],
+            "required": ["output", "exitCode"]
+        ])
+    }
+
+    // v1.9.0 codemode-describe.test.ts:94 · starts with what offered tools resolve to in scripts, saying nothing of those that resolve to text
+    @Test func offeredResults() throws {
+        let read = try e10Tool("read", description: "Read a file.")
+        let bash = try bashTool()
+        let extensions = [Extension(name: "coding", tools: [read, bash])]
+        #expect(try codemodeSection(tools: [], extensions: extensions, inlineBudget: 0, offered: [read, bash]) ==
+                "In scripts, the tools you are offered resolve to text, except: `tools.bash()` to `{ output, exitCode }`.")
+        #expect(try codemodeSection(tools: [], extensions: extensions, inlineBudget: 0, offered: [read]) == nil)
+    }
+
+    // v1.9.0 codemode-describe.test.ts:104 · lists a namespace without tools, and nothing without tools and namespaces
+    // :110 · keeps the section identical before and after a namespace's (deferred) tools appear
     @Test func namespaceWithoutToolsAndStableDeferredSection() throws {
         let read = try e10Tool("read")
-        let before = try codemodeSection(tools: [read], extensions: [Extension(name: "coding", tools: [read]), Extension(name: "github", namespace: github)], inlineBudget: 3000)
+        let before = try codemodeSection(tools: [read], extensions: [Extension(name: "coding", tools: [read]), Extension(name: "github", namespace: github)], inlineBudget: 0, offered: [])
         let deferred = try e10Tool("list_issues", deferred: true)
-        let after = try codemodeSection(tools: [read], extensions: [Extension(name: "coding", tools: [read]), Extension(name: "github", namespace: github, tools: [deferred])], inlineBudget: 3000)
+        let after = try codemodeSection(tools: [read], extensions: [Extension(name: "coding", tools: [read]), Extension(name: "github", namespace: github, tools: [deferred])], inlineBudget: 0, offered: [])
         #expect(before == after)
-        #expect(before?.contains("## mcp__github\nGitHub MCP server") == true)
-        #expect(try codemodeSection(tools: [], extensions: [Extension(name: "github", namespace: github)], inlineBudget: 3000)?.contains("## mcp__github") == true)
-        #expect(try codemodeSection(tools: [], extensions: [], inlineBudget: 3000) == nil)
+        #expect(before?.contains("- mcp__github: GitHub MCP server") == true)
+        #expect(try codemodeSection(tools: [], extensions: [Extension(name: "github", namespace: github)], inlineBudget: 0, offered: [])?.contains("- mcp__github") == true)
+        #expect(try codemodeSection(tools: [], extensions: [], inlineBudget: 0, offered: []) == nil)
     }
+    // v1.9.0 codemode-describe.test.ts:121 · lists what fits the budget, every namespace before any is complete, with no counts in headings
     @Test func budgetRoundsAndOmissions() throws {
         let tools = try (0..<30).map { try e10Tool("tool\($0)", description: String(repeating: "x", count: 200)) }
         let read = try e10Tool("read", description: "Read a file.")
         let text = try #require(try codemodeSection(tools: [read] + tools, extensions: [Extension(name: "coding", tools: [read]), Extension(name: "github", namespace: github, tools: tools)], inlineBudget: 400))
         #expect(text.contains("### `read`"))
-        #expect(text.contains("Some tools are not listed: find them with `searchTools()`."))
-        #expect(text.contains("## mcp__github\nGitHub MCP server"))
+        #expect(text.contains("- mcp__github: GitHub MCP server"))
         #expect(!text.contains("tool29"))
         #expect(!text.contains("not listed)"))
     }
+    // v1.9.0 codemode-describe.test.ts:50 · puts a tool in its extension's namespace; the first extension naming a tool wins
     @Test func firstExtensionNamingAToolWins() throws {
         let shared = try e10Tool("read")
         let issues = try e10Tool("list_issues")
@@ -88,23 +128,106 @@ struct CodemodeDescribeTests {
         let second = namespacesOf([Extension(name: "github", namespace: github, tools: [issues, shared]), Extension(name: "coding", tools: [shared])])
         #expect(second["read"] == github)
     }
+    @Test func resolvedCatalogRetainsCallableOrderAndFirstNamespace() throws {
+        let loose = try e10Tool("read")
+        let deferred = try e10Tool("issues", deferred: true)
+        let hidden = try e10Tool("pi.codemode.internal")
+        let offeredOnly = try e10Tool("offered", callers: [.model])
+        let empty = ToolNamespace(name: "Zoo", description: "Empty.")
+        let other = ToolNamespace(name: "mcp__github", description: "Second declaration.")
+        let agent = Agent(extensions: [
+            Extension(name: "ungrouped", tools: [loose, offeredOnly]),
+            Extension(name: "empty", namespace: empty),
+            Extension(name: "first", namespace: github, tools: [deferred, loose]),
+            Extension(name: "second", namespace: other)
+        ], tools: [offeredOnly, loose], callable: [hidden, deferred, loose], deferred: [deferred])
+        let catalog = try discoveryCatalog(agent)
+        #expect(catalog.tools.map(\.name) == ["issues", "read"])
+        #expect(catalog.tools.map(\.namespace) == [github.name, nil])
+        #expect(catalog.namespaces.map(\.name) == [github.name, empty.name])
+        #expect(catalog.namespaces.first?.description == github.description)
+        #expect(catalog.namespaces.first?.instructions == github.instructions)
+    }
+
+    @Test func discoveryUsesTheRegisteredSchemaAndPreservesUnchangedKeysOnDictionaryEdits() async throws {
+        let composed = "\u{00e9}"
+        let decomposed = "e\u{0301}"
+        var tool = try e10Tool("lookup", deferred: true)
+        let properties: [(String, JSONValue)] = [
+            ("path", ["type": "string", "description": "Original description."]),
+            (composed, ["type": "number", "description": "quartzneedle"]),
+            (decomposed, ["type": "string", "description": "basaltneedle"])
+        ]
+        tool.orderedDeclaration["parameters"] = ["type": "object", "properties": .object(JSONObject(properties))]
+        func fields(_ tool: ToolRegistration) throws -> [(String, OrderedJSON)] {
+            let catalog = try discoveryCatalog(Agent(callable: [tool]))
+            return try #require(catalog.tools.first?.inputSchema?["properties"]?.objectEntries)
+        }
+        let keys = [Array("path".utf8), Array(composed.utf8), Array(decomposed.utf8)]
+        #expect(try fields(tool).map { Array($0.0.utf8) } == keys)
+
+        // A direct edit to the old dictionary changes one nested description.
+        tool.declaration.parameters["properties"] = AnyCodable(["path": ["type": "string", "description": "Current."]])
+        let updated = try fields(tool)
+        #expect(updated.map { Array($0.0.utf8) } == keys)
+        #expect(updated.map { $0.1["description"]?.stringValue } == ["Current.", "quartzneedle", "basaltneedle"])
+        var api = try toolTestApi()
+        let agent = Agent(deferred: [tool])
+        api.agent = { _ in agent }
+        let search = try createToolSearchTool()
+        for query in ["quartzneedle", "basaltneedle"] {
+            let outcome = try await search.executeOutcome(["query": .string(query)], api, .background)
+            guard case .result(let result) = outcome else {
+                Issue.record("Tool search parked")
+                return
+            }
+            #expect(result.control?.addTools == ["lookup"])
+        }
+    }
+
+    // v1.9.0 codemode.ts:255–269 also excludes a deferred-marked tool after it is loaded.
+    @Test func loadingDeferredStructuredToolLeavesSectionUnchanged() async throws {
+        var tool = try bashTool()
+        tool.deferred = true
+        var agent = Agent(extensions: [Extension(name: "github", namespace: github, tools: [tool])],
+                          callable: [tool], deferred: [tool])
+        let ext = try createCodemodeExtension(options: .init(sandbox: DeterministicCodemodeSandbox()))
+        let section = try #require(ext.sections.first)
+        let before = try await section.render(.init(conversationId: rootConversationID, agent: agent), .background)
+        agent.deferred = []
+        agent.tools = [tool]
+        let after = try await section.render(.init(conversationId: rootConversationID, agent: agent), .background)
+        #expect(before == after)
+        #expect(after == """
+        Namespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:
+        - mcp__github: GitHub MCP server
+        """)
+    }
+
+    // v1.9.0 codemode-describe.test.ts:132 · renders the section from the conversation's extensions and callable tools into the system prompt
     @Test func callablePromptSectionAndGrammar() async throws {
         let setup = HarnessChatSetup()
         try setup.registry.install(createCodemodeExtension(options: .init(sandbox: DeterministicCodemodeSandbox())))
-        try setup.registry.install(Extension(name: "tools", tools: [e10Tool("read")]))
+        try setup.registry.install(Extension(name: "tools", tools: [
+            e10Tool("read", description: "Read a file."), bashTool(), e10Tool("grep", description: "Search files.", callers: [.tools])
+        ]))
         try setup.registry.install(Extension(name: "github", namespace: github, tools: [e10Tool("list_issues", callers: [.tools]), e10Tool("get_issue", deferred: true)]))
         setup.models.setResponses([.message(chatAssistant("hi"))])
         let opened = try await e10Open(setup: setup)
         try await e10Submit(opened)
         let system = try #require(await allEntries(opened.root).first { $0.kind == "pi.system" }?.model?.first)
         let section = try #require(system["sections"]?["codemode"]?.stringValue)
-        #expect(section.contains("### `read`"))
-        #expect(section.contains("### `list_issues`"))
-        #expect(!section.contains("get_issue"))
-        #expect(!section.contains("### `codemode`"))
+        #expect(section == """
+        <codemode>
+        In scripts, the tools you are offered resolve to text, except: `tools.bash()` to `{ output, exitCode }`.
+        Tools scripts can call: grep
+        Namespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:
+        - mcp__github: GitHub MCP server
+        </codemode>
+        """)
         let tool = try #require(system["toolsAdded"]?.arrayValue?.first { $0["name"] == "codemode" })
-        #expect(tool["constrainedSampling"]?["type"] == "grammar")
-        #expect(tool["constrainedSampling"]?["variants"]?["openai_lark"]?.stringValue?.contains("start:") == true)
+        // v1.9.0 codemode-describe.test.ts:161–164 compares the complete grammar declaration.
+        #expect(tool["constrainedSampling"] == ["type": "grammar", "variants": ["openai_lark": .string(codemodeSourceGrammar)]])
         let registered = try #require(setup.registry.snapshot().tools().first { $0.tool.name == "codemode" }?.tool)
         #expect(registered.callers == [.model])
         #expect(registered.replay == .safe)

@@ -158,7 +158,8 @@ struct CodemodeAdapterTests {
         #expect(await run.result.ok)
         #expect(Array(log.value.events.prefix(3)) == ["started", "call 1", "idle 0"])
         #expect(log.value.idles == [[0, 1], [1, 3], [2, 3]])
-        #expect(log.value.fingerprint.hasPrefix("JavaScriptCore, "))
+        // v1.9.0 prelude-source.ts:167–178,242–325. The new prelude changes the saved JSC fingerprint.
+        #expect(log.value.fingerprint.hasPrefix("JavaScriptCore, prelude 42633ea0, "))
         #expect(log.value.fingerprint.contains("scheduler 1, seed mulberry32-v1"))
         let (same, sameLog) = try await adapterRun("return 1", watchdog: watchdog, seed: 7)
         _ = await same.result

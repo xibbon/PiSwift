@@ -124,7 +124,12 @@ struct CodemodeOutputTests {
         #expect(e10Text(message).contains("Error: boom"))
         #expect(e10Text(message).contains("Tool calls made before the failure (they are not undone): echo (ok)"))
     }
-    @Test func discoveryUsesTheSavedCatalog() async throws {
+    // v1.9.0 codemode.test.ts:1156–1209. Finds tools with api(), searchTools(),
+    // describeTool(), and describeNamespace(), and lists them in ALL_TOOLS.
+    @Test func findsToolsWithAllFourDiscoveryGlobals() async throws {
+        let issues = try ToolRegistration(name: "list_issues", description: "list_issues", parameters: [
+            "type": "object", "properties": ["text": ["type": "string"], "id": ["type": "number"]],
+        ]) { _, _, _ -> ToolExecutionOutcome in .result(.init(output: [])) }
         let message = try await e10Run(DeterministicCodemodeSandbox { state in
             if state.seq == 0 {
                 #expect(state.options.tools.contains { $0.name == "list_issues" })
@@ -134,18 +139,20 @@ struct CodemodeOutputTests {
                     .init(target: .global, name: "describeTool", args: ["echo"]),
                     .init(target: .global, name: "describeTool", args: ["nope"]),
                     .init(target: .global, name: "describeNamespace", args: ["github"]),
-                    .init(target: .global, name: "describeNamespace", args: ["linear"])])
+                    .init(target: .global, name: "describeNamespace", args: ["linear"]),
+                    .init(target: .global, name: "api", args: ["GitHub", ["query": "issues"]])])
             }
-            guard state.deliveries.count == 7 else { return .init() }
+            guard state.deliveries.count == 8 else { return .init() }
             let values = Dictionary(uniqueKeysWithValues: state.deliveries.map { ($0.id, e10Value($0.outcome) ?? .null) })
             let found: JSONValue = .array(values[1]?.arrayValue?.compactMap { $0["name"] } ?? [])
             let byInstructions: JSONValue = .array(values[2]?.arrayValue?.compactMap { $0["name"] } ?? [])
             let described: JSONValue = .bool(values[4]?.stringValue?.contains("echo(args:") == true)
             let result: JSONObject = ["found": found, "byInstructions": byInstructions,
                 "inNamespace": values[3] ?? .null, "described": described,
-                "missing": values[5] ?? .null, "namespace": values[6] ?? .null, "empty": values[7] ?? .null]
+                "missing": values[5] ?? .null, "namespace": values[6] ?? .null, "empty": values[7] ?? .null,
+                "all": .bool(state.options.tools.contains { $0.name == "list_issues" }), "api": values[8] ?? .null]
             return .init(result: .init(value: .object(result)))
-        }, tools: [e10Tool("echo"), e10Tool("list_issues")], namespace: .init(name: "github", description: "GitHub MCP server", instructions: "Pass the repository as owner/name."),
+        }, tools: [e10Tool("echo"), issues], namespace: .init(name: "github", description: "GitHub MCP server", instructions: "Pass the repository as owner/name."),
             namespacedTools: ["list_issues"], emptyNamespace: .init(name: "linear", description: "Linear: sign in first."))
         let output = try #require(message["content"]?[1]?["text"]?.stringValue)
         let value = try JSONValue(jsonText: output)
@@ -156,7 +163,58 @@ struct CodemodeOutputTests {
         #expect(value["missing"] == .null)
         #expect(value["namespace"] == ["name": "github", "description": "GitHub MCP server", "instructions": "Pass the repository as owner/name.", "tools": ["list_issues"]])
         #expect(value["empty"] == ["name": "linear", "description": "Linear: sign in first.", "tools": []])
+        #expect(value["all"] == true)
+        #expect(value["api"] == .string("""
+            // github
+            // Pass the repository as owner/name.
+            // list_issues
+            tools.list_issues(args: { text?: string; id?: number }): Promise<string>;
+
+            // best matches for "issues"
+            // list_issues
+            tools.list_issues(args: { text?: string; id?: number }): Promise<string>;
+            """))
     }
+    // v1.9.0 codemode.ts:898–919. Fail the call and return the diagnostic to the script.
+    @Test func invalidDiscoveryArgumentsReturnFailedOutcomes() async throws {
+        let message = try await e10Run(DeterministicCodemodeSandbox { state in
+            if state.seq == 0 {
+                return .init(calls: [.init(target: .global, name: "describeTool", args: []),
+                                     .init(target: .global, name: "searchTools", args: ["x", ["limit": 0]])])
+            }
+            guard state.deliveries.count == 2 else { return .init() }
+            let replies = state.deliveries.sorted { $0.id < $1.id }.map(\.outcome)
+            #expect(replies == [.failure(message: "describeTool() expects a tool name"),
+                                .failure(message: "searchTools() limit must be a positive integer")])
+            return .init(result: .init(value: "done"))
+        })
+        #expect(message["isError"] == false)
+    }
+
+    // v1.9.0 codemode.ts:898–919. Each fresh lookup asks the tool API for its agent.
+    @Test func discoveryReadsTheAgentForEachCallAndPropagatesCancellation() async throws {
+        let current = Mutex(Agent())
+        var api = try toolTestApi()
+        api.agent = { context in
+            try context.abortSignal?.throwIfAborted()
+            return current.withLock { $0 }
+        }
+        let operation = ChordContext.background.withCancel()
+        let host = DurableCodemodeCall(options: .init(sandbox: DeterministicCodemodeSandbox()),
+            api: api, context: operation.context)
+        let lookup = CodemodeHostCall(id: 1, target: .global, name: "describeTool", args: ["later"])
+        #expect(try await host.callGlobal(lookup) == .success(nil))
+        let tool = try e10Tool("later")
+        current.withLock { $0 = Agent(callable: [tool]) }
+        let sample = try codemodeSample(of: tool)
+        #expect(try await host.callGlobal(lookup) == .success(.string(sample)))
+        let unknown = CodemodeHostCall(id: 2, target: .global, name: "typo")
+        #expect(try await host.callGlobal(unknown) == .failure(message: "Unknown global typo"))
+        let reason = TaskDefinitionError("Lookup cancelled")
+        operation.cancel(reason)
+        await #expect(throws: reason) { _ = try await host.callGlobal(lookup) }
+    }
+
     @Test func fileFailuresStayVisibleAndManyTextItemsJoinLinearly() async throws {
         let result = CodemodeResult(output: (0..<20_000).map { .text(String($0)) } + [.image(data: e10PNG, mimeType: "image/png")])
         let formatted = try await codemodeFormatResult(result, generatedImages: 0, wallMs: 0, maxOutputTokens: 10, calls: []) { _, _ in .error("disk full") }

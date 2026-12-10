@@ -15,8 +15,8 @@ private actor CodemodeFixtureTrace {
 
 @Suite("PiSwiftDurableTests.CodemodeFixtures")
 struct CodemodeFixtureTests {
-    private func fixture() throws -> JSONValue {
-        let url = try #require(Bundle.module.url(forResource: "codemode-v130", withExtension: "json", subdirectory: "Fixtures"))
+    private func fixture(_ name: String = "codemode-v130") throws -> JSONValue {
+        let url = try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures"))
         return try JSONValue(jsonData: Data(contentsOf: url))
     }
 
@@ -78,12 +78,45 @@ struct CodemodeFixtureTests {
         try await session.close(context: .background)
     }
 
+    // v1.9.0 codemode.ts:101–114, 405–414, 904–915. Read the records from a tagged QuickJS run.
+    @Test func taggedStartOmitsNamespacesAndJournalOmitsMissingValue() throws {
+        let tagged = try fixture("codemode-v190")
+        #expect(tagged["tag"] == "v1.9.0")
+        #expect(try JSONValue(encoding: CodemodeRunDoc.definition.version) == tagged["runVersion"])
+        #expect(try JSONValue(encoding: CodemodeJournalDoc.definition.version) == tagged["journalVersion"])
+        let storedStart = try #require(tagged["start"])
+        let start = try storedStart.decode(CodemodeStart.self)
+        #expect(start.version == CODEMODE_MODULE_VERSION)
+        #expect(start.namespaces == nil)
+        #expect(start.globals.map(\.name) == ["api", "searchTools", "describeTool", "describeNamespace"])
+        #expect(start.globals.allSatisfy { $0.spread })
+        let encoded = try JSONValue(encoding: start)
+        #expect(encoded == storedStart)
+        #expect(try !encoded.jsonText().contains(#""namespaces":"#))
+
+        let storedJournal = try #require(tagged["journal"])
+        let journal = try storedJournal.decode(CodemodeJournal.self)
+        #expect(try JSONValue(encoding: journal) == storedJournal)
+        #expect(journal.entries.compactMap { $0.global?.name } == ["api", "describeTool"])
+        let lookup = try #require(journal.entries.first?.global)
+        #expect(lookup.args == ["notes"])
+        #expect(lookup.outcome == .success("""
+            // notes
+            // Read a note.
+            tools.notes__read(args: { id: string }): Promise<string>;
+            """))
+        #expect(journal.entries.last?.global?.outcome == .success(nil))
+    }
+
     @Test func typedStartAndJournalReplayTheUpstreamDocumentValues() async throws {
         let fixture = try fixture()
         let snapshots = try #require(fixture["snapshots"]?.arrayValue)
         for snapshot in snapshots {
             if let start = snapshot["run"]?["start"] {
-                #expect(try JSONValue(encoding: start.decode(CodemodeStart.self)) == start)
+                // v1.9.0 codemode.ts:101–114 drops namespaces. Preserve the old field when it is present.
+                let legacy = try start.decode(CodemodeStart.self)
+                #expect(legacy.namespaces?.first?.tools == ["read-file"])
+                #expect(try JSONValue(encoding: legacy) == start)
             }
             let journal = try #require(snapshot["journal"])
             #expect(try JSONValue(encoding: journal.decode(CodemodeJournal.self)) == journal)

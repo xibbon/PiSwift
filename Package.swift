@@ -239,7 +239,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PiSwiftDurableTests",
-            dependencies: ["PiSwiftDurable", "PiSwiftDurableTesting", "PiSwiftChord", "PiSwiftAI"],
+            dependencies: ["PiSwiftCodemodeDiscovery", "PiSwiftDurable", "PiSwiftDurableTesting", "PiSwiftChord", "PiSwiftAI"],
             resources: [.copy("Fixtures")],
             swiftSettings: strictConcurrencySettings
         ),

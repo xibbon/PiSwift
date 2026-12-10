@@ -1,11 +1,14 @@
 import Foundation
 import PiSwiftAI
 import PiSwiftChord
+import PiSwiftCodemodeDiscovery
 
 /// The version of the durable script data and result mapping.
 public let CODEMODE_MODULE_VERSION = 2
 /// The tool name used for raw JavaScript calls.
 public let CODEMODE_TOOL_NAME = "codemode"
+/// The default token budget for inline tool declarations in the prompt.
+public let DEFAULT_CODEMODE_INLINE_BUDGET = 0
 
 /// A host function. Its result is saved before the script receives it.
 public struct CodemodeGlobal: Sendable {
@@ -23,7 +26,7 @@ public struct CodemodeToolOptions: Sendable {
     public var inlineBudget: Int
     public var models: Bool
     public var globals: [CodemodeGlobal]
-    public init(sandbox: any CodemodeSandbox, inlineBudget: Int = 3000,
+    public init(sandbox: any CodemodeSandbox, inlineBudget: Int = DEFAULT_CODEMODE_INLINE_BUDGET,
                 models: Bool = true, globals: [CodemodeGlobal] = []) {
         self.sandbox = sandbox; self.inlineBudget = inlineBudget
         self.models = models; self.globals = globals
@@ -36,7 +39,7 @@ public struct CodemodeToolInput: Sendable, Codable {
 }
 /// Creates a replay-safe tool that calls the conversation's tools.
 public func createCodemodeTool(options: CodemodeToolOptions) throws -> ToolRegistration {
-    var tool = try defineTool(name: CODEMODE_TOOL_NAME, description: codemodeDescription(models: options.models),
+    var tool = try defineTool(name: CODEMODE_TOOL_NAME, description: durableCodemodeDescription(models: options.models),
         parameters: ["type": "object", "properties": ["code": ["type": "string", "description": "Raw JavaScript source."]], "required": ["code"]],
         args: CodemodeToolInput.self, replay: .safe, callers: [.model],
         outputLimits: .init(maxBytes: 4 * 1024 * 1024, maxLines: 100_000)) { args, api, context -> ToolExecutionOutcome in
@@ -50,13 +53,17 @@ public func createCodemodeTool(options: CodemodeToolOptions) throws -> ToolRegis
 public func createCodemodeExtension(options: CodemodeToolOptions) throws -> Extension {
     try Extension(name: "codemode", tools: [createCodemodeTool(options: options)] + (options.models ? codemodeModelTools() : []),
         sections: [section("codemode") { input, _ in
-            try codemodeSection(tools: input.agent.callable.filter { !codemodeHasPrefix($0.name, "pi.codemode.") && $0.deferred != true },
-                extensions: input.agent.extensions, inlineBudget: options.inlineBudget)
+            let callable = input.agent.callable.filter {
+                !codemodeHasPrefix($0.name, codemodeInternalPrefix) && $0.deferred != true
+            }
+            let offeredNames = Set(input.agent.tools.map { Array($0.name.utf16) })
+            let offered = callable.filter { offeredNames.contains(Array($0.name.utf16)) }
+            let scriptOnly = callable.filter { !offeredNames.contains(Array($0.name.utf16)) }
+            return try codemodeSection(tools: scriptOnly, extensions: input.agent.extensions,
+                inlineBudget: options.inlineBudget, offered: offered)
         }])
 }
 
-private let discoveryNames = ["searchTools", "describeTool", "describeNamespace"]
-private let catalogNames = ["models.getModelsOfType", "models.getAvailableOfType", "models.getModelOfType"]
 private let modelNames = ["models.classify", "models.generateImages"]
 private let maxTruncationSamples = 5
 private let maxTruncationMessageUnits = 2048
@@ -71,7 +78,6 @@ internal actor DurableCodemodeCall {
     let context: ChordContext
     var run: (any CodemodeRun)?
     var start: CodemodeStart!
-    var searchDocuments: [SearchDocument] = []
     var replayed: [CodemodeJournalEntry] = []
     var journalLength = 0
     var nextReplayed = 0
@@ -110,22 +116,14 @@ internal actor DurableCodemodeCall {
     func execute(_ source: String) async throws -> ToolExecutionResult {
         let parsed = try parseCodemodeSource(source)
         let agent = try await api.agent(context)
-        searchDocuments = try agent.callable.map { tool in
-            SearchDocument(name: tool.name, text: try searchText(tool))
-        }
         let tools = try agent.callable.map { tool in
             CodemodeStart.Tool(name: tool.name, jsName: toCodemodeIdentifier(tool.name), description: try codemodeSample(of: tool),
-                structured: tool.structuredOutputSchema == nil ? nil : true, hidden: codemodeHasPrefix(tool.name, "pi.codemode.") ? true : nil)
+                structured: tool.structuredOutputSchema == nil ? nil : true, hidden: codemodeHasPrefix(tool.name, codemodeInternalPrefix) ? true : nil)
         }
-        let globals = (discoveryNames + (options.models ? catalogNames + modelNames : [])).map { CodemodeDeclaredGlobal(name: $0, spread: true) }
-            + options.globals.map { CodemodeDeclaredGlobal(name: $0.name, spread: $0.spread) }
-        let toolNamespaces = namespacesOf(agent.extensions)
-        let callable = agent.callable.filter { !codemodeHasPrefix($0.name, "pi.codemode.") }
-        let namespaces = declaredNamespaces(agent.extensions).map { own in
-            CodemodeStart.Namespace(name: own.name, description: own.description, instructions: own.instructions,
-                tools: callable.filter { toolNamespaces[$0.name]?.name == own.name }.map(\.name))
-        }
-        let initialTools = tools, initialNamespaces = namespaces
+        let models = options.models ? codemodeCatalogGlobals + modelNames : []
+        let globals = (DiscoveryGlobal.allCases.map(\.rawValue) + models).map {
+            CodemodeDeclaredGlobal(name: $0, spread: true)
+        } + options.globals.map { CodemodeDeclaredGlobal(name: $0.name, spread: $0.spread) }
         let time = Double(try api.now()), seed = UInt32.random(in: UInt32.min...UInt32.max)
         enum Found: Sendable { case done(JSONObject); case resume(CodemodeStart, CodemodeJournal, Bool) }
         let found = try await api.commit({ @Sendable tx -> Found in
@@ -136,7 +134,7 @@ internal actor DurableCodemodeCall {
                 let store = try await tx.doc(CodemodeStoreDoc, conversationId: self.api.conversationId)
                 let values = try store.get("values")?.objectValue ?? [:]
                 let start = CodemodeStart(version: CODEMODE_MODULE_VERSION, startedAt: time, seed: seed,
-                    deadline: parsed.options.timeoutMs.map { time + Double($0) }, tools: initialTools, namespaces: initialNamespaces,
+                    deadline: parsed.options.timeoutMs.map { time + Double($0) }, tools: tools,
                     globals: globals, maxOutputTokens: parsed.options.maxOutputTokens ?? 10000, store: values)
                 try run.set("start", JSONValue(encoding: start))
             }
@@ -505,50 +503,23 @@ internal actor DurableCodemodeCall {
     func callGlobal(_ call: CodemodeHostCall) async throws -> CodemodeOutcome {
         do {
             let value: JSONValue?
-            if discoveryNames.contains(call.name) { value = try discover(call) }
-            else if catalogNames.contains(call.name) { value = try await codemodeCatalogCall(name: call.name, args: call.args, models: api.models, context: context) }
-            else if let global = options.globals.first(where: { harnessNamesEqual($0.name, call.name) }) { value = try await global.execute(call.args, api, context) }
-            else { return .failure(message: "Unknown global \(call.name)", properties: [:]) }
+            if let global = DiscoveryGlobal(rawValue: call.name) {
+                let agent = try await api.agent(context)
+                let catalog = try discoveryCatalog(agent)
+                let args = try (call.args?.arrayValue ?? []).map(orderedJSON(from:))
+                value = try discover(catalog, global: global, args: args).map(durableJSON(fromOrdered:))
+            } else if codemodeCatalogGlobals.contains(call.name) {
+                value = try await codemodeCatalogCall(name: call.name, args: call.args, models: api.models, context: context)
+            } else if let global = options.globals.first(where: { harnessNamesEqual($0.name, call.name) }) {
+                value = try await global.execute(call.args, api, context)
+            } else {
+                return .failure(message: "Unknown global \(call.name)", properties: [:])
+            }
             return .success(value)
         } catch {
             if context.abortSignal?.aborted == true { throw error }
             return .failure(message: String(describing: error), properties: [:])
         }
-    }
-    func discover(_ call: CodemodeHostCall) throws -> JSONValue? {
-        let args = call.args?.arrayValue ?? []
-        let tools = start.tools.filter { $0.hidden != true }
-        func argument(_ index: Int) -> JSONValue? { args.indices.contains(index) ? args[index] : nil }
-        func matches(_ namespace: CodemodeStart.Namespace, _ name: String) -> Bool {
-            harnessNamesEqual(namespace.name, name) || harnessNamesEqual(toCodemodeIdentifier(namespace.name), toCodemodeIdentifier(name))
-        }
-        if call.name == "describeTool" {
-            guard let name = argument(0)?.stringValue else { throw TaskDefinitionError("describeTool() expects a tool name") }
-            return tools.first { harnessNamesEqual($0.name, name) || harnessNamesEqual($0.jsName, name) }.map { .string($0.description) }
-        }
-        if call.name == "describeNamespace" {
-            guard let name = argument(0)?.stringValue else { throw TaskDefinitionError("describeNamespace() expects a namespace name") }
-            guard let own = start.namespaces.first(where: { matches($0, name) }) else { return nil }
-            var value: JSONObject = ["name": .string(own.name), "tools": .array(own.tools.map { .string(toCodemodeIdentifier($0)) })]
-            value["description"] = own.description.map(JSONValue.string); value["instructions"] = own.instructions.map(JSONValue.string)
-            return .object(value)
-        }
-        guard let query = argument(0)?.stringValue else { throw TaskDefinitionError("searchTools() expects a query string") }
-        let options = argument(1)?.objectValue
-        let limitValue = options?["limit"] ?? 8
-        guard let limit = limitValue.numberValue, limit > 0, limit.isFinite, limit.rounded(.towardZero) == limit else { throw TaskDefinitionError("searchTools() limit must be a positive integer") }
-        let namespace = options?["namespace"]
-        if let namespace, namespace != .null, namespace.stringValue == nil { throw TaskDefinitionError("searchTools() namespace must be a string") }
-        let documents = tools.compactMap { tool -> SearchDocument? in
-            let own = start.namespaces.first { $0.tools.contains { harnessNamesEqual($0, tool.name) } }
-            if let name = namespace?.stringValue, own.map({ matches($0, name) }) != true { return nil }
-            let text = searchDocuments.first { harnessNamesEqual($0.name, tool.name) }?.text ?? tool.description
-            return .init(name: tool.name, text: text,
-                namespaceText: [own?.name ?? "", own?.description ?? "", own?.instructions ?? ""].joined(separator: " "))
-        }
-        return .array(rankDocuments(query, documents: documents, limit: Int(min(limit, Double(documents.count)))).compactMap { name in
-            tools.first { harnessNamesEqual($0.name, name) }.map { ["name": .string($0.jsName), "description": .string($0.description)] }
-        })
     }
 }
 private func codemodeToolArguments(_ call: CodemodeHostCall) -> JSONValue {

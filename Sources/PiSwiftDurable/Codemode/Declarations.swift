@@ -3,6 +3,7 @@ import Foundation
 import CoreFoundation
 import PiSwiftAI
 import PiSwiftChord
+import PiSwiftCodemodeDiscovery
 
 public let defaultCodemodeInputSchemaMaxChars = 16_000
 
@@ -379,94 +380,78 @@ public func renderDeclarations(tools: [CodemodeDeclaration] = [], globals: [Code
     return sections.joined(separator: "\n\n")
 }
 
-/// The fixed model description. The injected engine supplies the sandbox implementation.
+/// The fixed description, with the model reference when the host enables it.
+func durableCodemodeDescription(models: Bool) -> String {
+    let description = PiSwiftCodemodeDiscovery.codemodeDescription
+    return models ? description + "\n\n" + codemodeModelsDescription : description
+}
+
+@available(*, deprecated, message: "Use the description on the registered codemode tool.")
 public func codemodeDescription(models: Bool) -> String {
-    let intro = """
-    Run JavaScript that calls other tools. The input is raw JavaScript (not JSON, no code fence), run as an async function body in an injected sandbox: top-level `await` and `return` work. No Node, file system, network, or timers.
-    - `await tools.<name>({ ...args })` resolves to a string, or an object if the tool's declaration says so, and rejects with an Error on failure. A tool whose declaration returns an object resolves on failure too when it returned that object; check its fields. Calls still running when the script ends are cancelled.
-    - The script survives a restart: it resumes where it was, without running finished calls again.
-    - Optional first line: `// @options: {"max_output_tokens": 10000, "timeout_ms": 60000}`
-    """
-    let globals = """
-    Globals:
-    - `text(value)`, `image(dataUrlOrImageBlock)`, `console.log(...)`, and top-level `return` add output; `exit()` ends the script. With several text items, each starts with a `==> text N/M <==` line, and `console` lines follow the other output in one `<console_output>` block. `image()` also saves the image to a temp file and the result names its path.
-    - `store(key, value)` and `load(key)` keep JSON values across codemode calls.
-    - `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`: find tools the `codemode` section does not list.
-    """
-    return ([intro, globals] + (models ? [codemodeModelsDescription] : []) + ["The `codemode` section of the system prompt lists the tools scripts can call, by namespace, as far as space allows."]).joined(separator: "\n\n")
+    durableCodemodeDescription(models: models)
+}
+
+private func discoveryTool(_ tool: ToolRegistration, namespace: String? = nil) throws -> DiscoveryTool {
+    let output = tool.structuredOutputSchema.map(JSONValue.object) ?? ["type": "string"]
+    return try DiscoveryTool(name: tool.name, description: tool.description,
+                             inputSchema: tool.discoveryInputSchema(), outputSchema: orderedJSON(from: output),
+                             namespace: namespace)
 }
 
 public func codemodeSample(of tool: ToolRegistration) throws -> String {
-    let parameters = try tool.currentOrderedDeclaration()["parameters"] ?? .object([:])
-    return renderToolSample(CodemodeDeclaration(name: tool.name, description: tool.description,
-        inputSchema: AnyCodable(try foundationJSON(from: parameters)),
-        outputSchema: AnyCodable(try foundationJSON(from: tool.structuredOutputSchema.map(JSONValue.object) ?? ["type": "string"]))))
+    try PiSwiftCodemodeDiscovery.renderToolSample(discoveryTool(tool))
 }
 
-/// The first extension naming a tool owns its namespace, including when it has none.
-public func namespacesOf(_ extensions: [Extension]) -> [String: ToolNamespace] {
-    var result: [String: ToolNamespace] = [:]
-    var seen = Set<String>()
+private func namespacesOf<Key: Hashable>(_ extensions: [Extension], keyedBy keyOf: (String) -> Key) -> [Key: ToolNamespace] {
+    var result: [Key: ToolNamespace] = [:]
+    var seen = Set<Key>()
     for item in extensions {
-        for tool in item.tools where seen.insert(tool.name).inserted {
-            if let namespace = item.namespace { result[tool.name] = namespace }
+        for tool in item.tools {
+            let key = keyOf(tool.name)
+            if seen.insert(key).inserted, let namespace = item.namespace { result[key] = namespace }
         }
     }
     return result
 }
 
-/// The first declaration of each name wins; every selected extension is considered.
-public func declaredNamespaces(_ extensions: [Extension]) -> [ToolNamespace] {
-    var result: [String: ToolNamespace] = [:]
-    for item in extensions {
-        if let namespace = item.namespace, result[namespace.name] == nil { result[namespace.name] = namespace }
-    }
-    return result.values.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+/// The first extension naming a tool owns its namespace, including when it has none.
+public func namespacesOf(_ extensions: [Extension]) -> [String: ToolNamespace] {
+    namespacesOf(extensions, keyedBy: { $0 })
 }
 
-/// Selects declarations in rounds, so each namespace can have a tool within the budget.
+/// Return the first declaration for each name in locale order.
+public func declaredNamespaces(_ extensions: [Extension]) -> [ToolNamespace] {
+    var seen = Set<Data>()
+    let namespaces = extensions.compactMap(\.namespace).filter { seen.insert(Data($0.name.utf8)).inserted }
+    return namespaces.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+}
+
+private func discoveryCatalog(tools: [ToolRegistration], extensions: [Extension]) throws -> DiscoveryCatalog {
+    let owners = namespacesOf(extensions, keyedBy: { Data($0.utf8) })
+    return try DiscoveryCatalog(
+        tools: tools.map { try discoveryTool($0, namespace: owners[Data($0.name.utf8)]?.name) },
+        namespaces: declaredNamespaces(extensions).map {
+            DiscoveryNamespace(name: $0.name, description: $0.description, instructions: $0.instructions)
+        })
+}
+
+/// Return the tools that scripts can call on this agent and the namespaces its extensions declare.
+public func discoveryCatalog(_ agent: Agent) throws -> DiscoveryCatalog {
+    let tools = agent.callable.filter { !$0.name.utf8.starts(with: codemodeInternalPrefix.utf8) }
+    return try discoveryCatalog(tools: tools, extensions: agent.extensions)
+}
+
+/// Describe the offered results, script-only tools and selected namespaces for this prompt.
+public func codemodeSection(tools: [ToolRegistration], extensions: [Extension], inlineBudget: Int,
+                            offered: [ToolRegistration]) throws -> String? {
+    let offeredLine = try offeredToolsLine(offered.map { try discoveryTool($0) })
+    let catalog = try discoveryCatalog(tools: tools, extensions: extensions)
+    let section = PiSwiftCodemodeDiscovery.codemodeSection(catalog, budget: Double(inlineBudget))
+    let parts = [offeredLine, section].compactMap { $0 }
+    return parts.isEmpty ? nil : parts.joined(separator: "\n")
+}
+
+@available(*, deprecated, message: "Supply the callable tools offered to the model in offered.")
 public func codemodeSection(tools: [ToolRegistration], extensions: [Extension], inlineBudget: Int) throws -> String? {
-    let declared = declaredNamespaces(extensions)
-    guard !tools.isEmpty || !declared.isEmpty else { return nil }
-    struct Entry { var name: String; var section: String; var cost: Int; var order: Int }
-    struct Group { var namespace: ToolNamespace?; var entries: [Entry] }
-    var groups: [[UInt16]: Group] = [[]: Group(namespace: nil, entries: [])]
-    let owners = namespacesOf(extensions)
-    for namespace in declared { groups[Array(("ns:" + namespace.name).utf16)] = Group(namespace: namespace, entries: []) }
-    for (order, tool) in tools.enumerated() {
-        let namespace = owners[tool.name]
-        let key = Array((namespace.map { "ns:" + $0.name } ?? "").utf16)
-        let id = toCodemodeIdentifier(tool.name)
-        let heading = id == tool.name ? "### `\(id)`" : "### `\(id)` (`\(tool.name)`)"
-        let section = try heading + "\n" + codemodeSample(of: tool).trimmingCharacters(in: .whitespacesAndNewlines)
-        if groups[key] == nil { groups[key] = Group(namespace: namespace, entries: []) }
-        groups[key]!.entries.append(Entry(name: tool.name, section: section, cost: (section.utf16.count + 3) / 4, order: order))
-    }
-    let ordered = groups.values.sorted {
-        if $0.namespace == nil { return $1.namespace != nil }
-        if $1.namespace == nil { return false }
-        return $0.namespace!.name.localizedCompare($1.namespace!.name) == .orderedAscending
-    }
-    let queues = ordered.map { $0.entries.sorted { $0.cost == $1.cost ? $0.order < $1.order : $0.cost < $1.cost } }
-    var offsets = Array(repeating: 0, count: queues.count)
-    var active = queues.indices.filter { !queues[$0].isEmpty }, remaining = inlineBudget
-    var shown: Set<[UInt16]> = []
-    while !active.isEmpty {
-        active = active.filter { index in
-            let entry = queues[index][offsets[index]]
-            guard entry.cost <= remaining else { return false }
-            shown.insert(Array(entry.name.utf16)); remaining -= entry.cost; offsets[index] += 1
-            return offsets[index] < queues[index].count
-        }
-    }
-    var sections = ["Tools scripts can call (`await tools.<name>(args)`):"]
-    if shown.count < tools.count { sections.append("Some tools are not listed: find them with `searchTools()`.") }
-    for group in ordered {
-        let visible = group.entries.filter { shown.contains(Array($0.name.utf16)) }
-        if let namespace = group.namespace {
-            sections.append("## \(namespace.name)\n" + namespace.description.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        sections.append(contentsOf: visible.map(\.section))
-    }
-    return sections.joined(separator: "\n\n")
+    try codemodeSection(tools: tools, extensions: extensions, inlineBudget: inlineBudget, offered: [])
 }

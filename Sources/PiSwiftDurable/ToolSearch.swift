@@ -1,6 +1,7 @@
 import Foundation
 import PiSwiftAI
 import PiSwiftChord
+import PiSwiftCodemodeDiscovery
 
 /// The model tool that loads deferred tools.
 public let TOOL_SEARCH_TOOL_NAME = "tool_search"
@@ -53,9 +54,12 @@ public func createToolSearchTool() throws -> ToolRegistration {
             throw ToolSearchError.invalidLimit
         }
         let candidates = try await api.agent(context).deferred
-        let documents = try candidates.map { SearchDocument(name: $0.name, text: try searchText($0)) }
+        let tools = try candidates.map { tool in
+            try DiscoveryTool(name: tool.name, description: tool.description, inputSchema: tool.discoveryInputSchema())
+        }
+        let catalog = DiscoveryCatalog(tools: tools, namespaces: [])
         let limit = maximum >= Double(Int.max) ? Int.max : Int(maximum)
-        let loaded = rankDocuments(arguments.query, documents: documents, limit: limit)
+        let loaded = searchCatalog(catalog, query: arguments.query, limit: limit).map(\.name)
         let text: String
         if loaded.isEmpty {
             text = "No matching tools found."
@@ -77,51 +81,6 @@ public func createToolSearchTool() throws -> ToolRegistration {
 /// Creates an extension for hosts that select deferred tool discovery.
 public func createToolSearchExtension() throws -> Extension {
     Extension(name: "tool-search", tools: [try createToolSearchTool()])
-}
-
-internal func searchText(_ tool: ToolRegistration) throws -> String {
-    var parts = [tool.description]
-    let root = try tool.currentOrderedDeclaration()["parameters"]
-    var seen: Set<String> = ["#"]
-    var visited = 0
-    appendSchemaText(root, root: root, to: &parts, seen: &seen, visited: &visited, depth: 0)
-    return parts.filter { !trimSearchText($0).isEmpty }.joined(separator: " ")
-}
-
-private func resolveSearchRef(_ ref: String, root: JSONValue?) -> JSONValue? {
-    guard ref == "#" || ref.hasPrefix("#/") else { return nil }
-    var value = root
-    if ref == "#" { return value }
-    for component in ref.dropFirst(2).split(separator: "/", omittingEmptySubsequences: false) {
-        guard let decoded = String(component).removingPercentEncoding else { return nil }
-        let key = decoded.replacingOccurrences(of: "~1", with: "/").replacingOccurrences(of: "~0", with: "~")
-        value = value?.objectValue?[key]
-        if value == nil { return nil }
-    }
-    return value
-}
-
-private func appendSchemaText(_ schema: JSONValue?, root: JSONValue?, to parts: inout [String],
-                              seen: inout Set<String>, visited: inout Int, depth: Int) {
-    guard let object = schema?.objectValue, depth <= 64, visited < 4_096 else { return }
-    visited += 1
-    if let ref = object["$ref"]?.stringValue, seen.insert(ref).inserted,
-       let target = resolveSearchRef(ref, root: root) {
-        appendSchemaText(target, root: root, to: &parts, seen: &seen, visited: &visited, depth: depth + 1)
-    }
-    if let description = object["description"]?.stringValue { parts.append(description) }
-    if let properties = object["properties"]?.objectValue {
-        for (name, property) in properties {
-            parts.append(name)
-            appendSchemaText(property, root: root, to: &parts, seen: &seen, visited: &visited, depth: depth + 1)
-        }
-    }
-    appendSchemaText(object["items"], root: root, to: &parts, seen: &seen, visited: &visited, depth: depth + 1)
-    for key in ["anyOf", "oneOf", "allOf"] {
-        for variant in object[key]?.arrayValue ?? [] {
-            appendSchemaText(variant, root: root, to: &parts, seen: &seen, visited: &visited, depth: depth + 1)
-        }
-    }
 }
 
 // ECMAScript String.trim includes BOM and excludes NEXT LINE (U+0085).

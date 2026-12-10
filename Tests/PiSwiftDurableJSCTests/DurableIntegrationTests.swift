@@ -426,13 +426,47 @@ struct CodemodeDurableIntegrationTests {
         #expect(await replacement.starts.count == 1)
     }
 
-    // :857 and the output/search cases. All bindings run in JavaScript.
+    // v1.9.0 codemode.ts:898–919. Each new discovery call resolves the current agent.
+    @Test(arguments: [false, true]) func replayKeepsTheApiAnswerAndUndefinedAfterTheAgentChanges(_ watchdog: Bool) async throws {
+        let chat = try DIChat(forceWatchdog: watchdog)
+        let oldAnswer = "// echo\ntools.echo(args: object): Promise<string>;"
+        let result = try await diRestart(chat, source: """
+            const recorded = await api("echo");
+            const missing = await describeTool("later");
+            await tools.hold({});
+            return [recorded, missing === undefined, await api("echo"),
+                    (await describeTool("later")).includes("later(args:"),
+                    ALL_TOOLS.some(t => t.name === "later")];
+            """, beforeClose: { opened, task in
+                let run = try await opened.harness.snapshot(CodemodeRunDoc, taskId: task, context: .background)
+                let start = try #require(run?["start"])
+                #expect(try !start.jsonText().contains("\"namespaces\":"))
+                let journal = try await opened.harness.snapshot(CodemodeJournalDoc, taskId: task, context: .background)
+                let globals = try #require(journal?["entries"]?.arrayValue).compactMap { $0["global"] }
+                #expect(globals == [
+                    ["name": "api", "args": ["echo"], "outcome": ["ok": true, "value": .string(oldAnswer)]],
+                    ["name": "describeTool", "args": ["later"], "outcome": ["ok": true]],
+                ])
+            }, mutate: { _, _ in
+                for (name, description) in [("echo", "Updated echo"), ("later", "Added after the start")] {
+                    try chat.add(ToolRegistration(name: name, description: description, parameters: ["type": "object"]) {
+                        _, _, _ -> ToolExecutionOutcome in .result(.init(output: []))
+                    })
+                }
+            })
+        #expect(result.starts.count == 2)
+        #expect(result.message["isError"] == false)
+        let output = try JSONValue(jsonText: diOutput(result.message))
+        #expect(output == [.string(oldAnswer), true, "// Updated echo\ntools.echo(args: object): Promise<string>;", true, false])
+    }
+
+    // v1.9.0 codemode.test.ts:1156–1209. Exercise every discovery global and ALL_TOOLS in JavaScript.
     @Test(arguments: [false, true]) func storeOutputAndDiscoveryUseRealJavaScriptBindings(_ watchdog: Bool) async throws {
         let chat = try DIChat(forceWatchdog: watchdog)
-        try chat.add(ToolRegistration(name: "mcp__github__list_issues", description: "List issues", parameters: ["type": "object"], deferred: true) { _, _, _ in
-            .init(output: [.text(.init(text: "issues"))])
-        })
-        chat.responses("store('answer', 42); text('one'); console.log('log', 1); return load('answer');")
+        chat.responses("""
+            if (await describeTool("mcp__github__list_issues") !== undefined) throw Error("Tool already registered");
+            store('answer', 42); text('one'); console.log('log', 1); return load('answer');
+            """)
         let opened = try await openChat(setup: chat.setup)
         try await diWait(opened, opened.root.submit(.input(content: .text("save")), context: .background).id)
         let first = try await diMessage(opened)
@@ -441,18 +475,24 @@ struct CodemodeDurableIntegrationTests {
         #expect(diText(first).contains("<console_output>\nlog 1\n</console_output>"))
         #expect(diText(first).contains("==> text 2/2 <==\n42"))
         #expect(try await opened.harness.snapshot(CodemodeStoreDoc, conversationId: opened.root.id, context: .background)?["values"]?["answer"] == 42)
+        try chat.add(ToolRegistration(name: "mcp__github__list_issues", description: "List issues", parameters: ["type": "object"], deferred: true) { _, _, _ in
+            .init(output: [.text(.init(text: "issues"))])
+        })
         chat.responses("""
         const found = await searchTools("issues");
         const described = await describeTool("echo");
         const namespace = await describeNamespace("github");
         return [load("answer"), found.map(x => x.name), described.includes("echo(args:"),
             namespace.tools, ALL_TOOLS.some(x => x.name === "mcp__github__list_issues"),
-            await tools.mcp__github__list_issues({})];
+            await tools.mcp__github__list_issues({}), await api("GitHub", { query: "issues" })];
         """)
         try await diWait(opened, opened.root.submit(.input(content: .text("read")), context: .background).id)
         let second = try await diMessage(opened)
         #expect(second["isError"] == false)
-        #expect(diOutput(second) == "[42,[\"mcp__github__list_issues\"],true,[\"mcp__github__list_issues\"],true,\"issues\"]")
+        let signature = "// List issues\ntools.mcp__github__list_issues(args: object): Promise<string>;"
+        let expected: JSONValue = [42, ["mcp__github__list_issues"], true, ["mcp__github__list_issues"], true, "issues",
+            .string("// github\n\(signature)\n\n// best matches for \"issues\"\n\(signature)")]
+        #expect(try JSONValue(jsonText: diOutput(second)) == expected)
         try await opened.harness.close(context: .background)
         await chat.sandbox.close()
     }

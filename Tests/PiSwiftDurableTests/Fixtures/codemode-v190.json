@@ -1,0 +1,72 @@
+{
+  "tag": "v1.9.0",
+  "runVersion": 1,
+  "journalVersion": 1,
+  "code": "const lookup = await api(\"notes\"); return [lookup, (await describeTool(\"missing\")) === undefined];",
+  "start": {
+    "version": 2,
+    "startedAt": 1700000000000,
+    "seed": 66,
+    "tools": [
+      {
+        "name": "notes__read",
+        "jsName": "notes__read",
+        "description": "Read a note.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { notes__read(args: { id: string; }): Promise<string>; };\n```"
+      }
+    ],
+    "globals": [
+      {
+        "name": "api",
+        "spread": true
+      },
+      {
+        "name": "searchTools",
+        "spread": true
+      },
+      {
+        "name": "describeTool",
+        "spread": true
+      },
+      {
+        "name": "describeNamespace",
+        "spread": true
+      }
+    ],
+    "maxOutputTokens": 10000,
+    "store": {},
+    "fingerprint": "quickjs-wasi 3.6.2, quickjs 0.17.0, prelude a26db9b9, deterministic 1, stack 524288, heap none, budget none"
+  },
+  "journal": {
+    "entries": [
+      {
+        "id": 1,
+        "at": 1700000000000,
+        "global": {
+          "name": "api",
+          "args": [
+            "notes"
+          ],
+          "outcome": {
+            "ok": true,
+            "value": "// notes\n// Read a note.\ntools.notes__read(args: { id: string }): Promise<string>;"
+          }
+        },
+        "issuedAfter": 2
+      },
+      {
+        "id": 2,
+        "at": 1700000000000,
+        "global": {
+          "name": "describeTool",
+          "args": [
+            "missing"
+          ],
+          "outcome": {
+            "ok": true
+          }
+        }
+      }
+    ],
+    "firstIssued": 1
+  }
+}
