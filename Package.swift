@@ -16,6 +16,7 @@ let package = Package(
             name: "PiSwift",
             targets: ["PiSwift"]
         ),
+        .library(name: "PiSwiftCodemodeDiscovery", targets: ["PiSwiftCodemodeDiscovery"]),
         .library(name: "PiSwiftCodemodeRuntime", targets: ["PiSwiftCodemodeRuntime"]),
         .library(name: "PiSwiftDurable", targets: ["PiSwiftDurable"]),
         .library(name: "PiSwiftDurableJSC", targets: ["PiSwiftDurableJSC"]),
@@ -87,7 +88,7 @@ let package = Package(
         ),
         .target(
             name: "PiSwiftDurable",
-            dependencies: ["PiSwiftAI", "PiSwiftChord", "PiSwiftIgnore"],
+            dependencies: ["PiSwiftAI", "PiSwiftChord", "PiSwiftIgnore", "PiSwiftCodemodeDiscovery"],
             exclude: ["README.md"],
             swiftSettings: strictConcurrencySettings
         ),
@@ -144,6 +145,11 @@ let package = Package(
             swiftSettings: strictConcurrencySettings
         ),
         .target(
+            name: "PiSwiftCodemodeDiscovery",
+            dependencies: ["PiSwiftAI"],
+            swiftSettings: strictConcurrencySettings
+        ),
+        .target(
             name: "PiSwiftCodemodeRuntime",
             dependencies: ["PiSwiftAI"],
             swiftSettings: strictConcurrencySettings
@@ -154,6 +160,7 @@ let package = Package(
                 "PiSwiftAI",
                 "PiSwiftAgent",
                 "PiSwiftMCP",
+                "PiSwiftCodemodeDiscovery",
                 "PiSwiftCodemodeRuntime",
                 "PiSwiftIgnore",
             ],
@@ -239,6 +246,11 @@ let package = Package(
         .testTarget(
             name: "PiSwiftDurableJSCTests",
             dependencies: ["PiSwiftDurableJSC", "PiSwiftCodemodeRuntime", "PiSwiftDurable", "PiSwiftDurableTesting", "PiSwiftChord", "PiSwiftAI"],
+            swiftSettings: strictConcurrencySettings
+        ),
+        .testTarget(
+            name: "PiSwiftCodemodeDiscoveryTests",
+            dependencies: ["PiSwiftCodemodeDiscovery", "PiSwiftAI", "PiSwiftCodingAgent", "PiSwiftDurable"],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(
