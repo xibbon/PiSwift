@@ -23,6 +23,29 @@ extension URLComponents {
 #if canImport(Network)
 import Network
 
+extension URLComponents {
+    /// Keep the registered origin when the request uses an absolute URL.
+    init?(oauthRequestTarget target: Substring, redirectURI: String) {
+        guard !target.isEmpty, !target.utf8.contains(where: { $0 <= 0x20 || $0 == 0x7f }),
+              let base = URL(string: redirectURI),
+              let url = URL(string: String(target), relativeTo: base),
+              let parsed = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return nil }
+        // Foundation also accepts an empty HTTP host, invalid IP literals, and out-of-range ports.
+        if let scheme = parsed.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+            guard let host = parsed.host, !host.isEmpty else { return nil }
+            if host.hasPrefix("[") {
+                guard host.hasSuffix("]"), IPv6Address(String(host.dropFirst().dropLast())) != nil else { return nil }
+            }
+            if parsed.rangeOfPort != nil {
+                guard let port = parsed.port, UInt16(exactly: port) != nil else { return nil }
+            }
+        }
+        self.init(url: base, resolvingAgainstBaseURL: false)
+        percentEncodedPath = parsed.percentEncodedPath
+        percentEncodedQuery = parsed.percentEncodedQuery
+    }
+}
+
 public enum OAuthCallbackMode: Sendable, Equatable {
     case standard
     // pi-mono v0.99.1 uses a distinct handler for ChatGPT. It keeps waiting
@@ -38,6 +61,7 @@ public actor OAuthCallbackServer<Value: Sendable> {
     private let state: String?
     private let redirectHost: String
     private let mode: OAuthCallbackMode
+    private let badRequestMessage: String
     private let complete: @Sendable (URLComponents, String) async throws -> Value
     private var claimed = false
     private var settled: Result<Value?, Error>?
@@ -50,7 +74,7 @@ public actor OAuthCallbackServer<Value: Sendable> {
 
     private init(
         listener: NWListener, providerName: String, path: String, state: String?,
-        redirectHost: String, mode: OAuthCallbackMode,
+        redirectHost: String, mode: OAuthCallbackMode, badRequestMessage: String,
         complete: @escaping @Sendable (URLComponents, String) async throws -> Value
     ) {
         self.listener = listener
@@ -59,6 +83,7 @@ public actor OAuthCallbackServer<Value: Sendable> {
         self.state = state
         self.redirectHost = redirectHost
         self.mode = mode
+        self.badRequestMessage = badRequestMessage
         self.complete = complete
     }
 
@@ -76,10 +101,10 @@ public actor OAuthCallbackServer<Value: Sendable> {
     }
 
     /// Pass the registered redirect URI to exchanges that require the assigned loopback port.
-    static func start(
+    package static func start(
         providerName: String, host: String, port: UInt16, path: String,
         redirectHost: String? = nil, state: String?, mode: OAuthCallbackMode = .standard,
-        signal: CancellationToken?, timeoutMs: Int?,
+        signal: CancellationToken?, timeoutMs: Int?, badRequestMessage: String = "Bad request.",
         complete: @escaping @Sendable (URLComponents, String) async throws -> Value
     ) async throws -> OAuthCallbackServer<Value> {
         try Task.checkCancellation()
@@ -94,7 +119,7 @@ public actor OAuthCallbackServer<Value: Sendable> {
             : try NWListener(using: parameters)
         let server = OAuthCallbackServer(
             listener: listener, providerName: providerName, path: path, state: state,
-            redirectHost: redirectHost ?? host, mode: mode, complete: complete
+            redirectHost: redirectHost ?? host, mode: mode, badRequestMessage: badRequestMessage, complete: complete
         )
         try await server.startListener()
         if let signal {
@@ -253,7 +278,7 @@ public actor OAuthCallbackServer<Value: Sendable> {
             state.buffer.withLock { buffer in
                 if let data { buffer.append(data) }
                 if let range = buffer.range(of: Data("\r\n".utf8)) {
-                    requestLine = String(data: buffer[..<range.lowerBound], encoding: .utf8)
+                    requestLine = String(data: buffer[..<range.lowerBound], encoding: .utf8) ?? ""
                 }
             }
             if let requestLine {
@@ -267,70 +292,77 @@ public actor OAuthCallbackServer<Value: Sendable> {
     }
 
     private func process(_ line: String, connection: NWConnection) async {
-        let parts = line.split(separator: " ")
-        let host = redirectHost.contains(":") ? "[\(redirectHost)]" : redirectHost
-        guard parts.count >= 2, let boundPort,
-              let components = URLComponents(string: "http://\(host):\(boundPort)\(parts[1])") else {
-            await send(connection, status: 400, html: OAuthPage.error("Bad request."))
+        let parts = line.split(separator: " ", omittingEmptySubsequences: false)
+        guard parts.count == 3,
+              let components = URLComponents(oauthRequestTarget: parts[1], redirectURI: redirectUri()) else {
+            await send(connection, status: .badRequest, html: OAuthPage.error(badRequestMessage))
             return
         }
         if components.path != path || (mode == .standard && parts[0] != "GET") {
-            await send(connection, status: 404, html: OAuthPage.error("Callback route not found."))
+            await send(connection, status: .notFound, html: OAuthPage.error("Callback route not found."))
             return
         }
         let parameter: (String) -> String? = { name in components.queryItems?.first { $0.name == name }?.value }
         if mode == .standard {
             if let state, parameter("state") != state {
-                await send(connection, status: 400, html: OAuthPage.error("State mismatch."))
+                await send(connection, status: .badRequest, html: OAuthPage.error("State mismatch."))
                 return
             }
             if claimed || settled != nil {
-                await send(connection, status: 409, html: OAuthPage.error("This sign-in has already been handled."))
+                await send(connection, status: .conflict, html: OAuthPage.error("This sign-in has already been handled."))
                 return
             }
             if let error = components.oauthQueryValue("error"), !error.isEmpty {
                 let detail = components.oauthQueryValue("error_description") ?? error
                 claimed = true
-                await send(connection, status: 400, html: OAuthPage.error("\(providerName) authorization failed.", details: detail))
+                await send(connection, status: .badRequest, html: OAuthPage.error("\(providerName) authorization failed.", details: detail))
                 finish(.failure(OAuthCallbackFailure(message: "\(providerName) authorization failed: \(detail)")))
                 return
             }
             guard let code = parameter("code"), !code.isEmpty else {
-                await send(connection, status: 400, html: OAuthPage.error("Missing authorization code."))
+                await send(connection, status: .badRequest, html: OAuthPage.error("Missing authorization code."))
                 return
             }
             claimed = true
             do {
                 let value = try await complete(components, redirectUri())
-                await send(connection, status: 200, html: OAuthPage.success("Signed in to \(providerName). You may now close this page."))
+                await send(connection, status: .ok, html: OAuthPage.success("Signed in to \(providerName). You may now close this page."))
                 finish(.success(value))
             } catch {
-                await send(connection, status: 502, html: OAuthPage.error("\(providerName) sign-in failed.", details: error.localizedDescription))
+                await send(connection, status: .badGateway, html: OAuthPage.error("\(providerName) sign-in failed.", details: error.localizedDescription))
                 finish(.failure(error))
             }
         } else {
             if let error = parameter("error"), !error.isEmpty {
                 claimed = true
-                await send(connection, status: 400, html: OAuthPage.error("ChatGPT was not connected.", details: "Error: \(error)"))
+                await send(connection, status: .badRequest, html: OAuthPage.error("ChatGPT was not connected.", details: "Error: \(error)"))
                 finish(.failure(OAuthCallbackFailure(message: "ChatGPT authorization failed: \(error)")))
                 return
             }
             do {
                 let value = try await complete(components, redirectUri())
                 claimed = true
-                await send(connection, status: 200, html: OAuthPage.success("ChatGPT authentication completed. You can close this window."))
+                await send(connection, status: .ok, html: OAuthPage.success("ChatGPT authentication completed. You can close this window."))
                 finish(.success(value))
             } catch {
                 // Upstream keeps the listener and wait alive after an invalid callback.
-                await send(connection, status: 400, html: OAuthPage.error(error.localizedDescription))
+                await send(connection, status: .badRequest, html: OAuthPage.error(error.localizedDescription))
             }
         }
     }
 
-    private func send(_ connection: NWConnection, status: Int, html: String) async {
+    private enum Status: String {
+        case ok = "200 OK"
+        case badRequest = "400 Bad Request"
+        case notFound = "404 Not Found"
+        case conflict = "409 Conflict"
+        case badGateway = "502 Bad Gateway"
+    }
+
+    private func send(_ connection: NWConnection, status: Status, html: String) async {
         let body = Data(html.utf8)
         var headerLines = [
-            "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")",
+            "HTTP/1.1 \(status.rawValue)",
             "Content-Type: text/html; charset=utf-8",
             "Content-Length: \(body.count)",
         ]

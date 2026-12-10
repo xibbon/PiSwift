@@ -426,4 +426,44 @@ struct A5ChatGPTCallbackModeTests {
         catch { #expect(error.localizedDescription == "ChatGPT authorization failed: access_denied") }
     }
 }
+
+// v1.9.0 packages/mcp/test/oauth.test.ts:627
+@Test("answers 400 to a request target that is no URL")
+func mc1CallbackRejectsInvalidRequestTargets() async throws {
+    let server = try await OAuthCallbackServer<String>.start(
+        providerName: "MCP", host: "127.0.0.1", port: 0, path: "/callback", state: "s",
+        signal: nil, timeoutMs: 10_000, badRequestMessage: "Bad request"
+    ) { components, _ in components.oauthQueryValue("code") ?? "" }
+    defer { Task { await server.close() } }
+    let redirect = await server.redirectUri()
+    let port = try #require(URL(string: redirect)?.port.flatMap { UInt16(exactly: $0) })
+    let cases = [
+        ("http://[", "HTTP/1.1 400 Bad Request", "Bad request"),
+        ("\0", "HTTP/1.1 400 Bad Request", "Bad request"),
+        ("/elsewhere", "HTTP/1.1 404 Not Found", "Callback route not found."),
+    ]
+    for (target, status, message) in cases {
+        let fd = try a5OpenSpareSocket(port: port)
+        defer { Darwin.close(fd) }
+        var timeout = timeval(tv_sec: 3, tv_usec: 0)
+        try #require(setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout))) == 0)
+        let request = Data("GET \(target) HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".utf8)
+        try #require(request.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) } == request.count)
+        var bytes = [UInt8](repeating: 0, count: 4096)
+        var data = Data()
+        while true {
+            let count = Darwin.read(fd, &bytes, bytes.count)
+            if count < 0 && errno == EINTR { continue }
+            try #require(count >= 0)
+            if count == 0 { break }
+            data.append(contentsOf: bytes.prefix(count))
+        }
+        let response = String(decoding: data, as: UTF8.self)
+        #expect(response.hasPrefix(status + "\r\n"))
+        #expect(response.hasSuffix("\r\n\r\n" + OAuthPage.error(message)))
+    }
+    #expect((try await a5Request(redirect + "?state=s&code=ok")).0 == 200)
+    #expect(try await server.wait() == "ok")
+    await server.close()
+}
 #endif

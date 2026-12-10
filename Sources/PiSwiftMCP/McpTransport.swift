@@ -119,11 +119,45 @@ public struct McpSessionExpiredError: Error, Sendable, Equatable {
 private let liveStdioProcessGroups = LockedState<Set<pid_t>>([])
 private let stdioExitHook: Void = {
     atexit {
-        for pid in liveStdioProcessGroups.withLock({ $0 }) {
-            _ = kill(-pid, SIGTERM)
+        liveStdioProcessGroups.withLock { groups in
+            for pid in groups { _ = kill(-pid, SIGTERM) }
         }
     }
 }()
+
+private func reapStdioChild(_ pid: pid_t) {
+    while waitpid(pid, nil, 0) == -1 && errno == EINTR {}
+}
+
+private func waitForStdioExit(_ pid: pid_t) async -> Bool {
+    await withCheckedContinuation { continuation in
+        DispatchQueue.global(qos: .utility).async {
+            var info = siginfo_t()
+            var result: Int32
+            repeat {
+                result = waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT)
+            } while result == -1 && errno == EINTR
+            continuation.resume(returning: result == 0)
+        }
+    }
+}
+
+// An unreaped group member reserves its PGID on Darwin. If a helper still
+// holds a pipe, this short-lived child lets us reap the server immediately.
+private func reserveStdioGroup(_ group: pid_t) -> pid_t? {
+    var attributes: posix_spawnattr_t?
+    guard posix_spawnattr_init(&attributes) == 0 else { return nil }
+    defer { posix_spawnattr_destroy(&attributes) }
+    guard posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)) == 0,
+          posix_spawnattr_setpgroup(&attributes, group) == 0 else { return nil }
+    return "/usr/bin/true".withCString { path in
+        var argv: [UnsafeMutablePointer<CChar>?] = [UnsafeMutablePointer(mutating: path), nil]
+        var emptyEnvironment: UnsafeMutablePointer<CChar>?
+        var child: pid_t = 0
+        let error = posix_spawn(&child, path, nil, &attributes, &argv, &emptyEnvironment)
+        return error == 0 ? child : nil
+    }
+}
 
 // Node reports spawn failures with the POSIX error name, not strerror text.
 private func stdioSpawnError(_ code: Int32, command: String) -> McpError {
@@ -171,6 +205,8 @@ public actor StdioTransport: McpTransport {
     private var stdoutPipe: Pipe?
     private var stderrPipe: Pipe?
     private var pid: pid_t?
+    private var groupMember: pid_t?
+    private var closeTask: Task<Void, Never>?
     private var closed = false
     private var exited = false
 
@@ -199,6 +235,16 @@ public actor StdioTransport: McpTransport {
         self.maxStderrBytes = maxStderrBytes
         self.closeTimeout = closeTimeout
         self.lines = JsonRpcLineReader(maxMessageBytes: maxMessageBytes, maxStderrBytes: maxStderrBytes, onStderr: onStderr, onError: onError)
+    }
+
+    deinit {
+        stdoutContinuation?.finish()
+        stderrContinuation?.finish()
+        guard let pid, let groupMember else { return }
+        liveStdioProcessGroups.withLock { groups in
+            if groups.remove(pid) != nil { _ = kill(-pid, SIGTERM) }
+        }
+        DispatchQueue.global(qos: .utility).async { reapStdioChild(groupMember) }
     }
 
     public var processID: Int32? { pid }
@@ -242,8 +288,24 @@ public actor StdioTransport: McpTransport {
             let code = directory.withCString { posix_spawn_file_actions_addchdir_np(&actions, $0) }
             guard code == 0 else { throw stdioSpawnError(code, command: command) }
         }
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
-        posix_spawnattr_setpgroup(&attributes, 0)
+        // Only the three standard descriptors go to the server. A duplicate
+        // pipe writer would keep the transport open after a helper redirects it.
+        func checkSpawnAttribute(_ result: Int32) throws {
+            guard result == 0 else { throw stdioSpawnError(result, command: command) }
+        }
+        let flags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
+        try checkSpawnAttribute(posix_spawnattr_setflags(&attributes, Int16(flags)))
+        try checkSpawnAttribute(posix_spawnattr_setpgroup(&attributes, 0))
+        // A Swift worker can block SIGTERM. Start the server with the usual
+        // signal dispositions and an empty mask so it can handle shutdown.
+        var defaults = sigset_t()
+        sigfillset(&defaults)
+        sigdelset(&defaults, SIGKILL)
+        sigdelset(&defaults, SIGSTOP)
+        var mask = sigset_t()
+        sigemptyset(&mask)
+        try checkSpawnAttribute(posix_spawnattr_setsigdefault(&attributes, &defaults))
+        try checkSpawnAttribute(posix_spawnattr_setsigmask(&attributes, &mask))
 
         var environment = inheritEnv ? ProcessInfo.processInfo.environment : [:]
         for (key, value) in env ?? [:] { environment[key] = value }
@@ -275,18 +337,20 @@ public actor StdioTransport: McpTransport {
         stdoutPipe = stdout
         stderrPipe = stderr
         pid = child
+        groupMember = child
         let lineReader = lines
         let (stdoutBytes, stdoutSink) = AsyncStream<Data>.makeStream()
         let (stderrBytes, stderrSink) = AsyncStream<Data>.makeStream()
         stdoutContinuation = stdoutSink
         stderrContinuation = stderrSink
-        stdoutTask = Task {
+        let stdoutTask = Task {
             for await data in stdoutBytes { await lineReader.readStdout(data) }
-            await lineReader.end()
         }
-        stderrTask = Task {
+        let stderrTask = Task {
             for await data in stderrBytes { await lineReader.readStderr(data) }
         }
+        self.stdoutTask = stdoutTask
+        self.stderrTask = stderrTask
         stdout.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty { stdoutSink.finish() }
@@ -301,18 +365,46 @@ public actor StdioTransport: McpTransport {
                 if showStderr { fputs("[mcp-stdio-stderr] \(String(decoding: data, as: UTF8.self))", Foundation.stderr) }
             }
         }
-        Task.detached { [weak self] in
-            var status: Int32 = 0
-            _ = waitpid(child, &status, 0)
-            await self?.markExited()
+        let serverPID = child
+        let exitTask = Task.detached { [weak self] in
+            let observed = await waitForStdioExit(serverPID)
+            await self?.didExit(serverPID, observed: observed)
+        }
+        Task { [weak self] in
+            await stdoutTask.value
+            await stderrTask.value
+            await exitTask.value
+            await self?.finishNaturalExit()
         }
     }
 
-    private func markExited() async {
+    private func didExit(_ child: pid_t, observed: Bool) {
+        guard pid == child else { return }
         exited = true
-        if let pid, kill(-pid, 0) == -1 {
-            liveStdioProcessGroups.withLock { $0.remove(pid) }
+        guard observed else {
+            // Another reaper can consume the exit status. Drop the group ID.
+            liveStdioProcessGroups.withLock { $0.remove(child) }
+            groupMember = nil
+            return
         }
+        guard !closed else { return }
+        let inheritedPipe = [stdoutPipe, stderrPipe].contains { pipe in
+            guard let pipe else { return false }
+            var fd = pollfd(fd: pipe.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            return poll(&fd, 1, 0) <= 0 || (fd.revents & Int16(POLLHUP)) == 0
+        }
+        if inheritedPipe, let member = reserveStdioGroup(child) {
+            groupMember = member
+            reapStdioChild(child)
+        }
+    }
+
+    private func finishNaturalExit() async {
+        guard !closed else { return }
+        closed = true
+        releaseGroup(terminate: true)
+        closePipes()
+        await lines.end()
     }
 
     public func send(_ data: Data) async throws {
@@ -334,12 +426,23 @@ public actor StdioTransport: McpTransport {
     }
 
     public func close() async {
+        if let closeTask {
+            await closeTask.value
+            return
+        }
         guard !closed else { return }
         closed = true
+        let task = Task { await closeExplicitly() }
+        closeTask = task
+        await task.value
+        closeTask = nil
+    }
+
+    private func closeExplicitly() async {
         stdinPipe?.fileHandleForWriting.closeFile()
+        stdinPipe = nil
         guard let pid else {
-            stdoutContinuation?.finish()
-            stderrContinuation?.finish()
+            await lines.end()
             return
         }
         let grace = min(closeTimeout, .milliseconds(500))
@@ -349,18 +452,44 @@ public actor StdioTransport: McpTransport {
         }
         // The parent can exit while a child in its process group keeps
         // running. Check the group itself before deciding it is gone.
-        if kill(-pid, 0) == 0 { _ = kill(-pid, SIGTERM) }
+        if groupMember != nil { _ = kill(-pid, SIGTERM) }
         let deadline = ContinuousClock.now + closeTimeout
-        while kill(-pid, 0) == 0 && ContinuousClock.now < deadline {
+        while groupMember != nil && kill(-pid, 0) == 0 && ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(10))
         }
-        if kill(-pid, 0) == 0 {
+        if groupMember != nil && kill(-pid, 0) == 0 {
             _ = kill(-pid, SIGKILL)
             let killDeadline = ContinuousClock.now + .seconds(1)
-            while kill(-pid, 0) == 0 && ContinuousClock.now < killDeadline {
+            while groupMember != nil && kill(-pid, 0) == 0 && ContinuousClock.now < killDeadline {
                 try? await Task.sleep(for: .milliseconds(10))
             }
         }
+        releaseGroup(terminate: false)
+        closePipes()
+        await stdoutTask?.value
+        await stderrTask?.value
+        await lines.end()
+    }
+
+    private func releaseGroup(terminate: Bool) {
+        guard let pid else { return }
+        liveStdioProcessGroups.withLock { groups in
+            if groups.remove(pid) != nil && terminate { _ = kill(-pid, SIGTERM) }
+        }
+        if let groupMember {
+            if groupMember == pid && exited {
+                reapStdioChild(groupMember)
+            } else {
+                // The close timeout can expire while this child is still alive.
+                DispatchQueue.global(qos: .utility).async { reapStdioChild(groupMember) }
+            }
+        }
+        groupMember = nil
+        self.pid = nil
+    }
+
+    private func closePipes() {
+        stdinPipe?.fileHandleForWriting.closeFile()
         stdoutPipe?.fileHandleForReading.readabilityHandler = nil
         stderrPipe?.fileHandleForReading.readabilityHandler = nil
         stdoutContinuation?.finish()
@@ -370,8 +499,6 @@ public actor StdioTransport: McpTransport {
         stdinPipe = nil
         stdoutPipe = nil
         stderrPipe = nil
-        liveStdioProcessGroups.withLock { $0.remove(pid) }
-        self.pid = nil
     }
 }
 

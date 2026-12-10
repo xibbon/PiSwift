@@ -26,11 +26,12 @@ public func mcpNamespace(_ server: String) -> String {
     "mcp__" + server.replacingOccurrences(of: "-", with: "_")
 }
 
-/// Return the first line of a configured description, or of initialize instructions.
+/// Use the first line with text after skipping headings. If all lines are headings, use the first.
 public func mcpServerSummary(description: String?, instructions: String?) -> String {
-    let configured = description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let text = configured.isEmpty ? instructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : configured
-    return text.components(separatedBy: "\n").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let configured = trimJavaScriptWhitespace(description ?? "")
+    let text = configured.isEmpty ? trimJavaScriptWhitespace(instructions ?? "") : configured
+    let lines = text.unicodeScalars.split(separator: "\n").map { trimJavaScriptWhitespace(String($0)) }
+    return lines.first { !$0.isEmpty && $0.utf8.last != UInt8(ascii: ":") } ?? lines.first ?? ""
 }
 
 /// Supply the object keywords required by model tool APIs and keep all other keywords.
@@ -39,6 +40,48 @@ public func normalizeMcpInputSchema(_ schema: [String: Any]) -> [String: Any] {
     if normalized["type"] == nil || normalized["type"] is NSNull { normalized["type"] = "object" }
     if normalized["properties"] == nil { normalized["properties"] = [String: Any]() }
     return normalized
+}
+
+/// Check the names in each schema's properties map before declaring a tool to a model.
+public func isMcpInputSchemaDeclarable(_ schema: Any?) -> Bool {
+    checkMcpSchemaNames(schema, isPropertiesMap: false)
+}
+
+private func checkMcpSchemaNames(_ schema: Any?, isPropertiesMap: Bool) -> Bool {
+    func checkMember(_ key: String, _ member: Any) -> Bool {
+        if isPropertiesMap {
+            return isMcpPropertyNameDeclarable(key) && isMcpInputSchemaDeclarable(member)
+        }
+        if mcpSchemaDataKeywords.contains(key) { return true }
+        return checkMcpSchemaNames(member, isPropertiesMap: key == "properties")
+    }
+
+    switch schema {
+    case let wrapped as AnyCodable:
+        return checkMcpSchemaNames(wrapped.value, isPropertiesMap: isPropertiesMap)
+    case let ordered as OrderedJSON:
+        switch ordered {
+        case .object(let fields): return fields.allSatisfy { checkMember($0.0, $0.1) }
+        case .array(let elements): return elements.allSatisfy { isMcpInputSchemaDeclarable($0) }
+        default: return true
+        }
+    case let fields as [String: Any]:
+        return fields.allSatisfy { checkMember($0.key, $0.value) }
+    case let elements as [Any]:
+        return elements.allSatisfy { isMcpInputSchemaDeclarable($0) }
+    default:
+        return true
+    }
+}
+
+private func isMcpPropertyNameDeclarable(_ name: String) -> Bool {
+    let bytes = name.utf8
+    return (1...64).contains(bytes.count) && bytes.allSatisfy { byte in
+        switch byte {
+        case 65...90, 97...122, 48...57, 95, 46, 45: true // A-Z, a-z, 0-9, _, ., -
+        default: false
+        }
+    }
 }
 
 public typealias McpOutputSaver = @Sendable (Data, String) async throws -> URL

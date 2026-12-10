@@ -29,6 +29,11 @@ public enum ExtensionMCP {
     }
 
     @_alwaysEmitIntoClient
+    public static func isMcpInputSchemaDeclarable(_ schema: Any?) -> Bool {
+        PiSwiftMCP.isMcpInputSchemaDeclarable(schema)
+    }
+
+    @_alwaysEmitIntoClient
     public static func limitMcpContent(
         _ content: [ContentBlock], saveOutput: PiSwiftMCP.McpOutputSaver? = nil
     ) async -> (content: [ContentBlock], fullOutputPath: String?) {

@@ -272,7 +272,8 @@ public actor McpMacOSSignInPresenter: McpSignInPresenter {
         let server = try await OAuthCallbackServer<String>.start(
             providerName: "MCP", host: callbackHost, port: callbackPort,
             path: callbackPath, redirectHost: redirectHost, state: state,
-            complete: { components in
+            signal: nil, timeoutMs: nil, badRequestMessage: "Bad request",
+            complete: { components, _ in
                 guard let url = components.url else { throw McpOAuthError.invalidRedirect }
                 return url.absoluteString
             }

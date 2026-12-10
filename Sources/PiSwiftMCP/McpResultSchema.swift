@@ -2,6 +2,7 @@
 /// describes `structuredContent` inside that result.
 public func createMcpResultSchema(_ structuredContentSchema: [String: Any]?) -> [String: Any] {
     let contentBlockSchema: [String: Any] = [
+        "title": "McpContent",
         "type": "object",
         "properties": [
             "type": ["enum": ["text", "image", "audio", "resource_link", "resource"]],
@@ -26,7 +27,7 @@ public func createMcpResultSchema(_ structuredContentSchema: [String: Any]?) -> 
     ]
 }
 
-private let mcpSchemaDataKeywords: Set<String> = ["const", "enum", "default", "examples"]
+let mcpSchemaDataKeywords: Set<String> = ["const", "enum", "default", "examples"]
 private let mcpSchemaMapKeywords: Set<String> = [
     "properties", "patternProperties", "dependentSchemas", "dependencies", "$defs", "definitions",
 ]
