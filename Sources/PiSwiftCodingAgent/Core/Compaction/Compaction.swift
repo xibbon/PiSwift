@@ -704,7 +704,7 @@ private func createSummarizationOptions(
     model: Model, apiKey: String, headers: ProviderHeaders?, env: [String: String]?,
     signal: CancellationToken?, thinkingLevel: PiSwiftAI.ThinkingLevel?, sessionId: String?
 ) -> SimpleStreamOptions {
-    SimpleStreamOptions(env: env, signal: signal, apiKey: apiKey,
+    SimpleStreamOptions(env: env, signal: signal, apiKey: apiKey.isEmpty ? nil : apiKey,
         reasoning: model.reasoning ? thinkingLevel : nil,
         sessionId: sessionId, headers: headers)
 }

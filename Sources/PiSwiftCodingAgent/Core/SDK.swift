@@ -1158,7 +1158,8 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
         stream: { model, context, options in
             let resolved = await modelRegistry.resolveModelRequest(model, signal: options.signal, env: options.env)
             guard options.signal?.isCancelled != true else { throw CancellationError() }
-            guard resolved.auth.ok || options.apiKey != nil || options.headers?.isEmpty == false else {
+            guard modelRegistry.acceptsRequestAuth(resolved.auth, provider: model.provider,
+                                                  suppliedKey: options.apiKey, suppliedHeaders: options.headers) else {
                 throw AgentSessionError.missingApiKey(provider: resolved.model.provider)
             }
             var request = options
@@ -1197,8 +1198,13 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
                     expected == encodeAgentMessageJSON(message).serialized()
                 }
             }
+            var warmOptions = options
+            if model.provider == KnownProvider.googleAIUltra.rawValue, modelRegistry.authStorage.googleAIUltraClient != nil {
+                // The replay resolves the current account token and runs the header hook again.
+                warmOptions.headers = warmOptions.headers?.filter { $0.key.caseInsensitiveCompare("Authorization") != .orderedSame }
+            }
             await cacheWarmer.start(
-                CacheWarmRequest(model: model, context: Context(messages: context.messages), options: options),
+                CacheWarmRequest(model: model, context: Context(messages: context.messages), options: warmOptions),
                 isCurrent: isCurrent
             )
         }

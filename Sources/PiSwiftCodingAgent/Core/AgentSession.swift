@@ -2730,10 +2730,6 @@ public final class AgentSession: Sendable {
         await modelRegistry.isAvailable(model)
     }
 
-    private func hasRequestAuth(_ auth: ModelAuth) -> Bool {
-        auth.ok && (auth.hasResolvedAuth || auth.apiKey?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false || !(auth.headers?.isEmpty ?? true))
-    }
-
     /// Result of a `/reload`-triggered extension swap.
     public struct ReloadExtensionsResult: Sendable {
         public var droppedPaths: [String]
@@ -4002,7 +3998,7 @@ public final class AgentSession: Sendable {
             }
             let request = summary.request
             let apiKey = request.auth.apiKey
-            if hasRequestAuth(request.auth) {
+            if request.auth.canAuthenticateRequest {
                 let options = GenerateBranchSummaryOptions(
                     model: request.model,
                     apiKey: apiKey ?? "",
@@ -4164,7 +4160,7 @@ public final class AgentSession: Sendable {
             let request = summary.request
             if compactionToken.isCancelled { throw AgentSessionError.compactionCancelled }
             let apiKey = request.auth.apiKey
-            if !hasRequestAuth(request.auth) {
+            if !request.auth.canAuthenticateRequest {
                 throw AgentSessionError.missingApiKey(provider: request.model.provider)
             }
             result = try await withSummarizationRequestOptions {

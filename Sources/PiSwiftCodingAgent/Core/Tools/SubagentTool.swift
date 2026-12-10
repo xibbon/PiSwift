@@ -373,8 +373,8 @@ private func runSingleAgent(
         )
     }
 
-    let apiKey = await dependencies.modelRegistry.getApiKeyForProvider(resolved.model.provider)
-    if apiKey?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+    let auth = await dependencies.modelRegistry.getApiKeyAndHeaders(resolved.model, signal: signal)
+    if !auth.canAuthenticateRequest {
         let message = AgentSessionError.missingApiKeyForProvider(provider: resolved.model.provider, authPath: agentAuthPath(dependencies.agentDir)).localizedDescription
         return SubagentRunResult(
             agent: agent.name,

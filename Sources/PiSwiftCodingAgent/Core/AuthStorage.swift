@@ -28,6 +28,8 @@ public struct OAuthCredential: Sendable {
     public var clientId: String?
     public var scopes: [String]?
     public var env: [String: String]?
+    public var dpopKey: [String: AnyCodable]?
+    public var dpopNonce: String?
 
     public init(
         access: String,
@@ -41,8 +43,14 @@ public struct OAuthCredential: Sendable {
         availableClassifierModelIds: [String]? = nil,
         clientId: String? = nil,
         scopes: [String]? = nil,
-        env: [String: String]? = nil
+        env: [String: String]? = nil,
+        type: String = "oauth",
+        dpopKey: [String: AnyCodable]? = nil,
+        dpopNonce: String? = nil
     ) {
+        self.type = type
+        self.dpopKey = dpopKey
+        self.dpopNonce = dpopNonce
         self.access = access
         self.refresh = refresh
         self.expires = expires
@@ -583,6 +591,16 @@ public final class InMemoryAuthStorageBackend: AuthStorageBackend {
     }
 }
 
+struct StoredRequestAuth: Sendable {
+    let apiKey: String?
+    let headers: ProviderHeaders?
+
+    init(apiKey: String?, headers: ProviderHeaders? = nil) {
+        self.apiKey = apiKey
+        self.headers = headers
+    }
+}
+
 public final class AuthStorage: Sendable {
     private struct State: Sendable {
         var data: [String: AuthCredential] = [:]
@@ -590,6 +608,7 @@ public final class AuthStorage: Sendable {
         var runtimeOverrides: [String: String] = [:]
         var fallbackResolver: (@Sendable (String) -> String?)?
         var fallbackConfigured: (@Sendable (String) -> Bool)?
+        var googleAIUltra: (client: GoogleAIUltraClient, provider: GoogleAIUltraProvider)?
         var oauthOverrides: OAuthOverrides?
         var loadError: String?
         var errors: [String] = []
@@ -650,6 +669,25 @@ public final class AuthStorage: Sendable {
             storage.set(provider, credential: credential)
         }
         return storage
+    }
+
+    public var googleAIUltraClient: GoogleAIUltraClient? {
+        state.withLock { $0.googleAIUltra?.client }
+    }
+
+    var googleAIUltraProvider: GoogleAIUltraProvider? {
+        state.withLock { $0.googleAIUltra?.provider }
+    }
+
+    /// Set the host's Desktop client before creating a registry. After a change, call
+    /// `await registry.refresh(ModelsRefreshOptions(allowNetwork: false))` on each existing registry.
+    public func setGoogleAIUltraClient(_ client: GoogleAIUltraClient?) {
+        setGoogleAIUltraClient(client, makeProvider: PiSwiftAI.googleAIUltraProvider(client:))
+    }
+
+    func setGoogleAIUltraClient(_ client: GoogleAIUltraClient?, makeProvider: (GoogleAIUltraClient) -> GoogleAIUltraProvider) {
+        let configured = client.map { (client: $0, provider: makeProvider($0)) }
+        state.withLock { $0.googleAIUltra = configured }
     }
 
     public func setRuntimeApiKey(_ provider: String, _ apiKey: String) {
@@ -777,7 +815,12 @@ public final class AuthStorage: Sendable {
         let credentials: OAuthCredentials
         switch provider {
         case .googleAIUltra:
-            throw OAuthError.googleAIUltraClientRequired
+            guard let googleAIUltraProvider else { throw OAuthError.googleAIUltraClientRequired }
+            #if os(macOS)
+            credentials = try await googleAIUltraProvider.login(callbacks.providerInteraction)
+            #else
+            throw OAuthError.unsupportedPlatform("Google AI Ultra desktop sign-in requires macOS")
+            #endif
         case .anthropic:
             credentials = try await loginAnthropicOAuth(callbacks)
         case .openAICodex:
@@ -815,18 +858,18 @@ public final class AuthStorage: Sendable {
         includeFallback: Bool = true,
         env: [String: String]? = nil
     ) async -> String? {
-        await getApiKey(provider, requiring: nil, minimumOAuthValidityMs: minimumOAuthValidityMs,
-                        signal: signal, includeFallback: includeFallback, env: env)
+        await getStoredAuth(provider, requiring: nil, minimumOAuthValidityMs: minimumOAuthValidityMs,
+                        signal: signal, includeFallback: includeFallback, env: env)?.apiKey
     }
 
-    func getApiKey(
+    func getStoredAuth(
         _ provider: String, requiring type: CredentialInfo.CredentialType?, minimumOAuthValidityMs: Double?,
         signal: CancellationToken?, includeFallback: Bool, env: [String: String]?
-    ) async -> String? {
+    ) async -> StoredRequestAuth? {
         if signal?.isCancelled == true || Task.isCancelled { return nil }
         let runtime = state.withLock { $0.runtimeOverrides[provider] }
         if let runtime {
-            return type == .oauth ? nil : runtime
+            return type == .oauth ? nil : StoredRequestAuth(apiKey: runtime)
         }
 
         await reloadLatestData(signal: signal)
@@ -840,12 +883,13 @@ public final class AuthStorage: Sendable {
             switch credential {
             case .apiKey(let apiKey):
                 guard type != .oauth else { return nil }
-                if let key = apiKey.key { return resolveConfigValue(key, env: apiKey.env) }
-                return getEnvApiKey(provider: provider, env: mergeConfigEnvironment(apiKey.env, env))
+                if let key = apiKey.key { return StoredRequestAuth(apiKey: resolveConfigValue(key, env: apiKey.env)) }
+                return StoredRequestAuth(apiKey: getEnvApiKey(provider: provider, env: mergeConfigEnvironment(apiKey.env, env)))
             case .oauth(let oauth):
                 guard type != .apiKey else { return nil }
                 let oauthProviderId = OAuthProvider(rawValue: provider)
                 if type == .oauth && oauthProviderId == nil { return nil }
+                if oauthProviderId == .googleAIUltra && googleAIUltraProvider == nil { return nil }
                 let now = Date().timeIntervalSince1970 * 1000
                 let minimumValidity = max(defaultOAuthMinimumValidityMs, minimumOAuthValidityMs ?? 0)
                 let needsRefresh = oauth.expires == nil || now + minimumValidity >= (oauth.expires ?? 0)
@@ -859,12 +903,17 @@ public final class AuthStorage: Sendable {
                             signal: signal
                         ) {
                             if signal?.isCancelled == true || Task.isCancelled { return nil }
-                            if type == .oauth && oauthCredentialNeedsRefresh(result.newCredentials, minimumValidityMs: minimumValidity) { return nil }
-                            return result.apiKey
+                            let requiresMinimum = oauthProviderId == .googleAIUltra ? minimumOAuthValidityMs != nil : type == .oauth
+                            if requiresMinimum && oauthCredentialNeedsRefresh(result.newCredentials, minimumValidityMs: minimumValidity) {
+                                return nil
+                            }
+                            return result.auth
                         }
                         if signal?.isCancelled == true || Task.isCancelled { return nil }
                     } catch {
                         if signal?.isCancelled == true || Task.isCancelled { return nil }
+                        // The tag fails the request when an Ultra refresh fails and keeps the credential.
+                        if oauthProviderId == .googleAIUltra { return nil }
                         let message = error.localizedDescription
                         fputs("OAuth token refresh failed for \(provider): \(message)\n", stderr)
                         if let expires = oauth.expires, now >= expires {
@@ -873,34 +922,40 @@ public final class AuthStorage: Sendable {
                     }
                 }
 
+                if oauthProviderId == .googleAIUltra {
+                    guard !needsRefresh, !oauth.access.isEmpty, let googleAIUltraProvider,
+                          let refresh = oauth.refresh else { return nil }
+                    let auth = googleAIUltraProvider.toAuth(oauth.toOAuthCredentials(refresh: refresh))
+                    return StoredRequestAuth(apiKey: auth.apiKey, headers: auth.headers)
+                }
                 if type == .oauth && (needsRefresh || oauth.access.isEmpty) { return nil }
                 if let providerId = oauthProviderId {
                     let override = state.withLock { $0.oauthOverrides }
                     if let overrideApiKey = override?.oauthApiKey {
                         if let apiKey = try? overrideApiKey(providerId, oauth.access, oauth.projectId) {
-                            return apiKey
+                            return StoredRequestAuth(apiKey: apiKey)
                         }
                     } else if let apiKey = try? oauthApiKey(provider: providerId, accessToken: oauth.access, projectId: oauth.projectId) {
-                        return apiKey
+                        return StoredRequestAuth(apiKey: apiKey)
                     }
                 }
                 if type == .oauth { return nil }
-                return oauth.access
+                return StoredRequestAuth(apiKey: oauth.access)
             }
         }
 
         guard type != .oauth else { return nil }
         if let envKey = getEnvApiKey(provider: provider, env: env) {
-            return envKey
+            return StoredRequestAuth(apiKey: envKey)
         }
 
         if let envName = envKeyName(for: provider),
            let value = getProviderEnvValue(envName, env: env),
            !value.isEmpty {
-            return value
+            return StoredRequestAuth(apiKey: value)
         }
 
-        return includeFallback ? snapshot.fallback?(provider) : nil
+        return StoredRequestAuth(apiKey: includeFallback ? snapshot.fallback?(provider) : nil)
     }
 
     private func reloadLatestData(signal: CancellationToken?) async {
@@ -989,7 +1044,10 @@ public final class AuthStorage: Sendable {
                     availableClassifierModelIds: availableClassifierModelIds,
                     clientId: clientId,
                     scopes: scopes,
-                    env: dict["env"] as? [String: String]
+                    env: dict["env"] as? [String: String],
+                    type: type,
+                    dpopKey: (dict["dpopKey"] as? [String: Any])?.mapValues(AnyCodable.init),
+                    dpopNonce: dict["dpopNonce"] as? String
                 ))
             }
         }
@@ -1006,7 +1064,9 @@ public final class AuthStorage: Sendable {
                 if let env = apiKey.env { entry["env"] = env }
                 json[provider] = entry
             case .oauth(let oauth):
-                var entry: [String: Any] = ["type": "oauth", "access": oauth.access]
+                var entry: [String: Any] = ["type": oauth.type, "access": oauth.access]
+                if let key = oauth.dpopKey { entry["dpopKey"] = key.mapValues(\.value) }
+                if let nonce = oauth.dpopNonce { entry["dpopNonce"] = nonce }
                 if let refresh = oauth.refresh { entry["refresh"] = refresh }
                 if let expires = oauth.expires { entry["expires"] = expires }
                 if let enterpriseUrl = oauth.enterpriseUrl { entry["enterpriseUrl"] = enterpriseUrl }
@@ -1045,14 +1105,14 @@ public final class AuthStorage: Sendable {
     }
 
     private struct OAuthRefreshLockedResult: Sendable {
-        var value: (apiKey: String, newCredentials: OAuthCredentials)?
+        var value: (auth: StoredRequestAuth, newCredentials: OAuthCredentials)?
     }
 
     private func refreshOAuthTokenWithLock(
         _ provider: OAuthProvider,
         minimumOAuthValidityMs: Double,
         signal: CancellationToken?
-    ) async throws -> (apiKey: String, newCredentials: OAuthCredentials)? {
+    ) async throws -> (auth: StoredRequestAuth, newCredentials: OAuthCredentials)? {
         let boundary = OAuthRefreshBoundary()
         let waiter = OAuthRefreshWaiter<OAuthRefreshLockedResult>()
         let callerCancellation = CancellationToken()
@@ -1103,48 +1163,48 @@ public final class AuthStorage: Sendable {
                 )
             }
 
+            let ultra = provider == .googleAIUltra ? self.googleAIUltraProvider : nil
+            if provider == .googleAIUltra && ultra == nil { throw OAuthError.googleAIUltraClientRequired }
             let now = Date().timeIntervalSince1970 * 1000
             if let expires = oauth.expires, now + minimumOAuthValidityMs < expires {
-                let apiKey = try oauthApiKey(provider: provider, accessToken: oauth.access, projectId: oauth.projectId)
-                if let creds = oauth.toOAuthCredentials() {
-                    return AuthStorageLockResult(result: OAuthRefreshLockedResult(
-                        value: (apiKey: apiKey, newCredentials: creds)
-                    ), onCommit: self.cacheCommit(currentData))
+                let creds = oauth.toOAuthCredentials(refresh: oauth.refresh ?? "")
+                let auth: StoredRequestAuth
+                if let ultra {
+                    let result = ultra.toAuth(creds)
+                    auth = StoredRequestAuth(apiKey: result.apiKey, headers: result.headers)
+                } else {
+                    auth = StoredRequestAuth(apiKey: try oauthApiKey(provider: provider, credentials: creds))
                 }
                 return AuthStorageLockResult(result: OAuthRefreshLockedResult(
-                    value: (apiKey: apiKey, newCredentials: OAuthCredentials(
-                        refresh: oauth.refresh ?? "",
-                        access: oauth.access,
-                        expires: expires,
-                        enterpriseUrl: oauth.enterpriseUrl,
-                        projectId: oauth.projectId,
-                        email: oauth.email,
-                        accountId: oauth.accountId,
-                        availableModelIds: oauth.availableModelIds,
-                        availableClassifierModelIds: oauth.availableClassifierModelIds,
-                        clientId: oauth.clientId,
-                        scopes: oauth.scopes,
-                        env: oauth.env
-                    ))
+                    value: (auth: auth, newCredentials: creds)
                 ), onCommit: self.cacheCommit(currentData))
             }
 
-            let oauthCreds = self.oauthCredentialsMap(from: currentData)
-            let override = self.state.withLock { $0.oauthOverrides }
-            let result: (newCredentials: OAuthCredentials, apiKey: String)?
             let (refreshSignal, refreshMonitor) = boundedOAuthRefreshSignal()
             defer { refreshMonitor.cancel() }
-            if let overrideFn = override?.getOAuthApiKeyWithSignal {
-                result = try await overrideFn(provider, oauthCreds, refreshSignal)
-            } else if let overrideFn = override?.getOAuthApiKey {
-                result = try await overrideFn(provider, oauthCreds)
+            let result: (newCredentials: OAuthCredentials, auth: StoredRequestAuth)?
+            if let ultra {
+                guard let refresh = oauth.refresh else { throw OAuthError.missingCredentials(provider.rawValue) }
+                let next = try await ultra.refresh(oauth.toOAuthCredentials(refresh: refresh), signal: refreshSignal)
+                let auth = ultra.toAuth(next)
+                result = (next, StoredRequestAuth(apiKey: auth.apiKey, headers: auth.headers))
             } else {
-                result = try await getOAuthApiKey(
-                    provider: provider,
-                    credentials: oauthCreds,
-                    minimumValidityMs: minimumOAuthValidityMs,
-                    signal: refreshSignal
-                )
+                let oauthCreds = self.oauthCredentialsMap(from: currentData)
+                let override = self.state.withLock { $0.oauthOverrides }
+                let next: (newCredentials: OAuthCredentials, apiKey: String)?
+                if let overrideFn = override?.getOAuthApiKeyWithSignal {
+                    next = try await overrideFn(provider, oauthCreds, refreshSignal)
+                } else if let overrideFn = override?.getOAuthApiKey {
+                    next = try await overrideFn(provider, oauthCreds)
+                } else {
+                    next = try await getOAuthApiKey(
+                        provider: provider,
+                        credentials: oauthCreds,
+                        minimumValidityMs: minimumOAuthValidityMs,
+                        signal: refreshSignal
+                    )
+                }
+                result = next.map { ($0.newCredentials, StoredRequestAuth(apiKey: $0.apiKey)) }
             }
             if let result {
                 var updatedData = currentData
@@ -1153,7 +1213,7 @@ public final class AuthStorage: Sendable {
                 updatedData[provider.rawValue] = .oauth(OAuthCredential(refreshed))
                 return AuthStorageLockResult(
                     result: OAuthRefreshLockedResult(
-                        value: (apiKey: result.apiKey, newCredentials: refreshed)
+                        value: (auth: result.auth, newCredentials: refreshed)
                     ),
                     next: try self.serializeAuthData(updatedData),
                     onCommit: self.cacheCommit(updatedData)
@@ -1168,27 +1228,10 @@ public final class AuthStorage: Sendable {
     }
 
     private func oauthCredentialsMap(from credentials: [String: AuthCredential]) -> [String: OAuthCredentials] {
-        var creds: [String: OAuthCredentials] = [:]
-        for (provider, credential) in credentials {
-            guard case .oauth(let oauth) = credential,
-                  let refresh = oauth.refresh else { continue }
-            let expires = oauth.expires ?? 0
-            creds[provider] = OAuthCredentials(
-                refresh: refresh,
-                access: oauth.access,
-                expires: expires,
-                enterpriseUrl: oauth.enterpriseUrl,
-                projectId: oauth.projectId,
-                email: oauth.email,
-                accountId: oauth.accountId,
-                availableModelIds: oauth.availableModelIds,
-                availableClassifierModelIds: oauth.availableClassifierModelIds,
-                clientId: oauth.clientId,
-                scopes: oauth.scopes,
-                env: oauth.env
-            )
+        credentials.compactMapValues { value in
+            guard case .oauth(let oauth) = value, let refresh = oauth.refresh else { return nil }
+            return oauth.toOAuthCredentials(refresh: refresh)
         }
-        return creds
     }
 
     private func envKeyName(for provider: String) -> String? {
@@ -1239,17 +1282,18 @@ private extension OAuthCredential {
             availableClassifierModelIds: credentials.availableClassifierModelIds,
             clientId: credentials.clientId,
             scopes: credentials.scopes,
-            env: credentials.env
+            env: credentials.env,
+            type: credentials.type ?? "oauth",
+            dpopKey: credentials.dpopKey,
+            dpopNonce: credentials.dpopNonce
         )
     }
 
-    func toOAuthCredentials() -> OAuthCredentials? {
-        guard let refresh else { return nil }
-        let expiry = expires ?? 0
-        return OAuthCredentials(
+    func toOAuthCredentials(refresh: String) -> OAuthCredentials {
+        OAuthCredentials(
             refresh: refresh,
             access: access,
-            expires: expiry,
+            expires: expires ?? 0,
             enterpriseUrl: enterpriseUrl,
             projectId: projectId,
             email: email,
@@ -1258,7 +1302,34 @@ private extension OAuthCredential {
             availableClassifierModelIds: availableClassifierModelIds,
             clientId: clientId,
             scopes: scopes,
-            env: env
+            env: env,
+            type: type,
+            dpopKey: dpopKey,
+            dpopNonce: dpopNonce
         )
+    }
+}
+
+private extension OAuthLoginCallbacks {
+    var providerInteraction: ProviderAuthInteraction {
+        ProviderAuthInteraction(prompt: { prompt in
+            switch prompt {
+            case .manualCode(let message, let placeholder):
+                return try await onPrompt(OAuthPrompt(message: message, placeholder: placeholder))
+            case .text(let message, let placeholder), .secret(let message, let placeholder):
+                return try await onPrompt(OAuthPrompt(message: message, placeholder: placeholder))
+            case .select(let prompt):
+                guard let onSelect else { throw OAuthError.cancelled }
+                return try await onSelect(prompt)
+            }
+        }, notify: { event in
+            switch event {
+            case .authURL(let info): onAuth(info)
+            case .progress(let message): onProgress?(message)
+            case .info(let message, let links):
+                if let onInfo { onInfo(message, links) }
+                else { onProgress?(([message] + links.map(\.url)).joined(separator: "\n")) }
+            }
+        }, signal: signal)
     }
 }

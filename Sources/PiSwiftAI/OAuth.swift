@@ -209,6 +209,8 @@ public struct OAuthLoginCallbacks: Sendable {
     public var onAuth: @MainActor @Sendable (OAuthAuthInfo) -> Void
     public var onDeviceCode: (@MainActor @Sendable (OAuthDeviceCodeInfo) -> Void)?
     public var onPrompt: @MainActor @Sendable (OAuthPrompt) async throws -> String
+    /// Information that the host must display during login, with its links.
+    public var onInfo: (@MainActor @Sendable (String, [AuthInfoLink]) -> Void)?
     public var onProgress: (@MainActor @Sendable (String) -> Void)?
     public var onManualCodeInput: (@MainActor @Sendable () async throws -> String?)?
     public var signal: CancellationToken?
@@ -227,9 +229,11 @@ public struct OAuthLoginCallbacks: Sendable {
         signal: CancellationToken? = nil,
         getDeviceId: (@Sendable () -> String)? = nil,
         onSelect: (@MainActor @Sendable (OAuthSelectPrompt) async throws -> String)? = nil,
-        agentName: String? = nil
+        agentName: String? = nil,
+        onInfo: (@MainActor @Sendable (String, [AuthInfoLink]) -> Void)? = nil
     ) {
         self.onAuth = onAuth
+        self.onInfo = onInfo
         self.onDeviceCode = onDeviceCode
         self.onPrompt = onPrompt
         self.onProgress = onProgress

@@ -151,12 +151,18 @@ private struct ProviderRefreshOutcome: Sendable {
 /// Coordinates model restore and network refresh phases for all dynamic providers.
 public actor ModelCatalogRefreshCoordinator {
     private let store: any ModelsStore
-    private let sources: [String: ModelsRefreshSource]
+    private let registeredSources: @Sendable () -> [String: ModelsRefreshSource]
     private var refreshStates: [String: ProviderRefreshState] = [:]
 
     public init(store: any ModelsStore, sources: [ModelsRefreshSource]) {
         self.store = store
-        self.sources = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
+        let unique = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
+        self.registeredSources = { unique }
+    }
+
+    init(store: any ModelsStore, registeredSources: @escaping @Sendable () -> [String: ModelsRefreshSource]) {
+        self.store = store
+        self.registeredSources = registeredSources
     }
 
     public func refresh(_ options: ModelsRefreshOptions = .init()) async -> ModelsRefreshResult {
@@ -169,6 +175,10 @@ public actor ModelCatalogRefreshCoordinator {
         let callerMonitor = makeCancellationMonitor(parent: options.signal, child: operationSignal)
         defer { callerMonitor?.cancel() }
         let selected = options.providers.map(Set.init)
+        let sources = registeredSources()
+        for (id, state) in refreshStates where sources[id] == nil {
+            state.signal?.cancel()
+        }
         let refreshable = sources.values
             .filter { selected == nil || selected?.contains($0.id) == true }
             .sorted { $0.id < $1.id }

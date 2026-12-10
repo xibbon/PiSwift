@@ -4,13 +4,6 @@ import PiSwiftAI
 
 private let remoteCatalogSourceId = "pi.dev"
 
-// A host must register its own Google AI Ultra client and models.
-private func requiresHostRegistration(_ provider: String) -> Bool {
-    provider == KnownProvider.googleAIUltra.rawValue
-}
-
-private let builtinChatProviders = getProviders().filter { !requiresHostRegistration($0.rawValue) }
-
 public enum VirtualModelRegistrationError: Error, LocalizedError, Sendable {
     case emptyIdentifier
     case physicalConflict(String, String)
@@ -129,6 +122,13 @@ public struct ModelAuth: Sendable {
     public let env: [String: String]?
     /// A provider resolver returned auth, including ambient cloud auth without a key.
     public let hasResolvedAuth: Bool
+
+    var canAuthenticateRequest: Bool {
+        guard ok else { return false }
+        if providerHeadersToRecord(headers)?.isEmpty == false { return true }
+        if let apiKey { return !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return hasResolvedAuth
+    }
 
     public init(ok: Bool, apiKey: String?, headers: ProviderHeaders?, baseUrl: String? = nil, error: String?, env: [String: String]? = nil, hasResolvedAuth: Bool = false) {
         self.ok = ok
@@ -897,7 +897,7 @@ public final class ModelRegistry: Sendable {
             state.withLock { $0.storedAuthResolution[provider] = configured }
         }
 
-        let sources = builtinChatProviders.map { provider -> ModelsRefreshSource in
+        let sources = getProviders().map { provider -> ModelsRefreshSource in
             let providerId = provider.rawValue
             let personalize: PersonalizeCatalog?
             if provider == .openrouter {
@@ -939,8 +939,12 @@ public final class ModelRegistry: Sendable {
                 refresh: remote.refresh
             )
         }
+        let catalogs = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
+        let standardCatalogs = catalogs.filter { $0.key != KnownProvider.googleAIUltra.rawValue }
         refreshCoordinator.withLock {
-            $0 = ModelCatalogRefreshCoordinator(store: modelsStore, sources: sources)
+            $0 = ModelCatalogRefreshCoordinator(store: modelsStore, registeredSources: {
+                authStorage.googleAIUltraClient == nil ? standardCatalogs : catalogs
+            })
         }
     }
 
@@ -1011,7 +1015,11 @@ public final class ModelRegistry: Sendable {
         let resolved: Bool
         switch authStorage.get(provider) {
         case .apiKey:
-            resolved = await authStorage.getApiKey(provider, includeFallback: false)?.isEmpty == false
+            if requiresUltraOAuth(provider) {
+                resolved = false
+            } else {
+                resolved = await authStorage.getApiKey(provider, includeFallback: false)?.isEmpty == false
+            }
         case .oauth:
             // Catalog refresh must not refresh or replace an expired OAuth login.
             resolved = true
@@ -1028,7 +1036,9 @@ public final class ModelRegistry: Sendable {
 
     /// Compose built-in, models.json, and extension login methods in provider id order.
     public func getLoginProviders() -> [LoginProviderInfo] {
-        let builtins = Dictionary(uniqueKeysWithValues: getBuiltinProviderAuth().map { ($0.id, $0) })
+        var descriptors = getBuiltinProviderAuth()
+        if let ultra = authStorage.googleAIUltraProvider { descriptors.append(ultra.auth) }
+        let builtins = Dictionary(uniqueKeysWithValues: descriptors.map { ($0.id, $0) })
         return state.withLock { state in
             var extensions: [String: HookProviderConfig] = [:]
             for source in state.dynamicSourceOrder {
@@ -1310,15 +1320,25 @@ public final class ModelRegistry: Sendable {
         if authStorage.has(model.provider), state.withLock({ $0.storedAuthResolution[model.provider] }) == nil {
             await refreshProviderAuthStatus(model.provider)
         }
-        guard inlineApiKey ? includesRuntimeModel(model) : hasConfiguredAuth(model) else { return false }
+        let useInlineKey = inlineApiKey && !requiresUltraOAuth(model.provider)
+        guard useInlineKey ? includesRuntimeModel(model) : hasConfiguredAuth(model) else { return false }
         if isVirtualModel(model) { return true }
         guard model.provider == OAuthProvider.githubCopilot.rawValue else { return true }
         guard let supportedIds = await githubCopilotSupportedModelIds() else { return true }
         return supportedIds.contains(model.id)
     }
 
+    // A configured key adds an API-key method to an account-only provider.
+    private func requiresUltraOAuth(_ provider: String) -> Bool {
+        provider == KnownProvider.googleAIUltra.rawValue && authStorage.googleAIUltraClient != nil &&
+            requestConfiguration(provider: provider).key == nil
+    }
+
     /// Check provider configuration without running a credential command or refreshing OAuth.
     public func hasConfiguredAuth(provider: String, env: [String: String]? = nil) -> Bool {
+        if requiresUltraOAuth(provider) {
+            return authStorage.getRuntimeApiKey(provider) == nil && isUsingOAuth(provider)
+        }
         if authStorage.getRuntimeApiKey(provider) != nil { return true }
         if authStorage.has(provider) {
             return state.withLock { $0.storedAuthResolution[provider] } ?? false
@@ -1329,6 +1349,7 @@ public final class ModelRegistry: Sendable {
 
     public func hasConfiguredAuth(_ model: Model) -> Bool {
         guard includesRuntimeModel(model) else { return false }
+        if requiresUltraOAuth(model.provider) { return hasConfiguredAuth(provider: model.provider) }
         if isVirtualModel(model) {
             let physical = state.withLock { state in
                 state.physicalModels.filter { $0.provider == model.provider }
@@ -1341,13 +1362,13 @@ public final class ModelRegistry: Sendable {
     }
 
     private func includesRuntimeModel(_ model: Model) -> Bool {
-        !requiresHostRegistration(model.provider) || find(model.provider, model.id) != nil
+        model.provider != KnownProvider.googleAIUltra.rawValue || find(model.provider, model.id) != nil
     }
 
     public func getProviderAuthStatus(_ provider: String, env: [String: String]? = nil) -> ProviderAuthStatus {
         if authStorage.getRuntimeApiKey(provider) != nil { return ProviderAuthStatus(configured: true, source: "runtime") }
         if authStorage.has(provider) {
-            return ProviderAuthStatus(configured: state.withLock { $0.storedAuthResolution[provider] } ?? false, source: "stored")
+            return ProviderAuthStatus(configured: hasConfiguredAuth(provider: provider, env: env), source: "stored")
         }
         let configuration = requestConfiguration(provider: provider)
         if let value = configuration.key {
@@ -1424,7 +1445,9 @@ public final class ModelRegistry: Sendable {
         }
         if case .chat(let chat) = model { return await isAvailable(chat) }
         guard isAllowedByCopilotCatalog(model) else { return false }
-        if requestConfiguration(provider: model.provider).key != nil { return hasConfiguredAuth(provider: model.provider) }
+        if requiresUltraOAuth(model.provider) || requestConfiguration(provider: model.provider).key != nil {
+            return hasConfiguredAuth(provider: model.provider)
+        }
         return hasConfiguredAuth(provider: model.provider) || !(model.catalog.headers?.isEmpty ?? true)
     }
 
@@ -1435,6 +1458,10 @@ public final class ModelRegistry: Sendable {
         return ids?.contains(model.id) ?? true
     }
 
+    package func acceptsRequestAuth(_ auth: ModelAuth, provider: String, suppliedKey: String?, suppliedHeaders: ProviderHeaders?) -> Bool {
+        auth.ok || (!requiresUltraOAuth(provider) && (suppliedKey != nil || suppliedHeaders?.isEmpty == false))
+    }
+
     /// Merge the registry default below the request identity.
     public func resolveClientIdentity(_ identity: ClientIdentity? = nil) -> ClientIdentity? {
         mergeClientIdentity(clientIdentityProvider?(), identity)
@@ -1443,7 +1470,7 @@ public final class ModelRegistry: Sendable {
     public func generateImages(_ model: ImageModel, context: ImagesContext, options: ImagesOptions? = nil) async -> AssistantImages {
         let resolved = await resolveModelRequest(model, signal: options?.signal, env: options?.env)
         let auth = resolved.auth
-        guard auth.ok || options?.apiKey != nil || options?.headers?.isEmpty == false else {
+        guard acceptsRequestAuth(auth, provider: model.provider, suppliedKey: options?.apiKey, suppliedHeaders: options?.headers) else {
             return AssistantImages(api: model.api, provider: model.provider, model: model.id,
                                    stopReason: options?.signal?.isCancelled == true ? .aborted : .error,
                                    errorMessage: auth.error)
@@ -1468,7 +1495,7 @@ public final class ModelRegistry: Sendable {
         }
         let resolved = await resolveModelRequest(model, signal: options?.signal, env: options?.env)
         let auth = resolved.auth
-        guard auth.ok || options?.apiKey != nil || options?.headers?.isEmpty == false else {
+        guard acceptsRequestAuth(auth, provider: model.provider, suppliedKey: options?.apiKey, suppliedHeaders: options?.headers) else {
             return ClassifierResult(api: model.api, provider: model.provider, model: model.id,
                                     stopReason: options?.signal?.isCancelled == true ? .aborted : .error,
                                     errorMessage: auth.error)
@@ -1569,8 +1596,11 @@ public final class ModelRegistry: Sendable {
         let configuration = requestConfiguration(provider: provider, modelId: modelId, type: type)
         // Reload before deciding credential precedence. Scoped values belong to the
         // credential; request overrides apply to provider configuration and model headers.
-        let storedKey = await authStorage.getApiKey(provider, requiring: credentialType, minimumOAuthValidityMs: minimumOAuthValidityMs,
-                                                    signal: signal, includeFallback: false, env: env)
+        let accountOnly = requiresUltraOAuth(provider)
+        let storedAuth = await authStorage.getStoredAuth(provider, requiring: accountOnly ? .oauth : credentialType, minimumOAuthValidityMs: minimumOAuthValidityMs,
+                                                        signal: signal, includeFallback: false, env: env)
+        let storedKey = storedAuth?.apiKey
+        let hasStoredHeaders = storedAuth?.headers?.isEmpty == false
         let runtimeKey = authStorage.getRuntimeApiKey(provider)
         let credential = runtimeKey == nil ? authStorage.get(provider) : nil
         let credentialEnv = runtimeKey == nil ? authStorage.getProviderEnv(provider) : nil
@@ -1578,7 +1608,8 @@ public final class ModelRegistry: Sendable {
         // toAuth receives the credential unchanged; only model headers use overrides.
         let isOAuth: Bool
         if case .oauth = credential { isOAuth = true } else { isOAuth = false }
-        if credentialType == .oauth && (!isOAuth || storedKey?.isEmpty != false) {
+        let requiresOAuth = accountOnly || credentialType == .oauth || (isOAuth && provider == KnownProvider.googleAIUltra.rawValue)
+        if requiresOAuth && (!isOAuth || (storedKey?.isEmpty != false && !hasStoredHeaders)) {
             return ModelAuth(ok: false, apiKey: nil, headers: nil, error: "No usable OAuth credential")
         }
         let scopedEnv = isOAuth ? credentialEnv : mergeConfigEnvironment(credentialEnv, env)
@@ -1595,12 +1626,12 @@ public final class ModelRegistry: Sendable {
                 apiKey = getEnvApiKey(provider: provider, env: scopedEnv)
             } else { apiKey = storedKey }
             var requestApiKey = apiKey
-            var inheritedHeaders: ProviderHeaders?
+            var inheritedHeaders = storedAuth?.headers
             // AuthResult.env is the provider resolver's result. OAuth uses the
             // credential bag for provider headers only; configured and ambient
             // standard keys do not return an environment bag.
             var resultEnv = hasCredential && !isOAuth ? scopedEnv : nil
-            var hasResolution = apiKey != nil
+            var hasResolution = apiKey != nil || hasStoredHeaders
             let hasStoredApiKey: Bool
             if case .apiKey(let value) = credential { hasStoredApiKey = value.key?.isEmpty == false }
             else { hasStoredApiKey = false }
@@ -1677,6 +1708,7 @@ public final class ModelRegistry: Sendable {
     }
 
     public func getApiKeyForProvider(_ provider: String) async -> String? {
+        if requiresUltraOAuth(provider) { return nil }
         let stored = await authStorage.getApiKey(provider, includeFallback: false)
         if authStorage.has(provider) || authStorage.getRuntimeApiKey(provider) != nil { return stored }
         if let key = requestConfiguration(provider: provider).key {
@@ -1690,8 +1722,9 @@ public final class ModelRegistry: Sendable {
                            signal: CancellationToken? = nil, env: [String: String]? = nil) async -> String? {
         let oauth = type == .oauth
         guard isUsingOAuth(model.provider) == oauth else { return nil }
+        let minimumValidity = oauth ? (minimumOAuthValidityMs ?? defaultOAuthMinimumValidityMs) : nil
         let auth = await getApiKeyAndHeaders(provider: model.provider, headers: model.headers, modelId: model.id,
-                                             type: .chat, signal: signal, env: env, minimumOAuthValidityMs: minimumOAuthValidityMs,
+                                             type: .chat, signal: signal, env: env, minimumOAuthValidityMs: minimumValidity,
                                              credentialType: type)
         guard auth.ok, auth.hasResolvedAuth, isUsingOAuth(model.provider) == oauth else { return nil }
         if let key = auth.apiKey, !key.isEmpty { return key }
@@ -1816,7 +1849,7 @@ public final class ModelRegistry: Sendable {
             let suppliedKey = fullOptions?.apiKey ?? simpleOptions?.apiKey
             let suppliedHeaders = fullOptions?.headers ?? simpleOptions?.headers
             guard signal?.isCancelled != true else { throw ModelRegistryStreamError.cancelled }
-            guard resolved.auth.ok || suppliedKey != nil || suppliedHeaders?.isEmpty == false else {
+            guard acceptsRequestAuth(resolved.auth, provider: model.provider, suppliedKey: suppliedKey, suppliedHeaders: suppliedHeaders) else {
                 throw ModelRegistryStreamError.authentication(resolved.auth.error ?? "Provider is not configured: \(model.provider)")
             }
 
@@ -1970,9 +2003,13 @@ public final class ModelRegistry: Sendable {
     }
 
     private func rebuildModelsLocked(_ state: inout State) {
-        var combined = state.baseModels
+        let includesUltra = authStorage.googleAIUltraClient != nil
+        func includesBuiltin(_ provider: String) -> Bool {
+            includesUltra || provider != KnownProvider.googleAIUltra.rawValue
+        }
+        var combined = includesUltra ? state.baseModels : state.baseModels.filter { includesBuiltin($0.provider) }
         if let providers = state.dynamicModelsBySource[remoteCatalogSourceId] {
-            for provider in providers.keys.sorted() {
+            for provider in providers.keys.sorted() where includesBuiltin(provider) {
                 let configured = (providers[provider] ?? []).map {
                     applyConfiguredRemoteModel($0, state: state)
                 }
@@ -2013,11 +2050,11 @@ public final class ModelRegistry: Sendable {
         }
         state.models = listed
         var all = PiSwiftAI.getAllModels()
-            .filter { $0.type != .chat && !requiresHostRegistration($0.provider) }
+            .filter { $0.type != .chat && includesBuiltin($0.provider) }
             .map { applyConfiguredNonChatModel($0, state: state) }
         // Chat overlays use the same order as the chat-only snapshot.
         all += listed.map(AnyModel.chat)
-        for provider in state.remoteModelsByProvider.keys.sorted() {
+        for provider in state.remoteModelsByProvider.keys.sorted() where includesBuiltin(provider) {
             if provider == "openrouter", state.remoteModelsByProvider[provider]?.isEmpty == false {
                 all.removeAll { $0.provider == provider && $0.type != .chat }
             }
@@ -2125,7 +2162,7 @@ public final class ModelRegistry: Sendable {
         modelOverrides: [String: [String: ModelOverride]]
     ) -> [Model] {
         var models: [Model] = []
-        for provider in builtinChatProviders {
+        for provider in getProviders() {
             let providerId = provider.rawValue
             let builtIns = getModels(provider: provider)
             let override = overrides[providerId]

@@ -95,7 +95,13 @@ public final class OpenDurableResult: Sendable {
 /// Call `close()` on the result to release storage, environments, and the session lock.
 /// This function uses local execution environments. It has no environment override.
 public func openDurable(_ options: OpenDurableOptions = .init()) async throws -> OpenDurableResult {
-    try await openDurable(options, dependencies: .live)
+    try await openDurable(options, authStorage: nil)
+}
+
+/// Opens a durable session with the host's credential store and provider registrations.
+public func openDurable(_ options: OpenDurableOptions = .init(),
+                        authStorage: AuthStorage? = nil) async throws -> OpenDurableResult {
+    try await openDurable(options, dependencies: .live(authStorage: authStorage))
 }
 
 /// Opens the bounded transcript API without reading old pages at startup.
@@ -141,9 +147,10 @@ internal struct OpenDurableDependencies: Sendable {
         self.modelsProvider = modelsProvider
     }
 
-    static var live: Self {
+    static func live(authStorage: AuthStorage?) -> Self {
         Self(agentDirectory: getAgentDir(), makeModels: { directory in
-            let registry = discoverModels(authStorage: discoverAuthStorage(agentDir: directory), agentDir: directory)
+            let registry = discoverModels(authStorage: authStorage ?? discoverAuthStorage(agentDir: directory),
+                                          agentDir: directory)
             let adapter = await RegistryCodemodeModels.create(registry: registry)
             return DurableRuntimeModels(models: adapter, available: adapter.getAvailableSnapshot(), initial: {
                 await findInitialAgentModel(settingsManager: $0, registry: registry)

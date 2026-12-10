@@ -132,7 +132,8 @@ public final class RegistryDurableModels: DurableModels {
                                 env: [String: String]?, signal: CancellationToken?) async throws -> ResolvedModelRequest {
         let resolved = await registry.resolveModelRequest(model, signal: signal, env: env)
         guard signal?.isCancelled != true else { throw RegistryDurableModelsError.aborted }
-        guard resolved.auth.ok || apiKey != nil || headers?.isEmpty == false else {
+        guard registry.acceptsRequestAuth(resolved.auth, provider: model.provider,
+                                          suppliedKey: apiKey, suppliedHeaders: headers) else {
             throw RegistryDurableModelsError.authentication(resolved.auth.error ?? "Provider is not configured: \(model.provider)")
         }
         return resolved

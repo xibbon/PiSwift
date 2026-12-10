@@ -1,0 +1,16 @@
+{
+  "google-ai-ultra": {
+    "type": "oauth",
+    "access": "fixture-access",
+    "refresh": "fixture-refresh",
+    "expires": 1,
+    "dpopKey": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY",
+      "y": "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU",
+      "d": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"
+    },
+    "dpopNonce": "fixture-nonce"
+  }
+}

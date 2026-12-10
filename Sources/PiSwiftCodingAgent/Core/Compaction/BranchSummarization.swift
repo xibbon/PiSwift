@@ -225,7 +225,7 @@ Keep each section concise. Preserve exact file paths, function names, and error 
             model: options.model,
             context: Context(systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: [message]),
             // v1.5.2 269afc66a: do not send an unsupported "off" effort.
-            options: SimpleStreamOptions(env: options.env, signal: options.signal, apiKey: options.apiKey,
+            options: SimpleStreamOptions(env: options.env, signal: options.signal, apiKey: options.apiKey.isEmpty ? nil : options.apiKey,
                 reasoning: reasoning, headers: options.headers),
             streamFn: options.streamFn, retry: options.retry, callbacks: options.callbacks
         )
