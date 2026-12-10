@@ -157,9 +157,9 @@ struct K1CatalogV101Tests {
     }
 
     @Test func generationTimestampAndProviderCount() {
-        #expect(builtinModelDataGeneratedAt == 1_796_786_813.913) // 2026-12-09T03:26:53.913Z
-        #expect(ModelsData.count == 42)
-        #expect(getProviders().count == 41)
+        #expect(builtinModelDataGeneratedAt == 1_796_856_768.609) // 2026-12-09T22:52:48.609Z
+        #expect(ModelsData.count == 43)
+        #expect(getProviders().count == 42)
         #expect(ClassifierModelsData.count == 9)
     }
 }

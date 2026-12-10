@@ -5005,6 +5005,7 @@ struct ApiRegistryTests {
         #expect(getApiProvider(.openAIResponses) != nil)
         #expect(getApiProvider(.azureOpenAIResponses) != nil)
         #expect(getApiProvider(.googleGenerativeAI) != nil)
+        #expect(getApiProvider(.googleInteractions) != nil)
         #expect(getApiProvider(.googleGeminiCli) == nil)
         #expect(getApiProvider(.googleVertex) != nil)
         #expect(getApiProvider(.bedrockConverseStream) != nil)
@@ -6509,11 +6510,12 @@ struct ApiRegistryTests {
     }
 
     let allModels = getProviders().flatMap { getModels(provider: $0) }
-    #expect(getProviders().count == 41)
+    #expect(getProviders().count == 42)
     #expect(!getProviders().contains(.typesafe))
     #expect(getBuiltinProviders().contains(.typesafe))
-    #expect(allModels.count == 1656) // 2026-12-09 hydration, excluding Radius
-    #expect(compared == 1656) // 2026-12-09 hydration, excluding Radius
+    #expect(allModels.count == 1663) // v1.9.0 hydration, excluding Radius
+    #expect(compared == 1663) // v1.9.0 hydration, excluding Radius
+    #expect(getProviders().contains(.googleAIUltra))
     #expect(getProviders().contains(.antLing))
     #expect(getProviders().contains(.nvidia))
     #expect(getProviders().contains(.moonshotai))

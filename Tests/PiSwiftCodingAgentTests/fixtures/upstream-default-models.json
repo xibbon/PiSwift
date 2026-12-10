@@ -1,5 +1,5 @@
 {
-  "tag": "v1.8.0",
+  "tag": "v1.9.0",
   "source": "packages/coding-agent/src/core/model-resolver.ts",
   "entries": [
     [
@@ -45,6 +45,10 @@
     [
       "google-vertex",
       "gemini-4-argon"
+    ],
+    [
+      "google-ai-ultra",
+      "gemini-4-hydrogen"
     ],
     [
       "github-copilot",

@@ -148,3 +148,16 @@ private final class CapturedPipeReader: Sendable {
     #expect(stdoutOutput.contains("header-provider"))
     #expect(stdoutOutput.contains("header-model"))
 }
+
+@MainActor
+@Test(.timeLimit(.minutes(1))) func listModelsOmitsUltraWithStoredCredential() async {
+    await processOutputCaptureGate.acquire()
+    defer { Task { await processOutputCaptureGate.release() } }
+    let registry = ModelRegistry(ultraRegistryTestAuth(), modelsStore: InMemoryCodingAgentModelsStore(), networkEnabled: false)
+    let output = await captureFD(STDOUT_FILENO) {
+        await listModels(registry, "google")
+    }
+    let providers = output.split(separator: "\n").compactMap { $0.split(separator: " ").first }
+    #expect(providers.contains("google"))
+    #expect(!providers.contains("google-ai-ultra"))
+}

@@ -287,6 +287,7 @@ package let defaultModelPerProvider: [(KnownProvider, String)] = [
     (.deepseek, "deepseek-v4-pro"),
     (.google, "gemini-4-argon"),
     (.googleVertex, "gemini-4-argon"),
+    (.googleAIUltra, "gemini-4-hydrogen"),
     (.githubCopilot, "gpt-6.1-sol"),
     (.openrouter, "moonshotai/kimi-k2.7-code"),
     (.vercelAiGateway, "zai/glm-5.3"),

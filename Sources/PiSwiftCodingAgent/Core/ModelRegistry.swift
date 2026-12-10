@@ -4,6 +4,13 @@ import PiSwiftAI
 
 private let remoteCatalogSourceId = "pi.dev"
 
+// A host must register its own Google AI Ultra client and models.
+private func requiresHostRegistration(_ provider: String) -> Bool {
+    provider == KnownProvider.googleAIUltra.rawValue
+}
+
+private let builtinChatProviders = getProviders().filter { !requiresHostRegistration($0.rawValue) }
+
 public enum VirtualModelRegistrationError: Error, LocalizedError, Sendable {
     case emptyIdentifier
     case physicalConflict(String, String)
@@ -926,7 +933,7 @@ public final class ModelRegistry: Sendable {
             state.withLock { $0.storedAuthResolution[provider] = configured }
         }
 
-        let sources = getProviders().map { provider -> ModelsRefreshSource in
+        let sources = builtinChatProviders.map { provider -> ModelsRefreshSource in
             let providerId = provider.rawValue
             let personalize: PersonalizeCatalog?
             if provider == .openrouter {
@@ -1337,7 +1344,7 @@ public final class ModelRegistry: Sendable {
         if authStorage.has(model.provider), state.withLock({ $0.storedAuthResolution[model.provider] }) == nil {
             await refreshProviderAuthStatus(model.provider)
         }
-        guard inlineApiKey || hasConfiguredAuth(model) else { return false }
+        guard inlineApiKey ? includesRuntimeModel(model) : hasConfiguredAuth(model) else { return false }
         if isVirtualModel(model) { return true }
         guard model.provider == OAuthProvider.githubCopilot.rawValue else { return true }
         guard let supportedIds = await githubCopilotSupportedModelIds() else { return true }
@@ -1355,6 +1362,7 @@ public final class ModelRegistry: Sendable {
     }
 
     public func hasConfiguredAuth(_ model: Model) -> Bool {
+        guard includesRuntimeModel(model) else { return false }
         if isVirtualModel(model) {
             let physical = state.withLock { state in
                 state.physicalModels.filter { $0.provider == model.provider }
@@ -1364,6 +1372,10 @@ public final class ModelRegistry: Sendable {
         }
         if requestConfiguration(provider: model.provider).key != nil { return hasConfiguredAuth(provider: model.provider) }
         return hasConfiguredAuth(provider: model.provider) || !(model.headers?.isEmpty ?? true)
+    }
+
+    private func includesRuntimeModel(_ model: Model) -> Bool {
+        !requiresHostRegistration(model.provider) || find(model.provider, model.id) != nil
     }
 
     public func getProviderAuthStatus(_ provider: String, env: [String: String]? = nil) -> ProviderAuthStatus {
@@ -2052,9 +2064,10 @@ public final class ModelRegistry: Sendable {
             }
         }
         state.models = listed
-        var all = PiSwiftAI.getAllModels().map { applyConfiguredNonChatModel($0, state: state) }
+        var all = PiSwiftAI.getAllModels()
+            .filter { $0.type != .chat && !requiresHostRegistration($0.provider) }
+            .map { applyConfiguredNonChatModel($0, state: state) }
         // Chat overlays use the same order as the chat-only snapshot.
-        all.removeAll { $0.type == .chat }
         all += listed.map(AnyModel.chat)
         for provider in state.remoteModelsByProvider.keys.sorted() {
             if provider == "openrouter", state.remoteModelsByProvider[provider]?.isEmpty == false {
@@ -2162,7 +2175,7 @@ public final class ModelRegistry: Sendable {
         modelOverrides: [String: [String: ModelOverride]]
     ) -> [Model] {
         var models: [Model] = []
-        for provider in getProviders() {
+        for provider in builtinChatProviders {
             let providerId = provider.rawValue
             let builtIns = getModels(provider: provider)
             let override = overrides[providerId]

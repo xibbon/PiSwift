@@ -38,7 +38,7 @@ private actor InteractionsTransport: ProviderHTTPClient {
         #expect(message.stopReason == .error)
         #expect(message.errorMessage == "No credentials for provider: google-ai-ultra")
         #expect(await client.requests.isEmpty)
-        #expect(!getProviders().contains(.googleAIUltra))
+        #expect(getProviders().contains(.googleAIUltra))
         #expect(getBuiltinProviderAuth("google-ai-ultra") == nil)
     }
 

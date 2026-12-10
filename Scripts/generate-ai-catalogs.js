@@ -132,6 +132,7 @@ function apiCase(api) {
     "anthropic-messages": "anthropicMessages",
     "bedrock-converse-stream": "bedrockConverseStream",
     "google-generative-ai": "googleGenerativeAI",
+    "google-interactions": "googleInteractions",
     "google-gemini-cli": "googleGeminiCli",
     "google-vertex": "googleVertex",
     "mistral-conversations": "mistralConversations",
