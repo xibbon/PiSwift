@@ -71,7 +71,8 @@ private func f2McpTransport(tools: [String] = [], resources: Int = 0,
 
 private let f2McpExposureDescriptions = [
     // Upstream v1.0.0 exposure text removes the codemode-deferred alias.
-    "called from codemode scripts, which find them with searchTools()",
+    // v1.9.0 names api() (extensions/mcp/index.ts:125).
+    "called from codemode scripts, which find them with api()",
     "not declared until tool_search loads them, then called directly; no codemode needed",
     "declared to the model like built-in tools",
 ]

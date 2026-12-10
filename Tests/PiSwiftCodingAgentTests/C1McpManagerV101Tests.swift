@@ -128,7 +128,7 @@ private struct C1CancelPresenter: McpSignInPresenter {
     }
 }
 
-private final class C1NotificationUI: HookUIContext {
+final class C1NotificationUI: HookUIContext {
     let events: LockedState<[String]>
     init(events: LockedState<[String]>) { self.events = events }
 

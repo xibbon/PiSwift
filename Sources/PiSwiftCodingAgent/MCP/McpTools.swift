@@ -1,11 +1,13 @@
 import Foundation
 import PiSwiftAI
 import PiSwiftAgent
+import class PiSwiftCodemodeDiscovery.DiscoverySchema
 import PiSwiftMCP
 
 @available(*, deprecated, renamed: "PiSwiftMCP.MCP_OUTPUT_MAX_BYTES")
 public let MCP_OUTPUT_MAX_BYTES = PiSwiftMCP.MCP_OUTPUT_MAX_BYTES
 
+/// Map a server configuration to the exposure used by the tool registry.
 public func mcpToolExposure(_ exposure: McpExposure) -> ToolExposure {
     exposure == .codemode ? .deferred : ToolExposure(rawValue: exposure.rawValue) ?? .hidden
 }
@@ -74,6 +76,33 @@ public func createMcpToolDefinition(server: String, tool: McpTool, name: String,
                                     namespace: ToolNamespace, timeoutMs: Int,
                                     getClient: @escaping @Sendable () async throws -> McpServerConnection,
                                     readableResources: @escaping @Sendable () async -> Bool = { false }) -> CustomTool {
+    createMcpToolDefinition(server: server, tool: tool, name: name, toolExposure: mcpToolExposure(exposure),
+                            namespace: namespace, timeoutMs: timeoutMs, getClient: getClient,
+                            readableResources: readableResources)
+}
+
+// All generated results use this array schema. Its McpContent item keeps the same identity in api().
+private let mcpDiscoveryContent: DiscoverySchema = {
+    let result = OrderedJSON.fromFoundation(PiSwiftMCP.createMcpResultSchema(nil))
+    return DiscoverySchema(result["properties"]!["content"]!)
+}()
+
+private func mcpDiscoveryOutput(_ structuredContent: [String: Any]?) -> DiscoverySchema {
+    let result = OrderedJSON.fromFoundation(PiSwiftMCP.createMcpResultSchema(structuredContent))
+    return DiscoverySchema(object: result.objectEntries!.map { key, value in
+        guard key == "properties" else { return (key, DiscoverySchema(value)) }
+        let properties = value.objectEntries!.map { name, schema in
+            (name, name == "content" ? mcpDiscoveryContent : DiscoverySchema(schema))
+        }
+        return (key, DiscoverySchema(object: properties))
+    })
+}
+
+/// Create an MCP tool with its resolved registry exposure.
+public func createMcpToolDefinition(server: String, tool: McpTool, name: String, toolExposure: ToolExposure,
+                                    namespace: ToolNamespace, timeoutMs: Int,
+                                    getClient: @escaping @Sendable () async throws -> McpServerConnection,
+                                    readableResources: @escaping @Sendable () async -> Bool = { false }) -> CustomTool {
     let title = tool.title ?? tool.annotations?.title
     let label = "\(server)/\(tool.name)"
     let parameters = PiSwiftMCP.normalizeMcpInputSchema(tool.inputSchema?.value as? [String: Any] ?? [:])
@@ -99,6 +128,6 @@ public func createMcpToolDefinition(server: String, tool: McpTool, name: String,
             return await convertMcpResult(server: server, tool: tool.name, result: result,
                                           readableResources: await readableResources())
         },
-        outputSchema: PiSwiftMCP.createMcpResultSchema(tool.outputSchema?.value as? [String: Any]).mapValues(AnyCodable.init), exposure: mcpToolExposure(exposure), namespace: namespace,
-        annotations: annotations, defaultActive: exposure == .direct)
+        exposure: toolExposure, namespace: namespace, annotations: annotations, defaultActive: toolExposure == .direct,
+        discoveryOutputSchema: mcpDiscoveryOutput(tool.outputSchema?.value as? [String: Any]))
 }

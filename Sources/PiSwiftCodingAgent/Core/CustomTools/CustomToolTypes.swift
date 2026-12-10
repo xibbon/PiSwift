@@ -337,6 +337,8 @@ public struct CustomTool: Sendable {
         }
     }
     public var exposure: ToolExposure?
+    /// A saved active name can outlive the schema that made it declarable.
+    var allowsModelDeclaration = true
     public var namespace: ToolNamespace?
     public var annotations: ToolAnnotations?
     public var defaultActive: Bool?

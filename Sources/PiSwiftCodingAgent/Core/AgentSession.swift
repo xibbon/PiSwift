@@ -2322,6 +2322,7 @@ public final class AgentSession: Sendable {
     /// Check if a kept tool can be declared, including a restored tool loadout.
     private func isActivatable(_ name: String) -> Bool {
         state.withLock { current in
+            if current.toolDefinitions[name]?.allowsModelDeclaration == false { return false }
             guard let allowed = current.allowedTools,
                   !allowed.matches(name), isMcpToolName(name) else { return true }
             return (current.toolDefinitions[name]?.exposure ?? .direct) != .direct &&

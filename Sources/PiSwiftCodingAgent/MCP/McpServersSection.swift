@@ -1,4 +1,5 @@
 import Foundation
+import PiSwiftAI
 import PiSwiftMCP
 
 public let MCP_SERVERS_SECTION = "mcp_servers"
@@ -20,7 +21,17 @@ func configuredMcpExposures(_ entry: McpServerEntry) -> Set<McpExposure> {
     Set([entry.config.effectiveExposure] + Array((entry.config.toolExposure ?? [:]).values))
 }
 
-/// Render the section with the limits and text from upstream v1.0.0.
+/// Use the same one-line summary in the MCP and codemode sections.
+func mcpListingSummary(_ entry: McpServerEntry, instructions: String?,
+                       maxUnits: Int = maxServerDescriptionChars) -> String {
+    let summary = mcpServerSummary(description: entry.config.description, instructions: instructions)
+    if summary.utf16.count <= maxUnits { return summary }
+    guard maxUnits > 1 else { return "" }
+    // The summary already has no leading whitespace. Trim the new end after cutting it.
+    return trimJavaScriptWhitespace(sliceHead(summary, maxUnits - 1)) + "…"
+}
+
+/// Render the enabled servers with an indirect configured exposure.
 public func renderServersSection(_ servers: [McpServerListing]) -> String? {
     let listed = servers.filter {
         let exposures = configuredMcpExposures($0.entry)
@@ -33,7 +44,7 @@ public func renderServersSection(_ servers: [McpServerListing]) -> String? {
     if reaches.contains("tool_search") { intro += " Load the tools of `tool_search` servers with `tool_search`." }
     let heads = zip(listed, reaches).map { "- \(mcpNamespace($0.0.entry.name)) (\($0.1))" }
     func omitted(_ count: Int) -> [String] {
-        count > 0 ? ["- … \(count) more server\(count == 1 ? "" : "s"); find their tools with searchTools()"] : []
+        count > 0 ? ["- … \(count) more server\(count == 1 ? "" : "s"); find their tools with api()"] : []
     }
     func size(_ kept: Int) -> Int {
         ([intro] + Array(heads.prefix(kept)) + omitted(listed.count - kept)).joined(separator: "\n").utf16.count
@@ -42,25 +53,26 @@ public func renderServersSection(_ servers: [McpServerListing]) -> String? {
     while kept > 0 && size(kept) > MAX_SERVERS_SECTION_CHARS { kept -= 1 }
     let perServer = kept == 0 ? 0 : min(maxServerDescriptionChars, (MAX_SERVERS_SECTION_CHARS - size(kept)) / kept - 2)
     let lines = listed.prefix(kept).enumerated().map { index, server in
-        let summary = mcpServerSummary(description: server.entry.config.description,
-            instructions: server.instructions)
-        let text: String
-        if perServer <= 0 { text = "" }
-        else if summary.utf16.count <= perServer { text = summary }
-        else if perServer <= 1 { text = "" }
-        else {
-            text = String(decoding: summary.utf16.prefix(perServer - 1), as: UTF16.self)
-                .replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) + "…"
-        }
+        let text = mcpListingSummary(server.entry, instructions: server.instructions, maxUnits: perServer)
         return text.isEmpty ? heads[index] : "\(heads[index]): \(text)"
     }
     return ([intro] + lines + omitted(listed.count - kept)).joined(separator: "\n")
 }
 
 /// Match declared reach words against server names, namespaces, aliases, and owned tools.
-func mcpReachNeedsServer(_ reach: ToolReach, server: String, tools: [ToolInfo] = []) -> Bool {
+func mcpReachNeedsServer(_ reach: ToolReach, server: String, tools: [ToolInfo] = [],
+                         allowAliases: Bool = true) -> Bool {
     guard case .words(let words) = reach else { return true }
-    var names = [server, "mcp__" + server, mcpNamespace(server)]
+    func folded(_ name: String) -> String {
+        String(decoding: name.lowercased().utf8.filter { (97...122).contains($0) || (48...57).contains($0) },
+               as: UTF8.self)
+    }
+    let namespace = folded(mcpNamespace(server))
+    if words.contains(where: { folded($0).contains(namespace) }) { return true }
+    guard allowAliases else { return false }
+
+    // Custom reaching tools can supply an exact alias or an owned tool name.
+    var names = [server]
     for tool in tools {
         names.append(tool.name)
         if let namespace = tool.namespace {
@@ -69,5 +81,5 @@ func mcpReachNeedsServer(_ reach: ToolReach, server: String, tools: [ToolInfo] =
         }
     }
     let variants = Set(names.flatMap { [$0, toCodemodeIdentifier($0)] }.filter { !$0.isEmpty })
-    return words.contains { word in variants.contains { word.contains($0) } }
+    return !variants.isDisjoint(with: words)
 }

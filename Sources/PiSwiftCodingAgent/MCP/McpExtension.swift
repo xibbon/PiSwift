@@ -31,7 +31,7 @@ public struct McpExtensionOptions: Sendable {
 }
 
 private let mcpExposureDescriptions: [(McpExposure, String)] = [
-    (.codemode, "called from codemode scripts, which find them with searchTools()"),
+    (.codemode, "called from codemode scripts, which find them with api()"),
     (.deferred, "not declared until tool_search loads them, then called directly; no codemode needed"),
     (.direct, "declared to the model like built-in tools"),
 ]
@@ -80,6 +80,7 @@ private struct BuiltinMcpServer: Sendable {
     var entry: McpServerEntry
     var connection: McpServerConnection?
     var registeredConfig: McpServerConfig?
+    var demotedToolNames: [String] = []
     var readyComplete = false
     var attempt = UUID()
     var readyTask: Task<Void, Never>?
@@ -260,6 +261,7 @@ public actor McpBuiltinRuntime {
               let server = servers[name], server.entry.config.isEnabled else { return }
         let connection = makeConnection(server.entry)
         servers[name]?.connection = connection
+        servers[name]?.demotedToolNames = []
         servers[name]?.closing = nil
         changed()
         _ = try? await connection.connect()
@@ -347,20 +349,19 @@ public actor McpBuiltinRuntime {
 
     private func registerTools(_ connection: McpServerConnection) async {
         let name = connection.name
-        guard sessionActive, let server = servers[name], server.entry.config.isEnabled,
-              server.connection === connection else { return }
         let tools = await connection.tools
         let instructions = await connection.instructions
-        guard sessionActive, servers[name]?.connection === connection,
-              servers[name]?.entry.config.isEnabled == true else { return }
-        let description = server.entry.config.description?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard sessionActive, let server = servers[name], server.entry.config.isEnabled,
+              server.connection === connection else { return }
+        let description = mcpListingSummary(server.entry, instructions: instructions)
         let namespace = ToolNamespace(name: mcpNamespace(name),
-            description: description?.isEmpty == false ? description : nil, instructions: instructions,
+            description: description.isEmpty ? nil : description, instructions: instructions,
             aliases: [name])
         let plain = Set(tools.map(\.name)).map { PiSwiftMCP.createMcpToolName(server: name, tool: $0) }
         let collisions = Dictionary(grouping: plain, by: { $0 }).filter { $0.value.count > 1 }
         let previous = serverTools[name] ?? []
         var current: Set<String> = []
+        var demotedToolNames: [String] = []
         for tool in tools {
             let owner = "\(name)\u{0}\(tool.name)"
             let toolName = PiSwiftMCP.createMcpToolName(server: name, tool: tool.name) { candidate in
@@ -368,16 +369,21 @@ public actor McpBuiltinRuntime {
             }
             toolOwners[toolName] = owner
             current.insert(toolName)
-            let definition = createMcpToolDefinition(server: name, tool: tool, name: toolName,
-                exposure: getMcpToolExposure(server.entry.config, toolName: tool.name), namespace: namespace,
+            let exposure = getMcpToolExposure(server.entry.config, toolName: tool.name)
+            let demoted = exposure == .direct && !isMcpInputSchemaDeclarable(tool.inputSchema)
+            if demoted { demotedToolNames.append(tool.name) }
+            var definition = createMcpToolDefinition(server: name, tool: tool, name: toolName,
+                toolExposure: demoted ? .codemode : mcpToolExposure(exposure), namespace: namespace,
                 timeoutMs: connection.timeoutMs, getClient: { [weak self] in
                     guard let self else { throw McpRuntimeError.connectionFailed("MCP server \"\(name)\" is disabled.") }
                     return try await self.currentConnection(name, tool: tool.name)
                 },
                 readableResources: { [weak self] in await self?.hasVisibleResources(name) ?? false })
+            definition.allowsModelDeclaration = !demoted
             definitions[toolName] = definition
             _ = api.registerTool(definition)
         }
+        servers[name]?.demotedToolNames = demotedToolNames
         serverTools[name] = current
         for withdrawn in previous.subtracting(current) {
             if var definition = definitions[withdrawn] {
@@ -459,6 +465,7 @@ public actor McpBuiltinRuntime {
         var exposure: Set<McpExposure> = []
         for server in orderedServers where server.entry.config.isEnabled {
             exposure.formUnion(configuredMcpExposures(server.entry))
+            if !server.demotedToolNames.isEmpty { exposure.insert(.codemode) }
         }
         let needsCodemode = exposure.contains(.codemode)
         let needsSearch = exposure.contains(.deferred)
@@ -466,14 +473,15 @@ public actor McpBuiltinRuntime {
         let all = api.getAllTools()
         let hasCodemode = all.contains { $0.name == CODEMODE_TOOL_NAME && $0.reachesTools != nil }
         let hasSearch = all.contains { $0.name == TOOL_SEARCH_TOOL_NAME && $0.reachesTools != nil }
-        var active = api.getActiveTools()
+        let previous = api.getActiveTools()
+        var active = previous
         if needsCodemode && hasCodemode && autoEnableCodemode && !active.contains(CODEMODE_TOOL_NAME) {
             active.append(CODEMODE_TOOL_NAME)
         }
         if needsSearch && hasSearch && !active.contains(TOOL_SEARCH_TOOL_NAME) {
             active.append(TOOL_SEARCH_TOOL_NAME)
         }
-        api.setActiveTools(active)
+        if active != previous { api.setActiveTools(active) }
         if !(hasCodemode && active.contains(CODEMODE_TOOL_NAME)) && !(hasSearch && active.contains(TOOL_SEARCH_TOOL_NAME)) && !warnedUnreachable {
             warnedUnreachable = true
             if let context { await context.ui.notify(
@@ -516,11 +524,21 @@ public actor McpBuiltinRuntime {
     }
 
     public func serversSection() async -> String? {
+        await serversSection(excluding: [])
+    }
+
+    private func serversSection(excluding namespaces: Set<String>) async -> String? {
         var listings: [McpServerListing] = []
-        for server in orderedServers {
+        for server in orderedServers where !namespaces.contains(mcpNamespace(server.entry.name)) {
             listings.append(McpServerListing(entry: server.entry, instructions: await server.connection?.instructions))
         }
         return renderServersSection(listings)
+    }
+
+    fileprivate func beforeAgentStart(listedNamespaces: Set<String>, context: HookContext) async -> String? {
+        await waitForFirstPrompt(context: context)
+        await ensureDiscoveryActive(context)
+        return await serversSection(excluding: listedNamespaces)
     }
 
     public func toolCall(event: ToolCallEvent, context: HookContext) async throws {
@@ -531,10 +549,13 @@ public actor McpBuiltinRuntime {
         guard let tool = api.getAllTools().first(where: { $0.name == event.toolName }) else { return }
         let names: [String]
         if let reach = tool.reachesTools?(event.input) {
-            let tools = api.getAllTools()
+            // Built-in script reach includes argument names and values. Only a
+            // namespace in the source identifies a server for that tool.
+            let allowAliases = !isCodemodeTool(tool)
+            let tools = allowAliases ? api.getAllTools() : []
             names = orderedServers.filter { server in
                 let owned = tools.filter { toolOwners[$0.name]?.split(separator: "\0").first.map(String.init) == server.entry.name }
-                return mcpReachNeedsServer(reach, server: server.entry.name, tools: owned)
+                return mcpReachNeedsServer(reach, server: server.entry.name, tools: owned, allowAliases: allowAliases)
             }.map { $0.entry.name }
         } else if [LIST_MCP_RESOURCES_TOOL, LIST_MCP_RESOURCE_TEMPLATES_TOOL, READ_MCP_RESOURCE_TOOL].contains(tool.name) {
             names = serverNames
@@ -622,6 +643,9 @@ public actor McpBuiltinRuntime {
             let state = await connection.state
             if state == .needsAuth || state == .failed {
                 lines.append("\(server.entry.name): \(await describeState(server))")
+            }
+            if !server.demotedToolNames.isEmpty {
+                lines.append("\(server.entry.name): \(server.demotedToolNames.joined(separator: ", ")) only reachable from codemode (parameter names providers reject)")
             }
         }
         if !lines.isEmpty, generation == current, sessionActive {
@@ -1036,6 +1060,7 @@ public actor McpBuiltinRuntime {
             let current = generation
             server.attempt = attempt
             server.connection = nil
+            server.demotedToolNames = []
             server.readyComplete = true
             servers[name] = server
             let closing = trackAction { [weak self] in
@@ -1093,10 +1118,14 @@ public func createMcpExtension(options: McpExtensionOptions = .init()) -> Inline
             await runtime.start(context: context)
             return nil
         }
-        api.on("before_agent_start") { (_: BeforeAgentStartEvent, context) in
-            // Both user and custom runs need the current MCP server section.
-            await runtime.waitForFirstPrompt(context: context)
-            return BeforeAgentStartEventResult(sections: [MCP_SERVERS_SECTION: await runtime.serversSection()])
+        api.on("before_agent_start") { (event: BeforeAgentStartEvent, context) in
+            // Take the snapshot before the wait. A server that connects during the
+            // wait first appears in the codemode section on the next prompt.
+            let listed: [String] = event.sections[CODEMODE_TOOL_NAME] == nil ? [] : api.getAllTools().compactMap { tool in
+                tool.exposure == .codemode || tool.exposure == .deferred ? tool.namespace?.name : nil
+            }
+            let section = await runtime.beforeAgentStart(listedNamespaces: Set(listed), context: context)
+            return BeforeAgentStartEventResult(sections: [MCP_SERVERS_SECTION: section])
         }
         api.on("tool_call") { (event: ToolCallEvent, context) in
             try await runtime.toolCall(event: event, context: context)
