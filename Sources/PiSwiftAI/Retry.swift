@@ -21,6 +21,9 @@ private let nonRetryableProviderLimitErrorPatterns = [
     // A ChatGPT Business workspace admin must raise this limit.
     "subscription_sharing_workplace_individual_usage_limit_exceeded",
     #""code"\s*:\s*"?1308(?![0-9])"#,
+    googleExplainedAllowancePattern,
+    "Monthly Google AI Ultra allowance reached",
+    "is not available on the Google AI Ultra plan",
 ]
 
 private let retryableProviderErrorPatterns = [

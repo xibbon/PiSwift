@@ -254,7 +254,7 @@ private func validateHTTPClientSupport(
     case .openAICodexResponses where transport == .websocket || transport == .websocketCached:
         throw StreamError.unsupportedHTTPClient("OpenAI Codex WebSocket transport")
     case .anthropicMessages, .openAICompletions, .openAIResponses,
-         .openAICodexResponses, .azureOpenAIResponses, .mistralConversations, .bedrockConverseStream:
+         .openAICodexResponses, .azureOpenAIResponses, .mistralConversations, .bedrockConverseStream, .googleInteractions:
         return
     case .piVirtual:
         throw StreamError.unsupportedHTTPClient("Virtual model")

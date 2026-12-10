@@ -23,6 +23,7 @@ public enum Api: String, Sendable, Codable {
     case anthropicMessages = "anthropic-messages"
     case bedrockConverseStream = "bedrock-converse-stream"
     case googleGenerativeAI = "google-generative-ai"
+    case googleInteractions = "google-interactions"
     case googleGeminiCli = "google-gemini-cli"
     case googleVertex = "google-vertex"
     case mistralConversations = "mistral-conversations"
@@ -66,6 +67,7 @@ public enum KnownProvider: String, Sendable {
     case huggingface
     case kimiCoding = "kimi-coding"
     case google
+    case googleAIUltra = "google-ai-ultra"
     case googleGeminiCli = "google-gemini-cli"
     case googleAntigravity = "google-antigravity"
     case googleVertex = "google-vertex"

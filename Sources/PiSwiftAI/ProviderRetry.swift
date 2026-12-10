@@ -112,29 +112,30 @@ public func retryProviderRequest<T: Sendable>(
     onErrorResponse: (@Sendable (ResponseSnapshot) async throws -> Void)? = nil,
     request: @escaping @Sendable () async throws -> T
 ) async throws -> T {
-    try await retryProviderRequestDriver(
+    try await retryProviderRequest(
         maxRetries: maxRetries,
         maxRetryDelayMs: maxRetryDelayMs,
         signal: signal,
-        abortRequestOnSignal: true,
+        retryTransportErrors: true,
         noRetryStatuses: noRetryStatuses,
         onErrorResponse: onErrorResponse,
         request: request
     )
 }
 
-private typealias RetryScheduledHandler = @Sendable (
+typealias RetryScheduledHandler = @Sendable (
     _ attempt: Int,
     _ maxAttempts: Int,
     _ delayMs: Double,
     _ error: Error
 ) async -> Void
 
-private func retryProviderRequestDriver<T: Sendable>(
+func retryProviderRequest<T: Sendable>(
     maxRetries: Int?,
     maxRetryDelayMs: Int?,
     signal: CancellationToken?,
-    abortRequestOnSignal: Bool,
+    retryTransportErrors: Bool,
+    abortRequestOnSignal: Bool = true,
     noRetryStatuses: [Int] = [],
     onErrorResponse: (@Sendable (ResponseSnapshot) async throws -> Void)? = nil,
     onRetryScheduled: RetryScheduledHandler? = nil,
@@ -160,7 +161,8 @@ private func retryProviderRequestDriver<T: Sendable>(
                     ResponseSnapshot(statusCode: status, headers: metadata?.headers ?? [:])
                 )
             }
-            guard retriesRemaining > 0, isRetryableProviderError(error) else {
+            guard retriesRemaining > 0, metadata != nil || retryTransportErrors,
+                  isRetryableProviderError(error) else {
                 throw error
             }
 
@@ -219,10 +221,11 @@ public func retryAssistantCall(
     let state = LockedState(AssistantRetryState())
 
     do {
-        let response: AssistantMessage = try await retryProviderRequestDriver(
+        let response: AssistantMessage = try await retryProviderRequest(
             maxRetries: policy.maxRetries,
             maxRetryDelayMs: 0,
             signal: signal,
+            retryTransportErrors: true,
             abortRequestOnSignal: false,
             onRetryScheduled: { attempt, maxAttempts, delayMs, error in
                 let message = error.localizedDescription
@@ -406,7 +409,7 @@ private final class AbortRace<Value: Sendable>: Sendable {
     }
 }
 
-private func runAbortable<T: Sendable>(
+func runAbortable<T: Sendable>(
     signal: CancellationToken?,
     operation: @escaping @Sendable () async throws -> T
 ) async throws -> T {

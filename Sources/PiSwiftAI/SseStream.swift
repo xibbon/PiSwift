@@ -247,3 +247,21 @@ private func decodeSseLine(_ originalLine: String, state: inout SseDecoderState)
     }
     return nil
 }
+
+/// Pull frames from each HTTP chunk in the consuming task. The caller can stop
+/// requesting chunks as soon as a terminal provider event arrives.
+struct SseFrameDecoder {
+    private var lines = SseLineBuffer()
+    private var state = SseDecoderState()
+
+    mutating func decode(_ chunk: Data?) -> [ServerSentEvent] {
+        var frames: [ServerSentEvent] = []
+        if let chunk {
+            lines.append(chunk)
+            lines.drain(state: &state, final: false) { frames.append($0) }
+        } else {
+            lines.finish(state: &state) { frames.append($0) }
+        }
+        return frames
+    }
+}

@@ -14,10 +14,15 @@ func splitErrorToolResultImages(_ message: ToolResultMessage) -> SplitErrorToolR
         return nil
     }
     guard !images.isEmpty else { return nil }
-    let placeholder = "(image attached after the tool results)"
+    let content = replacingImages(in: message.content, with: "(image attached after the tool results)")
+    return SplitErrorToolResult(content: content,
+        caption: "Images from the error result of tool call \(message.toolCallId) (\(message.toolName)):", images: images)
+}
+
+private func replacingImages(in blocks: [ContentBlock], with placeholder: String) -> [ContentBlock] {
     var content: [ContentBlock] = []
     var previousWasPlaceholder = false
-    for block in message.content {
+    for block in blocks {
         if case .image = block {
             if !previousWasPlaceholder { content.append(.text(TextContent(text: placeholder))) }
             previousWasPlaceholder = true
@@ -27,8 +32,7 @@ func splitErrorToolResultImages(_ message: ToolResultMessage) -> SplitErrorToolR
             else { previousWasPlaceholder = false }
         }
     }
-    return SplitErrorToolResult(content: content,
-        caption: "Images from the error result of tool call \(message.toolCallId) (\(message.toolName)):", images: images)
+    return content
 }
 
 public func transformMessages(
@@ -37,17 +41,26 @@ public func transformMessages(
     normalizeToolCallId: (@Sendable (_ id: String, _ model: Model, _ source: AssistantMessage) -> String)? = nil
 ) -> [Message] {
     var toolCallIdMap: [String: String] = [:]
+    // Other adapters already have their own rules for text-only models.
+    let replaceImages = model.api == .googleInteractions && !model.input.contains(.image)
 
     let transformed = messages.map { msg -> Message in
         switch msg {
-        case .system, .user:
+        case .system:
             return msg
+        case .user(var user):
+            if replaceImages, case .blocks(let blocks) = user.content {
+                user.content = .blocks(replacingImages(in: blocks, with: "(image omitted: model does not support images)"))
+            }
+            return .user(user)
         case .toolResult(var toolResult):
+            if replaceImages {
+                toolResult.content = replacingImages(in: toolResult.content, with: "(tool image omitted: model does not support images)")
+            }
             if let normalized = toolCallIdMap[toolResult.toolCallId], normalized != toolResult.toolCallId {
                 toolResult.toolCallId = normalized
-                return .toolResult(toolResult)
             }
-            return msg
+            return .toolResult(toolResult)
         case .assistant(var assistant):
             let isSameModel = assistant.provider == model.provider && assistant.api == model.api && assistant.model == model.id
 
@@ -121,8 +134,10 @@ public func transformMessages(
             }
 
             switch assistant.stopReason {
-            case .pending, .error, .aborted, .deferred:
+            case .error, .aborted:
                 continue
+            case .pending, .deferred:
+                if model.api != .googleInteractions { continue }
             case .stop, .length, .toolUse:
                 break
             }

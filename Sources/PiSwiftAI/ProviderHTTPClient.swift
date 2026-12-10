@@ -5,6 +5,15 @@ public struct ProviderHTTPResponse: Sendable {
     public let statusCode: Int
     public let headers: [String: String]
     public let body: AsyncThrowingStream<Data, Error>
+    let hasBody: Bool
+
+    /// A response with headers and no body.
+    public init(statusCode: Int, headers: [String: String] = [:]) {
+        self.statusCode = statusCode
+        self.headers = headers
+        self.body = AsyncThrowingStream { $0.finish() }
+        self.hasBody = false
+    }
 
     public init(
         statusCode: Int,
@@ -14,6 +23,7 @@ public struct ProviderHTTPResponse: Sendable {
         self.statusCode = statusCode
         self.headers = headers
         self.body = body
+        self.hasBody = true
     }
 
     public init(statusCode: Int, headers: [String: String] = [:], body: Data) {
@@ -96,6 +106,9 @@ public struct DefaultProviderHTTPClient: ProviderHTTPClient {
             for: request, delegate: followRedirects ? nil : NoRedirectTaskDelegate())
         guard let http = response as? HTTPURLResponse else {
             throw StreamError.invalidHTTPResponse
+        }
+        if http.statusCode == 204 || http.statusCode == 205 {
+            return ProviderHTTPResponse(statusCode: http.statusCode, headers: responseHeaders(http))
         }
 
         let body = AsyncThrowingStream<Data, Error> { continuation in

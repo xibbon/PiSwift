@@ -330,6 +330,16 @@ public func registerBuiltInProviders() {
     ), sourceId: "built-in")
 
     registerApiProvider(ApiProvider(
+        api: .googleInteractions,
+        stream: { model, context, options in
+            streamGoogleInteractions(model: model, context: context, options: GoogleInteractionsOptions(options ?? StreamOptions()))
+        },
+        streamSimple: { model, context, options in
+            streamSimpleGoogleInteractions(model: model, context: context, options: options)
+        }
+    ), sourceId: "built-in")
+
+    registerApiProvider(ApiProvider(
         api: .googleGenerativeAI,
         stream: { model, context, options in
             let apiKey = options?.apiKey ?? getEnvApiKey(provider: model.provider, env: options?.env) ?? ""
