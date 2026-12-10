@@ -44,6 +44,19 @@ public struct PackageInstallFailure: Sendable, Hashable {
     }
 }
 
+/// An installed package with an available update.
+public struct PackageUpdate: Sendable, Hashable {
+    public enum Kind: String, Sendable {
+        case npm
+        case git
+    }
+
+    public let source: String
+    public let displayName: String
+    public let type: Kind
+    public let scope: String
+}
+
 public struct PackageUpdateSummary: Sendable {
     public let checked: Int
     public let updated: [String]
@@ -171,6 +184,7 @@ public struct ResolvedPaths: Sendable {
 }
 
 public struct PackageFilter: Sendable, Hashable {
+    public var autoload: Bool?
     public var extensions: [String]?
     public var skills: [String]?
     public var prompts: [String]?
@@ -182,6 +196,17 @@ public struct PackageFilter: Sendable, Hashable {
         prompts: [String]? = nil,
         themes: [String]? = nil
     ) {
+        self.init(autoload: nil, extensions: extensions, skills: skills, prompts: prompts, themes: themes)
+    }
+
+    public init(
+        autoload: Bool?,
+        extensions: [String]? = nil,
+        skills: [String]? = nil,
+        prompts: [String]? = nil,
+        themes: [String]? = nil
+    ) {
+        self.autoload = autoload
         self.extensions = extensions
         self.skills = skills
         self.prompts = prompts
@@ -191,6 +216,7 @@ public struct PackageFilter: Sendable, Hashable {
 
 public struct PackageFilterSource: Sendable, Hashable {
     public var source: String
+    public var autoload: Bool?
     public var extensions: [String]?
     public var skills: [String]?
     public var prompts: [String]?
@@ -203,7 +229,19 @@ public struct PackageFilterSource: Sendable, Hashable {
         prompts: [String]? = nil,
         themes: [String]? = nil
     ) {
+        self.init(source: source, autoload: nil, extensions: extensions, skills: skills, prompts: prompts, themes: themes)
+    }
+
+    public init(
+        source: String,
+        autoload: Bool?,
+        extensions: [String]? = nil,
+        skills: [String]? = nil,
+        prompts: [String]? = nil,
+        themes: [String]? = nil
+    ) {
         self.source = source
+        self.autoload = autoload
         self.extensions = extensions
         self.skills = skills
         self.prompts = prompts
@@ -211,7 +249,7 @@ public struct PackageFilterSource: Sendable, Hashable {
     }
 
     public var filter: PackageFilter {
-        PackageFilter(extensions: extensions, skills: skills, prompts: prompts, themes: themes)
+        PackageFilter(autoload: autoload, extensions: extensions, skills: skills, prompts: prompts, themes: themes)
     }
 }
 
@@ -275,16 +313,11 @@ public final class DefaultPackageManager: PackageManager {
     private static let gitCredentialsHint = "git cannot ask for a password or passphrase while pi runs. Set up a git credential helper or an ssh agent, or install the package once from the shell with `pi install <source>`."
     private static let gitPromptFailure = try! NSRegularExpression(pattern: "terminal prompts disabled|could not read (Username|Password)|Permission denied \\(publickey|Host key verification failed|passphrase", options: .caseInsensitive)
     private struct State: Sendable {
-        var globalNpmRoot: String?
+        var npmRoots: [[String]: String] = [:]
         var progressCallback: ProgressCallback?
     }
     private let state = LockedState(State())
     private let commandRunnerOverride = LockedState<(@Sendable (String, [String], String) async throws -> ExecResult)?>(nil)
-
-    private var globalNpmRoot: String? {
-        get { state.withLock { $0.globalNpmRoot } }
-        set { state.withLock { $0.globalNpmRoot = newValue } }
-    }
 
     private var progressCallback: ProgressCallback? {
         get { state.withLock { $0.progressCallback } }
@@ -309,6 +342,7 @@ public final class DefaultPackageManager: PackageManager {
     }
 
     func setCommandRunnerForTests(_ runner: (@Sendable (String, [String], String) async throws -> ExecResult)?) {
+        state.withLock { $0.npmRoots.removeAll() }
         commandRunnerOverride.withLock { state in
             state = runner
         }
@@ -336,11 +370,11 @@ public final class DefaultPackageManager: PackageManager {
         let projectSettings = projectTrusted ? settingsManager.getProjectSettings() : Settings()
 
         var allPackages: [(PackageSource, String)] = []
-        for pkg in globalSettings.packages ?? [] {
-            allPackages.append((pkg, "user"))
-        }
         for pkg in projectSettings.packages ?? [] {
             allPackages.append((pkg, "project"))
+        }
+        for pkg in globalSettings.packages ?? [] {
+            allPackages.append((pkg, "user"))
         }
 
         let packageSources = dedupePackages(allPackages)
@@ -395,7 +429,7 @@ public final class DefaultPackageManager: PackageManager {
         let accumulator = ResourceAccumulator()
         let scope = options.temporary ? "temporary" : (options.local ? "project" : "user")
         let packageSources = sources.filter { !$0.hasPrefix(BUILTIN_PATH_PREFIX) }.map { (PackageSource.simple($0), scope) }
-        let installFailures = try await resolvePackageSources(packageSources, accumulator: accumulator, onMissing: nil, offline: offline || options.offline)
+        let installFailures = try await resolvePackageSources(packageSources, accumulator: accumulator, onMissing: nil, offline: offline || options.offline, localBaseDir: cwd)
         var resolved = accumulator.toResolvedPaths()
         resolved.installFailures = installFailures
         for path in sources where path.hasPrefix(BUILTIN_PATH_PREFIX) {
@@ -456,7 +490,10 @@ public final class DefaultPackageManager: PackageManager {
         let globalSettings = settingsManager.getGlobalSettings()
         let projectSettings = projectTrusted ? settingsManager.getProjectSettings() : Settings()
 
-        let identity = source.map { getPackageIdentity($0) }
+        let identity = source.flatMap { $0.isEmpty ? nil : getPackageIdentity($0) }
+        let userSources = (globalSettings.packages ?? []).map { ($0, "user") }
+        let projectSources = (projectSettings.packages ?? []).map { ($0, "project") }
+        var matched = false
         var checked = 0
         var updated: [String] = []
         var npmResults: [(source: String, message: String)] = []
@@ -464,12 +501,13 @@ public final class DefaultPackageManager: PackageManager {
         var attempted = 0
         var warningCount = 0
 
-        for pkg in globalSettings.packages ?? [] {
-            let sourceStr = packageSourceString(pkg)
-            if let identity, getPackageIdentity(sourceStr) != identity {
-                continue
-            }
-            let result = try await updateSource(source: sourceStr, scope: "user")
+        for (pkg, scope) in userSources + projectSources {
+            let sourceStr = pkg.source
+            if let identity, getPackageIdentity(sourceStr, scope: scope) != identity { continue }
+            matched = true
+            if findAutoloadDeltaBase(pkg, scope: scope, sources: userSources) != nil { continue }
+
+            let result = try await updateSource(source: sourceStr, scope: scope)
             checked += result.checked ? 1 : 0
             attempted += result.attempted ? 1 : 0
             warningCount += result.warned ? 1 : 0
@@ -478,19 +516,19 @@ public final class DefaultPackageManager: PackageManager {
                 else { gitResults.append((sourceStr, message)) }
             }
         }
-        for pkg in projectSettings.packages ?? [] {
-            let sourceStr = packageSourceString(pkg)
-            if let identity, getPackageIdentity(sourceStr) != identity {
-                continue
+        if let source, !source.isEmpty, !matched {
+            let input = source.trimmingCharacters(in: .whitespacesAndNewlines)
+            let suggestion = (userSources + projectSources).first { entry in
+                switch parseSource(entry.0.source) {
+                case .npm(let npm): return input == npm.name || input == npm.spec
+                case .git(let git):
+                    let name = "\(git.host)/\(git.path)"
+                    return input == name || git.ref.map { input == "\(name)@\($0)" } == true
+                case .local: return false
+                }
             }
-            let result = try await updateSource(source: sourceStr, scope: "project")
-            checked += result.checked ? 1 : 0
-            attempted += result.attempted ? 1 : 0
-            warningCount += result.warned ? 1 : 0
-            if let message = result.updated {
-                if case .npm = parseSource(sourceStr) { npmResults.append((sourceStr, message)) }
-                else { gitResults.append((sourceStr, message)) }
-            }
+            let hint = suggestion.map { ". Did you mean \($0.0.source)?" } ?? ""
+            throw PackageManagerError.missing("No matching package found for \(source)\(hint)")
         }
         // v1.5.2 C-TB: 342514bdf, package-manager.ts:1259-1282.
         for entry in npmResults + gitResults {
@@ -500,26 +538,102 @@ public final class DefaultPackageManager: PackageManager {
         return PackageUpdateSummary(checked: checked, updated: updated, skippedOffline: false, attempted: attempted, warningCount: warningCount, source: source)
     }
 
+    /// Check installed packages without changing their files or settings.
+    public func checkForAvailableUpdates() async -> [PackageUpdate] {
+        guard !offline else { return [] }
+        let project = projectTrusted ? settingsManager.getProjectSettings().packages ?? [] : []
+        let user = settingsManager.getGlobalSettings().packages ?? []
+        let packages = dedupePackages(project.map { ($0, "project") } + user.map { ($0, "user") })
+        let candidates = packages.filter { pkg, scope in
+            scope != "temporary" && findAutoloadDeltaBase(pkg, scope: scope, sources: packages) == nil
+        }
+
+        return await withTaskGroup(of: (Int, PackageUpdate?).self) { group in
+            var updates = [PackageUpdate?](repeating: nil, count: candidates.count)
+            for (index, candidate) in candidates.enumerated() {
+                if index >= 4, let (finished, update) = await group.next() {
+                    updates[finished] = update
+                }
+                group.addTask {
+                    (index, await self.availableUpdate(source: candidate.0.source, scope: candidate.1))
+                }
+            }
+            for await (index, update) in group { updates[index] = update }
+            return updates.compactMap { $0 }
+        }
+    }
+
+    private func availableUpdate(source: String, scope: String) async -> PackageUpdate? {
+        switch parseSource(source) {
+        case .npm(let npm):
+            guard !npm.pinned else { return nil }
+            let path = await installedNpmPath(npm, scope: scope)
+            guard let version = getInstalledNpmVersion(installedPath: path),
+                  let latest = try? await getLatestNpmVersion(packageName: npm.spec),
+                  packageVersionIsNewer(latest, than: version) == true else { return nil }
+            return PackageUpdate(source: source, displayName: npm.name, type: .npm, scope: scope)
+        case .git(let git):
+            let path = getGitInstallPath(git, scope: scope)
+            guard !git.pinned, FileManager.default.fileExists(atPath: path),
+                  await gitHasAvailableUpdate(at: path) else { return nil }
+            return PackageUpdate(source: source, displayName: "\(git.host)/\(git.path)", type: .git, scope: scope)
+        case .local:
+            return nil
+        }
+    }
+
+    private func gitHasAvailableUpdate(at path: String) async -> Bool {
+        func query(_ args: [String]) async throws -> String {
+            let result = try await runCommand("git", args, cwd: path, query: true)
+            guard result.code == 0 else { throw PackageManagerError.commandFailed("git query failed") }
+            return result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        func remoteHead(_ ref: String) async throws -> String? {
+            let output = try await query(["ls-remote", "origin", ref])
+            for line in output.split(whereSeparator: \.isNewline) {
+                let parts = line.split(whereSeparator: \.isWhitespace)
+                if parts.count == 2, parts[1] == Substring(ref), parts[0].count == 40,
+                   parts[0].allSatisfy(\.isHexDigit) { return String(parts[0]) }
+            }
+            return nil
+        }
+
+        do {
+            let local = try await query(["rev-parse", "HEAD"])
+            guard !local.isEmpty else { return false }
+            if let upstream = try? await query(["rev-parse", "--abbrev-ref", "@{upstream}"]),
+               upstream.hasPrefix("origin/"), upstream.count > "origin/".count,
+               let remote = try await remoteHead("refs/heads/" + upstream.dropFirst("origin/".count)) {
+                return remote != local
+            }
+            guard let remote = try await remoteHead("HEAD") else { return false }
+            return remote != local
+        } catch {
+            return false
+        }
+    }
+
     private func updateSource(source: String, scope: String) async throws -> (checked: Bool, updated: String?, attempted: Bool, warned: Bool) {
         let parsed = parseSource(source)
         switch parsed {
         case .npm(let npm):
             if npm.pinned { return (false, nil, false, false) }
-            let installedPath = getNpmInstallPath(npm, scope: scope)
+            let installedPath = await installedNpmPath(npm, scope: scope)
             let installedBefore = getInstalledNpmVersion(installedPath: installedPath)
             var announcedVersion: String?
             if let installed = installedBefore {
                 // A failed lookup preserves the existing explicit-update behavior.
-                announcedVersion = try? await getLatestNpmVersion(packageName: npm.name)
+                announcedVersion = try? await getLatestNpmVersion(packageName: npm.spec)
                 if let announcedVersion,
                    packageVersionIsNewer(announcedVersion, than: installed) == false { return (true, nil, false, false) }
             }
             try await withProgress(action: "update", source: source, message: "Updating \(source)...") {
                 var latestSource = npm
-                latestSource.spec = "\(npm.name)@latest"
+                latestSource.spec = npm.updateSpec
                 try await installNpm(latestSource, scope: scope, temporary: false)
             }
-            let installedAfter = getInstalledNpmVersion(installedPath: installedPath)
+            let installedAfter = getInstalledNpmVersion(installedPath: await installedNpmPath(npm, scope: scope))
             if installedBefore == installedAfter {
                 if let before = installedBefore, let target = announcedVersion {
                     progressCallback?(ProgressEvent(type: "progress", action: "update", source: source,
@@ -561,17 +675,30 @@ public final class DefaultPackageManager: PackageManager {
         _ sources: [(PackageSource, String)],
         accumulator: ResourceAccumulator,
         onMissing: (@Sendable (String) async -> MissingSourceAction)?,
-        offline: Bool
+        offline: Bool,
+        localBaseDir: String? = nil
     ) async throws -> [PackageInstallFailure] {
         var installFailures: [PackageInstallFailure] = []
-        for (pkg, scope) in sources {
-            let sourceStr = pkg.source
+        var deltaBaseSources: Set<String> = []
+        for (pkg, configuredScope) in sources {
+            let base = findAutoloadDeltaBase(pkg, scope: configuredScope, sources: sources)
+            if let base { deltaBaseSources.insert(base.source) }
+            let sourceStr = base?.source ?? pkg.source
+            let scope = base?.scope ?? configuredScope
             let filter = pkg.filter
             let parsed = parseSource(sourceStr)
-            var metadata = PathMetadata(source: sourceStr, scope: scope, origin: "package")
+            var metadata = PathMetadata(source: pkg.source, scope: configuredScope, origin: "package")
 
             if case .local(let local) = parsed {
-                resolveLocalExtensionSource(local, accumulator: accumulator, filter: filter, metadata: &metadata)
+                let baseDir = localBaseDir ?? getBaseDirForScope(scope)
+                var path = resolvePathFromBase(local.path, baseDir: baseDir)
+                // Older user settings can contain a bare name relative to the working directory.
+                if projectTrusted, localBaseDir == nil, configuredScope == "user", case .simple = pkg,
+                   !deltaBaseSources.contains(sourceStr), !isLocalPathLike(local.path), !local.path.contains("/"),
+                   !FileManager.default.fileExists(atPath: path) {
+                    path = resolvePath(local.path)
+                }
+                resolveLocalExtensionSource(path, accumulator: accumulator, filter: filter, metadata: &metadata)
                 continue
             }
 
@@ -603,7 +730,7 @@ public final class DefaultPackageManager: PackageManager {
 
             switch parsed {
             case .npm(let npm):
-                let installedPath = getNpmInstallPath(npm, scope: scope)
+                var installedPath = await installedNpmPath(npm, scope: scope)
                 let installed = FileManager.default.fileExists(atPath: installedPath)
                 let needsInstall: Bool
                 if installed {
@@ -618,13 +745,14 @@ public final class DefaultPackageManager: PackageManager {
                 if installed && !needsInstall && scope == "temporary" && !npm.pinned && !offline,
                    (try? await npmNeedsUpdate(npm, installedPath: installedPath)) == true {
                     var latestSource = npm
-                    latestSource.spec = "\(npm.name)@latest"
+                    latestSource.spec = npm.updateSpec
                     // A failed refresh keeps the cached temporary extension.
                     try? await installNpm(latestSource, scope: scope, temporary: true)
                 }
                 if needsInstall {
                     let installed = try await installMissing()
                     if !installed { continue }
+                    installedPath = await installedNpmPath(npm, scope: scope)
                 }
                 metadata.baseDir = installedPath
                 _ = collectPackageResources(packageRoot: installedPath, accumulator: accumulator, filter: filter, metadata: metadata)
@@ -646,14 +774,11 @@ public final class DefaultPackageManager: PackageManager {
     }
 
     private func resolveLocalExtensionSource(
-        _ source: LocalSource,
+        _ resolved: String,
         accumulator: ResourceAccumulator,
         filter: PackageFilter?,
         metadata: inout PathMetadata
     ) {
-        let resolved = resolvePath(source.path)
-        guard FileManager.default.fileExists(atPath: resolved) else { return }
-
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: resolved, isDirectory: &isDir) else { return }
 
@@ -686,10 +811,10 @@ public final class DefaultPackageManager: PackageManager {
 
     private func npmNeedsUpdate(_ source: NpmSource, installedPath: String) async throws -> Bool {
         guard let installedVersion = getInstalledNpmVersion(installedPath: installedPath) else { return true }
-        if let pinned = parseNpmSpec(source.spec).version {
+        if source.pinned, let pinned = parseNpmSpec(source.spec).version {
             return installedVersion != pinned
         }
-        guard let latest = try await getLatestNpmVersion(packageName: source.name) else { return false }
+        guard let latest = try await getLatestNpmVersion(packageName: source.spec) else { return false }
         return packageVersionIsNewer(latest, than: installedVersion) ?? false
     }
 
@@ -703,16 +828,19 @@ public final class DefaultPackageManager: PackageManager {
     }
 
     private func getLatestNpmVersion(packageName: String) async throws -> String? {
-        #if canImport(UIKit)
-        return nil
-        #else
-        let result = try await runCommand("npm", ["view", packageName, "version"], cwd: cwd)
-        if result.code != 0 {
-            return nil
+        let (command, prefix) = resolvedNpmCommand()
+        let result = try await runCommand(command, prefix + ["view", packageName, "version", "--json"], cwd: cwd, query: true)
+        guard result.code == 0 else { return nil }
+        let output = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        let decoder = JSONDecoder()
+        let data = Data(output.utf8)
+        if let versions = try? decoder.decode([String].self, from: data) {
+            // npm view selects the versions that match the requested spec.
+            return versions.filter { parsePackageVersion($0) != nil }
+                .max { packageVersionIsNewer($1, than: $0) == true }
         }
-        let text = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
-        #endif
+        let version = (try? decoder.decode(String.self, from: data)) ?? output
+        return parsePackageVersion(version) != nil ? version : nil
     }
 
     private func parseNpmSpec(_ spec: String) -> (name: String, version: String?) {
@@ -730,7 +858,8 @@ public final class DefaultPackageManager: PackageManager {
     /// `["pnpm"]`, etc.) and split into `(executable, prefixArgs)`. Falls back to `("npm", [])`
     /// when settings.npmCommand is unset.
     private func resolvedNpmCommand() -> (executable: String, prefixArgs: [String]) {
-        guard let cmd = settingsManager.getNpmCommand(), let head = cmd.first else {
+        let command = projectTrusted ? settingsManager.getNpmCommand() : settingsManager.getGlobalSettings().npmCommand
+        guard let cmd = command, let head = cmd.first else {
             return ("npm", [])
         }
         return (head, Array(cmd.dropFirst()))
@@ -773,7 +902,7 @@ public final class DefaultPackageManager: PackageManager {
         let (npmExe, npmPrefix) = resolvedNpmCommand()
         let npmFlags = URL(fileURLWithPath: npmPrefix.last ?? npmExe).lastPathComponent == "npm"
             ? ["--no-audit", "--no-fund"] : []
-        if scope == "user" && !temporary {
+        if scope == "user", !temporary, await usesLegacyNpmInstall(source) {
             _ = try await runCommand(npmExe, npmPrefix + ["install", "-g", source.spec] + npmFlags, cwd: cwd)
             return
         }
@@ -791,7 +920,7 @@ public final class DefaultPackageManager: PackageManager {
         let (npmExe, npmPrefix) = resolvedNpmCommand()
         let npmFlags = URL(fileURLWithPath: npmPrefix.last ?? npmExe).lastPathComponent == "npm"
             ? ["--no-audit", "--no-fund"] : []
-        if scope == "user" {
+        if scope == "user", await usesLegacyNpmInstall(source) {
             _ = try await runCommand(npmExe, npmPrefix + ["uninstall", "-g", source.name] + npmFlags, cwd: cwd)
             return
         }
@@ -954,36 +1083,58 @@ public final class DefaultPackageManager: PackageManager {
         if scope == "project" {
             return URL(fileURLWithPath: cwd).appendingPathComponent(CONFIG_DIR_NAME).appendingPathComponent("npm").path
         }
-        return (getGlobalNpmRoot() as NSString).deletingLastPathComponent
+        return URL(fileURLWithPath: agentDir).appendingPathComponent("npm").path
     }
 
-    private func getGlobalNpmRoot() -> String {
-        if let globalNpmRoot { return globalNpmRoot }
-        #if canImport(UIKit)
-        let fallback = URL(fileURLWithPath: agentDir).appendingPathComponent("npm").path
-        globalNpmRoot = fallback
-        return fallback
-        #else
-        let result = runCommandSync("npm", ["root", "-g"])
-        globalNpmRoot = result.trimmingCharacters(in: .whitespacesAndNewlines)
-        return globalNpmRoot ?? ""
-        #endif
+    private func managedNpmPath(_ source: NpmSource, scope: String) -> String {
+        let root = getNpmInstallRoot(scope: scope, temporary: scope == "temporary")
+        return URL(fileURLWithPath: root).appendingPathComponent("node_modules").appendingPathComponent(source.name).path
+    }
+
+    private func usesLegacyNpmInstall(_ source: NpmSource) async -> Bool {
+        await installedNpmPath(source, scope: "user") != managedNpmPath(source, scope: "user")
+    }
+
+    private func cacheNpmRoot(_ output: String?, command: [String]) -> String? {
+        guard let root = output?.trimmingCharacters(in: .whitespacesAndNewlines), root.hasPrefix("/") else { return nil }
+        state.withLock { $0.npmRoots[command] = root }
+        return root
+    }
+
+    private func legacyNpmPath(_ source: NpmSource, root: String?) -> String? {
+        guard let root else { return nil }
+        let path = URL(fileURLWithPath: root).appendingPathComponent(source.name).path
+        return FileManager.default.fileExists(atPath: path) ? path : nil
     }
 
     private func getNpmInstallPath(_ source: NpmSource, scope: String) -> String {
-        if scope == "temporary" {
-            return URL(fileURLWithPath: getTemporaryDir(prefix: "npm", suffix: nil))
-                .appendingPathComponent("node_modules")
-                .appendingPathComponent(source.name).path
+        let managed = managedNpmPath(source, scope: scope)
+        guard scope == "user", !FileManager.default.fileExists(atPath: managed) else { return managed }
+        #if canImport(UIKit)
+        let root = getNpmInstallRoot(scope: scope, temporary: false)
+        #else
+        let (command, prefix) = resolvedNpmCommand()
+        let key = [command] + prefix
+        let root = state.withLock { $0.npmRoots[key] } ?? cacheNpmRoot(runCommandSync(command, prefix + ["root", "-g"]), command: key)
+        #endif
+        return legacyNpmPath(source, root: root) ?? managed
+    }
+
+    private func installedNpmPath(_ source: NpmSource, scope: String) async -> String {
+        let managed = managedNpmPath(source, scope: scope)
+        guard scope == "user", !FileManager.default.fileExists(atPath: managed) else { return managed }
+        #if canImport(UIKit)
+        return getNpmInstallPath(source, scope: scope)
+        #else
+        let (command, prefix) = resolvedNpmCommand()
+        let key = [command] + prefix
+        var root = state.withLock { $0.npmRoots[key] }
+        if root == nil {
+            let result = try? await runCommand(command, prefix + ["root", "-g"], cwd: cwd, query: true)
+            root = cacheNpmRoot(result?.code == 0 ? result?.stdout : nil, command: key)
         }
-        if scope == "project" {
-            return URL(fileURLWithPath: cwd)
-                .appendingPathComponent(CONFIG_DIR_NAME)
-                .appendingPathComponent("npm")
-                .appendingPathComponent("node_modules")
-                .appendingPathComponent(source.name).path
-        }
-        return URL(fileURLWithPath: getGlobalNpmRoot()).appendingPathComponent(source.name).path
+        return legacyNpmPath(source, root: root) ?? managed
+        #endif
     }
 
     private func getGitInstallPath(_ source: GitSource, scope: String) -> String {
@@ -1094,8 +1245,15 @@ public final class DefaultPackageManager: PackageManager {
         if let filter {
             for resourceType in ResourceType.allCases {
                 let patterns = filter.patterns(for: resourceType)
-                if patterns != nil {
-                    applyPackageFilter(packageRoot: packageRoot, userPatterns: patterns ?? [], resourceType: resourceType, accumulator: accumulator, metadata: metadata)
+                if filter.autoload == false {
+                    guard let patterns, !patterns.isEmpty else { continue }
+                    let files = collectManifestFiles(packageRoot: packageRoot, resourceType: resourceType).allFiles
+                    let overrides = applyAutoloadDisabledPatterns(allPaths: files, patterns: patterns, baseDir: packageRoot)
+                    for (path, enabled) in overrides {
+                        accumulator.add(resourceType: resourceType, path: path, metadata: metadata, enabled: enabled)
+                    }
+                } else if let patterns {
+                    applyPackageFilter(packageRoot: packageRoot, userPatterns: patterns, resourceType: resourceType, accumulator: accumulator, metadata: metadata)
                 } else {
                     collectDefaultResources(packageRoot: packageRoot, resourceType: resourceType, accumulator: accumulator, metadata: metadata)
                 }
@@ -1382,7 +1540,8 @@ public final class DefaultPackageManager: PackageManager {
         if source.hasPrefix("npm:") {
             let spec = String(source.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
             let parsed = parseNpmSpec(spec)
-            return .npm(NpmSource(spec: spec, name: parsed.name, pinned: parsed.version != nil))
+            let pinned = parsed.version.flatMap(parsePackageVersion) != nil
+            return .npm(NpmSource(spec: spec, name: parsed.name, pinned: pinned))
         }
 
         if isLocalPathLike(source) {
@@ -1510,16 +1669,9 @@ public final class DefaultPackageManager: PackageManager {
         return (repo: url, ref: nil)
     }
 
-    func getPackageIdentity(_ source: String) -> String {
-        let parsed = parseSource(source)
-        switch parsed {
-        case .npm(let npm):
-            return "npm:\(npm.name)"
-        case .git(let git):
-            return "git:\(git.host)/\(git.path)"
-        case .local(let local):
-            return "local:\(resolvePath(local.path))"
-        }
+    func getPackageIdentity(_ source: String, scope: String? = nil) -> String {
+        if let scope { return getSourceMatchKeyForSettings(source, scope: scope) }
+        return getSourceMatchKeyForInput(source)
     }
 
     public func addSourceToSettings(_ source: String, local: Bool) -> Bool {
@@ -1644,23 +1796,39 @@ public final class DefaultPackageManager: PackageManager {
     }
 
     private func dedupePackages(_ packages: [(PackageSource, String)]) -> [(PackageSource, String)] {
-        var seen: [String: (PackageSource, String)] = [:]
-        for entry in packages {
-            let identity = getPackageIdentity(entry.0.source)
-            if let existing = seen[identity] {
-                if entry.1 == "project" && existing.1 == "user" {
-                    seen[identity] = entry
+        var result: [(PackageSource, String)] = []
+        var indices: [String: Int] = [:]
+        for (pkg, scope) in packages {
+            let identity = getPackageIdentity(pkg.source, scope: scope)
+            if let index = indices[identity] {
+                let existing = result[index]
+                if existing.1 == "project", scope == "user", existing.0.filter?.autoload == false {
+                    result.append((pkg, scope))
+                } else if scope == "project" {
+                    result[index] = (pkg, scope)
                 }
             } else {
-                seen[identity] = entry
+                indices[identity] = result.count
+                result.append((pkg, scope))
             }
         }
-        return Array(seen.values)
+        return result
+    }
+
+    private func findAutoloadDeltaBase(
+        _ pkg: PackageSource, scope: String, sources: [(PackageSource, String)]
+    ) -> (source: String, scope: String)? {
+        guard scope == "project", pkg.filter?.autoload == false else { return nil }
+        let identity = getPackageIdentity(pkg.source, scope: scope)
+        guard let (base, scope) = sources.first(where: {
+            $0.1 == "user" && getPackageIdentity($0.0.source, scope: $0.1) == identity
+        }) else { return nil }
+        return (base.source, scope)
     }
 
     // MARK: - Helpers
 
-    private func runCommand(_ command: String, _ args: [String], cwd: String) async throws -> ExecResult {
+    private func runCommand(_ command: String, _ args: [String], cwd: String, query: Bool = false) async throws -> ExecResult {
         if let override = commandRunnerOverride.withLock({ $0 }) {
             return try await override(command, args, cwd)
         }
@@ -1668,14 +1836,14 @@ public final class DefaultPackageManager: PackageManager {
         throw PackageManagerError.unsupported("Command execution not available")
         #else
         let result: ExecResult
-        if commandOutput == .capture {
+        if query || commandOutput == .capture {
             var environment = commandEnvironment ?? ProcessInfo.processInfo.environment
             environment["GIT_TERMINAL_PROMPT"] = "0"
             if environment["GIT_SSH_COMMAND"] == nil {
                 environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
             }
             result = try await execCommand(command, args, cwd, ExecOptions(
-                environment: environment, combinedOutputTailCharacters: 8_000,
+                timeout: query ? 10 : nil, environment: environment, combinedOutputTailCharacters: 8_000,
                 postExitPipeIdleGrace: 0.1, ignoreStdin: true))
         } else {
             result = try await execCommand(command, args, cwd,
@@ -1854,6 +2022,8 @@ struct NpmSource {
     var spec: String
     var name: String
     var pinned: Bool
+
+    var updateSpec: String { spec == name ? "\(name)@latest" : spec }
 }
 
 struct GitSource {
@@ -2286,12 +2456,23 @@ private func collectResourceFiles(dir: String, resourceType: ResourceType) -> [S
     }
 }
 
+private func resourcePathRelativeToBase(_ path: String, baseDir: String) -> String {
+    let prefix = baseDir.hasSuffix("/") ? baseDir : baseDir + "/"
+    if path.hasPrefix(prefix) { return toPosixPath(String(path.dropFirst(prefix.count))) }
+    // Directory enumeration can return the real path of a symlinked package root.
+    let root = resolveRealPath(baseDir)
+    let realPrefix = root.hasSuffix("/") ? root : root + "/"
+    let realPath = resolveRealPath(path)
+    if realPath.hasPrefix(realPrefix) { return toPosixPath(String(realPath.dropFirst(realPrefix.count))) }
+    return toPosixPath(path)
+}
+
 private func matchesAnyPattern(filePath: String, patterns: [String], baseDir: String) -> Bool {
-    let rel = toPosixPath(URL(fileURLWithPath: filePath).path.replacingOccurrences(of: baseDir + "/", with: ""))
+    let rel = resourcePathRelativeToBase(filePath, baseDir: baseDir)
     let name = URL(fileURLWithPath: filePath).lastPathComponent
     let isSkillFile = name == "SKILL.md"
     let parentDir = isSkillFile ? URL(fileURLWithPath: filePath).deletingLastPathComponent().path : nil
-    let parentRel = isSkillFile ? toPosixPath(URL(fileURLWithPath: parentDir!).path.replacingOccurrences(of: baseDir + "/", with: "")) : nil
+    let parentRel = parentDir.map { resourcePathRelativeToBase($0, baseDir: baseDir) }
     let parentName = isSkillFile ? URL(fileURLWithPath: parentDir!).lastPathComponent : nil
 
     return patterns.contains { rawPattern in
@@ -2320,11 +2501,11 @@ private func normalizeExactPattern(_ pattern: String) -> String {
 
 private func matchesAnyExactPattern(filePath: String, patterns: [String], baseDir: String) -> Bool {
     guard !patterns.isEmpty else { return false }
-    let rel = toPosixPath(URL(fileURLWithPath: filePath).path.replacingOccurrences(of: baseDir + "/", with: ""))
+    let rel = resourcePathRelativeToBase(filePath, baseDir: baseDir)
     let name = URL(fileURLWithPath: filePath).lastPathComponent
     let isSkillFile = name == "SKILL.md"
     let parentDir = isSkillFile ? URL(fileURLWithPath: filePath).deletingLastPathComponent().path : nil
-    let parentRel = isSkillFile ? toPosixPath(URL(fileURLWithPath: parentDir!).path.replacingOccurrences(of: baseDir + "/", with: "")) : nil
+    let parentRel = parentDir.map { resourcePathRelativeToBase($0, baseDir: baseDir) }
 
     return patterns.contains { pattern in
         let normalized = normalizeExactPattern(pattern)
@@ -2341,7 +2522,7 @@ func resolveBuiltinExtension(path: String, globalEntries: [String], projectEntri
                              globalBaseDir: String, projectBaseDir: String) -> ResolvedResource {
     let projectEnabled = applyAutoloadDisabledPatterns(
         allPaths: [path], patterns: getOverridePatterns(projectEntries), baseDir: projectBaseDir
-    )[path]
+    ).first?.enabled
     return ResolvedResource(path: path,
         enabled: projectEnabled ?? isEnabledByOverrides(filePath: path,
             patterns: globalEntries, baseDir: globalBaseDir),
@@ -2352,17 +2533,26 @@ private func getOverridePatterns(_ entries: [String]) -> [String] {
     entries.filter { $0.hasPrefix("!") || $0.hasPrefix("+") || $0.hasPrefix("-") }
 }
 
-private func applyAutoloadDisabledPatterns(allPaths: [String], patterns: [String], baseDir: String) -> [String: Bool] {
-    var result: [String: Bool] = [:]
+private func applyAutoloadDisabledPatterns(
+    allPaths: [String], patterns: [String], baseDir: String
+) -> [(path: String, enabled: Bool)] {
+    var result: [(path: String, enabled: Bool)] = []
+    var indices: [String: Int] = [:]
     for pattern in patterns {
-        let target = String(pattern.dropFirst())
-        let enabled = pattern.hasPrefix("+")
         let exact = pattern.hasPrefix("+") || pattern.hasPrefix("-")
+        let target = exact || pattern.hasPrefix("!") ? String(pattern.dropFirst()) : pattern
+        let enabled = !pattern.hasPrefix("-") && !pattern.hasPrefix("!")
         for path in allPaths {
             let matches = exact
                 ? matchesAnyExactPattern(filePath: path, patterns: [target], baseDir: baseDir)
                 : matchesAnyPattern(filePath: path, patterns: [target], baseDir: baseDir)
-            if matches { result[path] = enabled }
+            guard matches else { continue }
+            if let index = indices[path] {
+                result[index].enabled = enabled
+            } else {
+                indices[path] = result.count
+                result.append((path, enabled))
+            }
         }
     }
     return result
@@ -2461,27 +2651,28 @@ private extension PackageFilter {
     }
 }
 
+private func parsePackageVersion(_ version: String) -> (core: [String], prerelease: [String])? {
+    let value = version.hasPrefix("v") ? String(version.dropFirst()) : version
+    let withoutBuild = value.split(separator: "+", maxSplits: 1, omittingEmptySubsequences: false)
+    let components = withoutBuild[0].split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+    let core = components[0].split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+    func numeric(_ value: String) -> Bool {
+        !value.isEmpty && value.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+    guard core.count == 3, core.allSatisfy({ numeric($0) && ($0 == "0" || !$0.hasPrefix("0")) }) else { return nil }
+    let prerelease = components.count == 2 ? components[1].split(separator: ".", omittingEmptySubsequences: false).map(String.init) : []
+    guard prerelease.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } && (!numeric($0) || $0 == "0" || !$0.hasPrefix("0")) }) else { return nil }
+    if withoutBuild.count == 2 {
+        let identifiers = withoutBuild[1].split(separator: ".", omittingEmptySubsequences: false)
+        guard identifiers.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } }) else { return nil }
+    }
+    return (core, prerelease)
+}
+
 /// Compare semantic versions, including prereleases; build metadata has no precedence.
 /// Invalid versions return nil so the caller can retain its lookup-failure behavior.
 func packageVersionIsNewer(_ target: String, than installed: String) -> Bool? {
-    func parse(_ version: String) -> (core: [String], prerelease: [String])? {
-        let value = version.hasPrefix("v") ? String(version.dropFirst()) : version
-        let withoutBuild = value.split(separator: "+", maxSplits: 1, omittingEmptySubsequences: false)
-        let components = withoutBuild[0].split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
-        let core = components[0].split(separator: ".", omittingEmptySubsequences: false).map(String.init)
-        func numeric(_ value: String) -> Bool {
-            !value.isEmpty && value.allSatisfy { $0.isASCII && $0.isNumber }
-        }
-        guard core.count == 3, core.allSatisfy({ numeric($0) && ($0 == "0" || !$0.hasPrefix("0")) }) else { return nil }
-        let prerelease = components.count == 2 ? components[1].split(separator: ".", omittingEmptySubsequences: false).map(String.init) : []
-        guard prerelease.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } && (!numeric($0) || $0 == "0" || !$0.hasPrefix("0")) }) else { return nil }
-        if withoutBuild.count == 2 {
-            let identifiers = withoutBuild[1].split(separator: ".", omittingEmptySubsequences: false)
-            guard identifiers.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } }) else { return nil }
-        }
-        return (core, prerelease)
-    }
-    guard let lhs = parse(target), let rhs = parse(installed) else { return nil }
+    guard let lhs = parsePackageVersion(target), let rhs = parsePackageVersion(installed) else { return nil }
     func numericCompare(_ lhs: String, _ rhs: String) -> Bool {
         lhs.count == rhs.count ? lhs > rhs : lhs.count > rhs.count
     }

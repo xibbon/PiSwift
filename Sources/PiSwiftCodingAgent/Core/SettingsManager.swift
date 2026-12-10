@@ -2043,6 +2043,7 @@ public final class SettingsManager: Sendable {
         if let dict = value as? [String: Any], let source = dict["source"] as? String {
             return .filtered(PackageFilterSource(
                 source: source,
+                autoload: jsonBoolean(dict["autoload"]),
                 extensions: dict["extensions"] as? [String],
                 skills: dict["skills"] as? [String],
                 prompts: dict["prompts"] as? [String],
@@ -2368,6 +2369,7 @@ public final class SettingsManager: Sendable {
                 return value
             case .filtered(let value):
                 var dict: [String: Any] = ["source": value.source]
+                if let autoload = value.autoload { dict["autoload"] = autoload }
                 if let extensions = value.extensions { dict["extensions"] = extensions }
                 if let skills = value.skills { dict["skills"] = skills }
                 if let prompts = value.prompts { dict["prompts"] = prompts }

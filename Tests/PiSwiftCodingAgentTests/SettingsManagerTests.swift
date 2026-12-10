@@ -420,6 +420,54 @@ import PiSwiftAI
     }
 }
 
+@Test(arguments: [false, true])
+func settingsPackageAutoloadRoundTrip(project: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = project ? root.appendingPathComponent(CONFIG_DIR_NAME) : root
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let path = directory.appendingPathComponent("settings.json")
+    let initial = """
+    {"packages":[
+        "npm:simple",
+        {"source":"npm:default","skills":[]},
+        {"source":"npm:enabled","autoload":true,"prompts":["one.md"]},
+        {"source":"npm:disabled","autoload":false},
+        {"source":"npm:numeric","autoload":0}
+    ]}
+    """
+    try Data(initial.utf8).write(to: path)
+    let manager = SettingsManager.create(root.path, root.path)
+    let expected: [PackageSource] = [
+        .simple("npm:simple"),
+        .filtered(.init(source: "npm:default", skills: [])),
+        .filtered(.init(source: "npm:enabled", autoload: true, prompts: ["one.md"])),
+        .filtered(.init(source: "npm:disabled", autoload: false)),
+        .filtered(.init(source: "npm:numeric"))
+    ]
+    let packages = manager.getPackages()
+    #expect(packages == expected)
+    #expect(packages.map { $0.filter?.autoload } == [nil, nil, true, false, nil])
+
+    let updated = packages + [.simple("npm:new")]
+    if project {
+        manager.setProjectPackages(updated)
+    } else {
+        manager.setPackages(updated)
+    }
+    await manager.flush()
+    let data = try Data(contentsOf: path)
+    let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let entries = try #require(json["packages"] as? [Any])
+    let objects = entries.compactMap { $0 as? [String: Any] }
+    let explicit = objects.filter { $0["autoload"] != nil }
+    #expect(explicit.compactMap { $0["source"] as? String } == ["npm:enabled", "npm:disabled"])
+    await manager.reload()
+    #expect(manager.getPackages() == expected + [.simple("npm:new")])
+    #expect(manager.drainErrors().isEmpty)
+}
+
 @Test func settingsPreservesEnableModelsOnThinkingLevelChange() throws {
     let tempDir = FileManager.default.temporaryDirectory
         .appendingPathComponent("pi-settings-models-\(UUID().uuidString)")

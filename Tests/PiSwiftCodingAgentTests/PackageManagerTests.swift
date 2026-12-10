@@ -873,3 +873,309 @@ func c1cPackageFiltersExpandTilde(_ resourceType: String) async throws {
     let path = fixture.packageManager.getInstalledPath("npm:nonexistent", scope: "user")
     #expect(path == nil)
 }
+
+// MARK: - Configured package filters and update checks
+
+private func samePackagePath(_ lhs: String, _ rhs: String) -> Bool {
+    URL(fileURLWithPath: lhs).resolvingSymlinksInPath().path == URL(fileURLWithPath: rhs).resolvingSymlinksInPath().path
+}
+
+// Upstream: should resolve autoload-disabled project package entries as deltas over global packages.
+@Test(.processEnvironment, .timeLimit(.minutes(1)), arguments: [
+    ("npm:pi-tools", "npm:pi-tools", "npm/node_modules/pi-tools"),
+    ("npm:pi-tools@1.0.0", "npm:pi-tools", "npm/node_modules/pi-tools"),
+    ("git:github.com/example/pi-tools@v1", "https://github.com/example/pi-tools.git", "git/github.com/example/pi-tools"),
+    ("./pi-tools", "../agent/pi-tools", "pi-tools"),
+])
+func projectFilterUsesUserPackage(user: String, project: String, directory: String) async throws {
+    let fixture = try PackageManagerTestFixture()
+    _ = try fixture.createDir(".pi")
+    _ = try fixture.writeAgentFile("\(directory)/package.json", content: #"{"version":"1.0.0"}"#)
+    let foo = try fixture.writeAgentFile("\(directory)/extensions/foo.ts", content: "")
+    let bar = try fixture.writeAgentFile("\(directory)/extensions/bar.ts", content: "")
+    fixture.settingsManager.setPackages([.simple(user)])
+    fixture.settingsManager.setProjectPackages([
+        .filtered(.init(source: project, autoload: false, extensions: ["-extensions/foo.ts"])),
+    ])
+    let recorder = CommandRecorder()
+    fixture.packageManager.setCommandRunnerForTests { command, args, cwd in
+        recorder.append(command: command, args: args, cwd: cwd)
+        throw TestCommandError.unavailable
+    }
+
+    let result = try await fixture.packageManager.resolve()
+    #expect(result.installFailures.isEmpty)
+    #expect(recorder.calls.isEmpty)
+    #expect(result.extensions.count == 2)
+    let overridden = try #require(result.extensions.first { samePackagePath($0.path, foo) })
+    #expect(!overridden.enabled)
+    #expect(overridden.metadata.scope == "project")
+    #expect(overridden.metadata.source == project)
+    let inherited = try #require(result.extensions.first { samePackagePath($0.path, bar) })
+    #expect(inherited.enabled)
+    #expect(inherited.metadata.scope == "user")
+    #expect(inherited.metadata.source == user)
+}
+
+// Upstream: should resolve autoload-disabled package entries as positive-only without a global package.
+@Test(.processEnvironment, .timeLimit(.minutes(1))) func relativeSourcesUseTheirOwnSettingsDirectories() async throws {
+    let fixture = try PackageManagerTestFixture()
+    let user = try fixture.writeAgentFile("tools/extensions/user.ts", content: "")
+    let selected = try fixture.writeFile(".pi/tools/extensions/selected.ts", content: "")
+    _ = try fixture.writeFile(".pi/tools/extensions/other.ts", content: "")
+    _ = try fixture.writeFile(".pi/tools/skills/foo/SKILL.md", content: "# Foo")
+    fixture.settingsManager.setPackages([.simple("./tools")])
+    fixture.settingsManager.setProjectPackages([
+        .filtered(.init(source: "./tools", autoload: false, extensions: ["+extensions/selected.ts"])),
+    ])
+
+    let result = try await fixture.packageManager.resolve()
+    #expect(result.extensions.count == 2)
+    #expect(result.extensions.contains { samePackagePath($0.path, user) && $0.enabled && $0.metadata.scope == "user" })
+    #expect(result.extensions.contains { samePackagePath($0.path, selected) && $0.enabled && $0.metadata.scope == "project" })
+    #expect(result.skills.isEmpty)
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1)), arguments: [nil, true] as [Bool?])
+func ordinaryProjectPackageOverridesUserPackage(autoload: Bool?) async throws {
+    let fixture = try PackageManagerTestFixture()
+    let source = "git:github.com/example/pi-tools"
+    _ = try fixture.writeAgentFile("git/github.com/example/pi-tools/extensions/user.ts", content: "")
+    let project = try fixture.writeFile(".pi/git/github.com/example/pi-tools/extensions/project.ts", content: "")
+    fixture.settingsManager.setPackages([.simple(source)])
+    fixture.settingsManager.setProjectPackages([.filtered(.init(source: source, autoload: autoload))])
+
+    let result = try await fixture.packageManager.resolve()
+    #expect(result.extensions.count == 1)
+    let selected = try #require(result.extensions.first)
+    #expect(samePackagePath(selected.path, project))
+    #expect(result.extensions.first?.metadata.scope == "project")
+    #expect(result.extensions.first?.enabled == true)
+}
+
+// Upstream: should not install or check autoload-disabled project deltas over user packages.
+@Test(.processEnvironment, .timeLimit(.minutes(1))) func pinnedUserPackageIgnoresStaleProjectInstall() async throws {
+    let fixture = try PackageManagerTestFixture()
+    let manifest = #"{"name":"pi-tools","version":"1.0.0"}"#
+    _ = try fixture.writeAgentFile("npm/node_modules/pi-tools/package.json", content: manifest)
+    fixture.settingsManager.setPackages([.simple("npm:pi-tools@1.0.0")])
+    fixture.settingsManager.setProjectPackages([
+        .filtered(.init(source: "npm:pi-tools", autoload: false, extensions: ["-extensions/foo.ts"])),
+    ])
+    let recorder = CommandRecorder()
+    fixture.packageManager.setCommandRunnerForTests { command, args, cwd in
+        recorder.append(command: command, args: args, cwd: cwd)
+        return ExecResult(stdout: "1.2.3", stderr: "", code: 0, killed: false)
+    }
+
+    try await fixture.packageManager.update(nil)
+    try await fixture.packageManager.update("npm:pi-tools")
+    #expect(!FileManager.default.fileExists(atPath: fixture.tempDir + "/.pi/npm"))
+    let stale = try fixture.writeFile(".pi/npm/node_modules/pi-tools/package.json", content: manifest)
+    let available = await fixture.packageManager.checkForAvailableUpdates()
+    #expect(available.isEmpty)
+    #expect(recorder.calls.isEmpty)
+    #expect(try String(contentsOfFile: stale, encoding: .utf8) == manifest)
+}
+
+// Upstream: should update autoload-disabled project packages without a user package.
+@Test(.processEnvironment, .timeLimit(.minutes(1))) func standaloneProjectPackageUpdatesInProjectScope() async throws {
+    let fixture = try PackageManagerTestFixture()
+    fixture.settingsManager.setProjectPackages([.filtered(.init(source: "npm:pi-tools", autoload: false))])
+    let recorder = CommandRecorder()
+    fixture.packageManager.setCommandRunnerForTests { command, args, cwd in
+        recorder.append(command: command, args: args, cwd: cwd)
+        return ExecResult(stdout: "", stderr: "", code: 0, killed: false)
+    }
+
+    try await fixture.packageManager.update(nil)
+    #expect(recorder.calls.count == 1)
+    let call = try #require(recorder.calls.first)
+    #expect(call.command == "npm")
+    #expect(call.args.contains("install"))
+    #expect(call.args.contains("pi-tools@latest"))
+    let root = URL(fileURLWithPath: fixture.tempDir + "/.pi/npm").resolvingSymlinksInPath().path
+    #expect(call.args.contains(root))
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1)), arguments: [nil, "npm:pi-tools"] as [String?])
+func filteredProjectPackageUpdatesUserInstallOnce(source: String?) async throws {
+    let fixture = try PackageManagerTestFixture()
+    let old = #"{"version":"1.0.0"}"#
+    let new = #"{"version":"1.2.3"}"#
+    let user = try fixture.writeAgentFile("npm/node_modules/pi-tools/package.json", content: old)
+    let stale = try fixture.writeFile(".pi/npm/node_modules/pi-tools/package.json", content: old)
+    fixture.settingsManager.setPackages([.simple("npm:pi-tools")])
+    fixture.settingsManager.setProjectPackages([.filtered(.init(source: "npm:pi-tools", autoload: false))])
+    let recorder = CommandRecorder()
+    fixture.packageManager.setCommandRunnerForTests { command, args, cwd in
+        recorder.append(command: command, args: args, cwd: cwd)
+        if command == "npm", args.first == "view" {
+            return ExecResult(stdout: "1.2.3", stderr: "", code: 0, killed: false)
+        }
+        if command == "npm", args.contains("install"), args.contains("pi-tools@latest") {
+            let prefix = try #require(args.firstIndex(of: "--prefix"))
+            let root = try #require(args.dropFirst(prefix + 1).first)
+            try new.write(toFile: root + "/node_modules/pi-tools/package.json", atomically: true, encoding: .utf8)
+            return ExecResult(stdout: "", stderr: "", code: 0, killed: false)
+        }
+        throw TestCommandError.unavailable
+    }
+
+    let summary = try await fixture.packageManager.updateWithResult(source)
+    #expect(summary.checked == 1)
+    #expect(summary.attempted == 1)
+    #expect(summary.updated == ["npm:pi-tools 1.0.0 -> 1.2.3"])
+    #expect(recorder.calls.filter { $0.args.contains("install") }.count == 1)
+    #expect(try String(contentsOfFile: user, encoding: .utf8) == new)
+    #expect(try String(contentsOfFile: stale, encoding: .utf8) == old)
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1)), arguments: [(true, false), (false, false), (true, true)])
+func availabilityChecksOnlyInstalledUnpinnedPackages(trusted: Bool, offline: Bool) async throws {
+    let fixture = try PackageManagerTestFixture()
+    let userSettings = try fixture.writeAgentFile("settings.json", content: """
+        { "packages": [ "git:github.com/example/tools", "npm:@example/tools" ] }
+        """)
+    let projectSettings = try fixture.writeFile(".pi/settings.json", content: """
+        { "packages": [
+            "npm:@example/tools", "npm:current", "npm:ahead", "npm:pinned@1.0.0",
+            "git:github.com/example/fixed@v1", "./local-tools", "npm:absent", "git:github.com/example/absent",
+            { "source": "git:github.com/example/tools", "autoload": false }
+        ] }
+        """)
+    let settingsFiles = [userSettings, projectSettings]
+    let initialDate = Date(timeIntervalSince1970: 1_000_000)
+    for file in settingsFiles {
+        try FileManager.default.setAttributes([.modificationDate: initialDate], ofItemAtPath: file)
+    }
+    let initialContents = try settingsFiles.map { try Data(contentsOf: URL(fileURLWithPath: $0)) }
+
+    for name in ["@example/tools", "current", "ahead", "pinned"] {
+        _ = try fixture.writeFile(".pi/npm/node_modules/\(name)/package.json", content: #"{"version":"1.0.0"}"#)
+    }
+    _ = try fixture.writeAgentFile("npm/node_modules/@example/tools/package.json", content: #"{"version":"1.0.0"}"#)
+    _ = try fixture.createDir(".pi/git/github.com/example/fixed")
+    _ = try fixture.createDir(".pi/local-tools")
+    _ = try fixture.createDir(".pi/git/github.com/example/tools")
+    let gitPath = try fixture.createAgentDir("git/github.com/example/tools")
+    let settings = SettingsManager.create(fixture.tempDir, fixture.agentDir)
+    let manager = DefaultPackageManager(cwd: fixture.tempDir, agentDir: fixture.agentDir, settingsManager: settings,
+                                        projectTrusted: trusted, offline: offline)
+    let recorder = CommandRecorder()
+    manager.setCommandRunnerForTests { command, args, cwd in
+        recorder.append(command: command, args: args, cwd: cwd)
+        let output: String
+        if command == "npm", args.first == "view", args.contains("@example/tools") {
+            output = "1.2.3"
+        } else if command == "npm", args.first == "view", args.contains("current") {
+            output = "1.0.0"
+        } else if command == "npm", args.first == "view", args.contains("ahead") {
+            output = "0.9.9"
+        } else if command == "git", cwd == gitPath, args == ["rev-parse", "HEAD"] {
+            output = String(repeating: "a", count: 40)
+        } else if command == "git", cwd == gitPath, args == ["rev-parse", "--abbrev-ref", "@{upstream}"] {
+            output = "origin/topic"
+        } else if command == "git", cwd == gitPath, args == ["ls-remote", "origin", "refs/heads/topic"] {
+            output = String(repeating: "b", count: 40) + "\trefs/heads/topic\n"
+        } else {
+            Issue.record("Unexpected command \(command) \(args) in \(cwd)")
+            throw TestCommandError.unavailable
+        }
+        return ExecResult(stdout: output, stderr: "", code: 0, killed: false)
+    }
+
+    let updates = await manager.checkForAvailableUpdates()
+    if offline {
+        #expect(updates.isEmpty)
+        #expect(recorder.calls.isEmpty)
+    } else {
+        let names = updates.map(\.displayName)
+        let expectedNames = trusted ? ["@example/tools", "github.com/example/tools"] : ["github.com/example/tools", "@example/tools"]
+        #expect(names == expectedNames)
+        let npm = try #require(updates.first { $0.type == .npm })
+        #expect(npm.source == "npm:@example/tools")
+        #expect(npm.scope == (trusted ? "project" : "user"))
+        let git = try #require(updates.first { $0.type == .git })
+        #expect(git.source == "git:github.com/example/tools")
+        #expect(git.scope == "user")
+        let registryChecks = recorder.calls.filter { $0.command == "npm" }
+        #expect(registryChecks.count == (trusted ? 3 : 1))
+        #expect(registryChecks.allSatisfy { $0.args.first == "view" })
+    }
+    #expect(!recorder.calls.contains { $0.args.contains("install") })
+    await settings.flush()
+    for (file, original) in zip(settingsFiles, initialContents) {
+        #expect(try Data(contentsOf: URL(fileURLWithPath: file)) == original)
+        let attributes = try FileManager.default.attributesOfItem(atPath: file)
+        #expect(attributes[.modificationDate] as? Date == initialDate)
+    }
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1))) func availabilityUsesConfiguredNpmSpecAndLegacyUserRoot() async throws {
+    let fixture = try PackageManagerTestFixture()
+    let root = try fixture.createDir("legacy/node_modules")
+    _ = try fixture.writeFile("legacy/node_modules/tools/package.json", content: #"{"version":"1.1.0"}"#)
+    fixture.settingsManager.setPackages([.simple("npm:tools@^1.0.0")])
+    fixture.settingsManager.setNpmCommand(["wrapped-npm", "--quiet"])
+    let recorder = CommandRecorder()
+    fixture.packageManager.setCommandRunnerForTests { command, args, cwd in
+        recorder.append(command: command, args: args, cwd: cwd)
+        let output = args.contains("root") ? root : #"["1.2.0","1.0.1"]"#
+        return ExecResult(stdout: output, stderr: "", code: 0, killed: false)
+    }
+
+    let updates = await fixture.packageManager.checkForAvailableUpdates()
+    #expect(updates.map(\.source) == ["npm:tools@^1.0.0"])
+    #expect(updates.map(\.scope) == ["user"])
+    #expect(recorder.calls.map(\.command) == ["wrapped-npm", "wrapped-npm"])
+    #expect(recorder.calls.map(\.args) == [
+        ["--quiet", "root", "-g"], ["--quiet", "view", "tools@^1.0.0", "version", "--json"],
+    ])
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1))) func namedUpdateDistinguishesMatchedAndUnknownSources() async throws {
+    let fixture = try PackageManagerTestFixture()
+    _ = try fixture.createAgentDir("tools")
+    fixture.settingsManager.setPackages([.simple("./tools")])
+    fixture.settingsManager.setProjectPackages([.filtered(.init(source: "../agent/tools", autoload: false))])
+
+    let summary = try await fixture.packageManager.updateWithResult("./agent/tools")
+    #expect(summary.attempted == 0)
+    await #expect(throws: (any Error).self) {
+        try await fixture.packageManager.update("./tools")
+    }
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1))) func missingDeltaBaseInstallsPinnedUserSourceOnce() async throws {
+    let fixture = try PackageManagerTestFixture()
+    let userRoot = fixture.agentDir + "/npm"
+    fixture.settingsManager.setPackages([.simple("npm:tools@1.0.0")])
+    fixture.settingsManager.setProjectPackages([.filtered(.init(source: "npm:tools", autoload: false))])
+    let recorder = CommandRecorder()
+    fixture.packageManager.setCommandRunnerForTests { command, args, cwd in
+        recorder.append(command: command, args: args, cwd: cwd)
+        if args == ["root", "-g"] {
+            return ExecResult(stdout: cwd + "/legacy", stderr: "", code: 0, killed: false)
+        }
+        let prefix = try #require(args.firstIndex(of: "--prefix"))
+        let root = try #require(args.dropFirst(prefix + 1).first)
+        #expect(samePackagePath(root, userRoot))
+        #expect(args.contains("tools@1.0.0"))
+        let package = URL(fileURLWithPath: root + "/node_modules/tools")
+        let extensions = package.appendingPathComponent("extensions")
+        try FileManager.default.createDirectory(at: extensions, withIntermediateDirectories: true)
+        try Data(#"{"version":"1.0.0"}"#.utf8).write(to: package.appendingPathComponent("package.json"))
+        try Data().write(to: extensions.appendingPathComponent("main.ts"))
+        return ExecResult(stdout: "", stderr: "", code: 0, killed: false)
+    }
+
+    let resources = try await fixture.packageManager.resolve { source in
+        #expect(source == "npm:tools@1.0.0")
+        return .install
+    }
+    #expect(resources.installFailures.isEmpty)
+    #expect(resources.extensions.map(\.metadata.scope) == ["user"])
+    #expect(recorder.calls.filter { $0.args.first == "install" }.count == 1)
+    #expect(!FileManager.default.fileExists(atPath: fixture.tempDir + "/.pi/npm"))
+}
