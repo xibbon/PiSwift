@@ -360,8 +360,9 @@ struct CodemodeDurableIntegrationTests {
     }
 
     @Test func oldPreludeFingerprintRefusesResumeBeforeToolDispatch() async throws {
-        let old = "JavaScriptCore, prelude 34c97f19, bindings 1c93b263, scheduler 1, seed mulberry32-v1, interrupt watchdog"
-        let new = "JavaScriptCore, prelude f8e88f55, bindings 1c93b263, scheduler 1, seed mulberry32-v1, interrupt watchdog"
+        // v1.9.0 prelude-source.ts:167–178, 201–206, 242–325 changes the source hash.
+        let old = "JavaScriptCore, prelude f8e88f55, bindings 1c93b263, scheduler 1, seed mulberry32-v1, interrupt watchdog"
+        let new = "JavaScriptCore, prelude 42633ea0, bindings 1c93b263, scheduler 1, seed mulberry32-v1, interrupt watchdog"
         let chat = try DIChat(forceWatchdog: true, change: .interruptedAfterRecording(old))
         let replacement = DIObservedSandbox(forceWatchdog: true, observeCall: { call in
             Issue.record("The resumed sandbox dispatched \(call.name).")

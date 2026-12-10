@@ -69,14 +69,14 @@ private func v100Sandbox(code: String, tools: [CodemodeRuntimeTool] = [],
     #expect(images.allSatisfy { $0.mimeType == "image/png" })
 }
 
+// v1.9.0 packages/codemode/test/sandbox.test.ts:437–455.
 @Test(.timeLimit(.minutes(1)), arguments: [
-    ("tools.Echo", "tools.Echo does not exist. Did you mean tools.echo? ALL_TOOLS lists every tool; searchTools(query) finds tools by topic. Check for a member with \"Echo\" in tools."),
-    ("tools.Bash", "Did you mean tools.bash?"),
-    ("tools.websearch", "Did you mean tools.web_search?"),
-    ("tools.nothing", "Available: echo, bash, web_search."),
+    ("tools.Echo", "tools.Echo does not exist. Did you mean tools.echo, tools.e_cho? ALL_TOOLS lists every tool. Check for a member with \"Echo\" in tools."),
+    ("tools.search", "Did you mean tools.web_search?"),
+    ("tools.nothing", "Available: echo, e_cho, web_search."),
 ]) func codemodeV100MissingToolsSuggestMatches(expression: String, expected: String) async {
     let result = await v100Sandbox(code: "return \(expression)",
-        tools: [CodemodeRuntimeTool(name: "echo"), .init(name: "bash"), .init(name: "web-search")])
+        tools: [CodemodeRuntimeTool(name: "echo"), .init(name: "e-cho"), .init(name: "web-search")])
     #expect(result.execution.failure?.name == "TypeError")
     #expect(result.execution.failure?.message.contains(expected) == true)
 }
