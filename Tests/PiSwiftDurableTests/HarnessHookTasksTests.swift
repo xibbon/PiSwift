@@ -126,6 +126,52 @@ private func parkingReviewSetup() throws -> HarnessChatSetup {
 
 @Suite(.timeLimit(.minutes(1)))
 struct HarnessHookTasksTests {
+    // v1.9.0 generation.ts:396,942,1070–1094,1225. All three hooks resolve the installed definition.
+    @Test func hookTasksUseTheInstalledDefinitionAndKeepValidRequests() async throws {
+        let setup = HarnessChatSetup()
+        let ran = SessionTestLog<Int>()
+        let installed = try harnessOneStep("pi.example.work") { task, runtime, context in
+            ran.append(task.input)
+            try await runtime.commit({ _, _ in .terminal(outcome: .completed(result: .null)) }, context: context)
+        }
+        let stale = try HarnessTestTask(name: installed.name, version: 1,
+            initial: { _ in throw TaskDefinitionError("The stale initializer ran") },
+            phase: { _, _, _ in Issue.record("The stale handler ran") }, abort: { _, _, _ in })
+        let missing = try harnessOneStep("pi.example.missing") { _, _, _ in Issue.record("An uninstalled task ran") }
+        let builtinNames = ["pi.generation", "pi.tool", "pi.compaction"]
+        let builtinRequests = try builtinNames.map { name in
+            let other = try harnessOneStep(name) { _, _, _ in Issue.record("A duplicate task ran") }
+            let duplicate = HarnessDefinitionError.duplicateTask(extensionName: "other", name: name)
+            #expect(throws: duplicate) {
+                try setup.registry.install(Extension(name: "other", tasks: [AnyTaskDefinition(other)]))
+            }
+            #expect(duplicate.description == "Task \(name) of extension other is already installed")
+            return try hookTask(other, input: 0)
+        }
+        let hooks = GenerationHooks(
+            onYield: { _, _, _ in
+                GenerationYield(tasks: builtinRequests + [try hookTask(stale, input: 2)])
+            },
+            afterTools: { _, _, _, _ in
+                AfterToolsResult(tasks: [try hookTask(missing, input: 0), try hookTask(stale, input: 1)])
+            },
+            afterRun: { _, _, _ in
+                AfterRunResult(tasks: [try hookTask(stale, input: 3)])
+            })
+        try setup.registry.install(Extension(name: "example", tools: [try decisionTool()], hooks: [hook(hooks)],
+                                             tasks: [AnyTaskDefinition(installed)]))
+        let (chat, _) = try await runHarnessTools(setup, calls: [("noop", [:], "c1")])
+        try await chat.harness.waitForIdle(context: .background)
+        #expect(ran.values == [1, 2, 3])
+        let errors = setup.reports.values
+        #expect(errors.count == 2)
+        #expect(errors.first as? TaskDefinitionError == TaskDefinitionError("Task pi.example.missing is not installed"))
+        let group = try #require(errors.last as? HookTaskRequestErrors)
+        #expect(group.description == "3 hook task requests were rejected")
+        #expect(group.errors == builtinNames.map { "A hook cannot start the built-in task \($0)" })
+        try await chat.harness.close(context: .background)
+    }
+
     // v1.6.0 harness-hook-tasks.test.ts:106.
     @Test func endsTheRunWithTerminateAsARoundWhoseCallsAllAskedToTerminate() async throws {
         let setup = try decisionSetup(.afterTools, DecisionPlan(result: ["terminate": true]))

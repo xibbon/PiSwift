@@ -7,6 +7,15 @@ public struct DurableToolDeclaration: Sendable {
     public let declaration: AITool
     /// The JSON tool declaration with retained member order.
     public let json: JSONObject
+
+    /// Select the model fields in wire order. Keep the order inside each field.
+    fileprivate var modelJSON: JSONObject {
+        var result = JSONObject()
+        for key in ["name", "description", "parameters", "constrainedSampling"] {
+            result[key] = json[key]
+        }
+        return result
+    }
     /// Pairs a model tool with its ordered JSON declaration.
     public init(declaration: AITool, json: JSONObject) { self.declaration = declaration; self.json = json }
     /// Pairs a model tool with its ordered JSON declaration.
@@ -34,9 +43,9 @@ public struct DurableToolDeclaration: Sendable {
     }
 }
 
-/// Upstream compares JSON.stringify text. CH1 keeps object member order.
+/// Compares the model fields, including the member order in the parameter schema.
 public func durableDeclarationsEqual(_ left: DurableToolDeclaration, _ right: DurableToolDeclaration) throws -> Bool {
-    try left.json.jsonText().utf16.elementsEqual(right.json.jsonText().utf16)
+    try left.modelJSON.jsonText().utf16.elementsEqual(right.modelJSON.jsonText().utf16)
 }
 
 /// Replays section updates in place. Null removes a key; re-addition appends it.
@@ -82,38 +91,37 @@ public func renderSections(
     try await renderSections(sections, input: input, shown: shown, report: { error, _ in report(error) }, context: context)
 }
 
-/// Plans positional system entries. Tool changes are placed on the last section entry.
-/// Desired section values must be strings; null is only used in emitted patches.
-public func planSystemEntries(view: ContextView, desired: JSONObject, tools: [DurableToolDeclaration], timestamp: Int64) throws -> [EntryDraft] {
+/// After a head cut, plans a full baseline in agent order.
+/// Otherwise, plans one entry with the changed sections and tools, or returns nil when they match.
+public func planSystemEntry(view: ContextView, desired: JSONObject, tools: [DurableToolDeclaration], timestamp: Int64) throws -> EntryDraft? {
     for (_, value) in desired { guard case .string = value else { throw PromptPlanError.nonStringSection } }
     if let head = view.head, !view.entries.contains(where: { systemEntry.matches($0) && $0.id > head.id }) {
         let edits = view.entries.filter { systemEntry.matches($0) }.map { ContextEdit.omit(target: $0.id) }
-        return [try plannedSystem(sections: desired, added: tools, removed: [], timestamp: timestamp, edits: edits.isEmpty ? nil : edits)]
+        return plannedSystem(sections: desired, added: tools, removed: [], timestamp: timestamp, edits: edits.isEmpty ? nil : edits)
     }
-    let patches = planSectionPatches(shown: replaySections(view.messages), desired: desired)
+    let patch = planSectionPatch(shown: replaySections(view.messages), desired: desired)
     let offered = try currentDeclarations(view)
-    let wanted = Dictionary(tools.map { (Array($0.declaration.name.utf16), $0) }, uniquingKeysWith: { _, new in new })
-    let kept = try offered.filter { old in
-        guard let next = wanted[Array(old.declaration.name.utf16)] else { return false }
-        return try durableDeclarationsEqual(old, next)
-    }
-    let keptNames = Set(kept.map { Array($0.declaration.name.utf16) })
-    var added = tools.filter { !keptNames.contains(Array($0.declaration.name.utf16)) }
-    var removed = offered.filter { !keptNames.contains(Array($0.declaration.name.utf16)) }.map { ToolReference(name: $0.declaration.name) }
-    if (kept + added).map({ Array($0.declaration.name.utf16) }) != tools.map({ Array($0.declaration.name.utf16) }) {
-        removed = offered.map { ToolReference(name: $0.declaration.name) }; added = tools
-    }
-    if patches.isEmpty {
-        return added.isEmpty && removed.isEmpty ? [] : [try plannedSystem(sections: nil, added: added, removed: removed, timestamp: timestamp)]
-    }
-    return try patches.enumerated().map { index, patch in
-        try plannedSystem(sections: patch, added: index == patches.count - 1 ? added : [], removed: index == patches.count - 1 ? removed : [], timestamp: timestamp)
-    }
+    let added = try changedDeclarations(tools, comparedWith: offered)
+    let removed = try changedDeclarations(offered, comparedWith: tools).map { ToolReference(name: $0.declaration.name) }
+    guard patch != nil || !added.isEmpty || !removed.isEmpty else { return nil }
+    return plannedSystem(sections: patch, added: added, removed: removed, timestamp: timestamp)
 }
 
-/// Adapter for model declarations that have no source JSON member order.
+/// Plans one entry with model declarations in the AI encoder's schema member order.
+public func planSystemEntry(view: ContextView, desired: JSONObject, tools: [AITool], timestamp: Int64) throws -> EntryDraft? {
+    try planSystemEntry(view: view, desired: desired, tools: tools.map(DurableToolDeclaration.init), timestamp: timestamp)
+}
+
+/// Returns the planned system entry in an array, or an empty array when the state matches.
+@available(*, deprecated, message: "Use planSystemEntry(view:desired:tools:timestamp:) and append its result if present")
+public func planSystemEntries(view: ContextView, desired: JSONObject, tools: [DurableToolDeclaration], timestamp: Int64) throws -> [EntryDraft] {
+    try planSystemEntry(view: view, desired: desired, tools: tools, timestamp: timestamp).map { [$0] } ?? []
+}
+
+/// Returns the planned system entry in an array, or an empty array when the state matches.
+@available(*, deprecated, message: "Use planSystemEntry(view:desired:tools:timestamp:) and append its result if present")
 public func planSystemEntries(view: ContextView, desired: JSONObject, tools: [AITool], timestamp: Int64) throws -> [EntryDraft] {
-    try planSystemEntries(view: view, desired: desired, tools: tools.map(DurableToolDeclaration.init), timestamp: timestamp)
+    try planSystemEntry(view: view, desired: desired, tools: tools, timestamp: timestamp).map { [$0] } ?? []
 }
 
 /// The requested prompt contains a section value that is not text.
@@ -122,15 +130,19 @@ public enum PromptPlanError: Error, Sendable {
     case nonStringSection
 }
 
-private func planSectionPatches(shown: JSONObject, desired: JSONObject) -> [JSONObject] {
-    let patchedOrder = shown.keys.filter { desired[$0] != nil } + desired.keys.filter { shown[$0] == nil }
-    if patchedOrder.map({ Array($0.utf16) }) != desired.keys.map({ Array($0.utf16) }) {
-        return [JSONObject(shown.keys.map { ($0, .null) }), desired]
-    }
+private func planSectionPatch(shown: JSONObject, desired: JSONObject) -> JSONObject? {
     var patch = JSONObject()
     for (key, value) in shown where desired[key] != value { patch[key] = desired[key] ?? .null }
     for (key, value) in desired where shown[key] == nil { patch[key] = value }
-    return patch.keys.isEmpty ? [] : [patch]
+    return patch.isEmpty ? nil : patch
+}
+
+private func changedDeclarations(_ tools: [DurableToolDeclaration], comparedWith otherTools: [DurableToolDeclaration]) throws -> [DurableToolDeclaration] {
+    let byName = Dictionary(otherTools.map { (Array($0.declaration.name.utf16), $0) }, uniquingKeysWith: { _, last in last })
+    return try tools.filter { tool in
+        guard let other = byName[Array(tool.declaration.name.utf16)] else { return true }
+        return try !durableDeclarationsEqual(tool, other)
+    }
 }
 
 private func currentDeclarations(_ view: ContextView) throws -> [DurableToolDeclaration] {
@@ -151,11 +163,11 @@ private func currentDeclarations(_ view: ContextView) throws -> [DurableToolDecl
     return tools
 }
 
-private func plannedSystem(sections: JSONObject?, added: [DurableToolDeclaration], removed: [ToolReference], timestamp: Int64, edits: [ContextEdit]? = nil) throws -> EntryDraft {
+private func plannedSystem(sections: JSONObject?, added: [DurableToolDeclaration], removed: [ToolReference], timestamp: Int64, edits: [ContextEdit]? = nil) -> EntryDraft {
     var raw: JSONObject = ["role": .string("system"), "content": .string("")]
     if let sections { raw["sections"] = .object(sections) }
     if !removed.isEmpty { raw["toolsRemoved"] = .array(removed.map { .object(["name": .string($0.name)]) }) }
-    if !added.isEmpty { raw["toolsAdded"] = .array(added.map { .object($0.json) }) }
+    if !added.isEmpty { raw["toolsAdded"] = .array(added.map { .object($0.modelJSON) }) }
     raw["timestamp"] = .number(Double(timestamp))
     return EntryDraft(kind: systemEntry.kind, model: [.object(raw)], edits: edits)
 }
@@ -167,7 +179,13 @@ extension DurableToolDeclaration {
     }
 }
 
-/// Plans the declarations of the resolved tools, with source JSON Schema member order.
+/// Plans one entry with the ordered declarations of the resolved tools.
+public func planSystemEntry(view: ContextView, desired: JSONObject, registrations: [ToolRegistration], timestamp: Int64) throws -> EntryDraft? {
+    try planSystemEntry(view: view, desired: desired, tools: registrations.map(DurableToolDeclaration.init), timestamp: timestamp)
+}
+
+/// Returns the planned system entry in an array, or an empty array when the state matches.
+@available(*, deprecated, message: "Use planSystemEntry(view:desired:registrations:timestamp:) and append its result if present")
 public func planSystemEntries(view: ContextView, desired: JSONObject, registrations: [ToolRegistration], timestamp: Int64) throws -> [EntryDraft] {
-    try planSystemEntries(view: view, desired: desired, tools: registrations.map(DurableToolDeclaration.init), timestamp: timestamp)
+    try planSystemEntry(view: view, desired: desired, registrations: registrations, timestamp: timestamp).map { [$0] } ?? []
 }

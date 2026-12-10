@@ -369,9 +369,14 @@ internal final class RuntimeReports: Sendable {
     }
 }
 
-/// Gets the text from the first user model message and removes extra spaces.
+// A handoff or a compaction summary can also contain a user message.
+private let nonInputEntryKinds: Set<String> = [
+    assistantEntry.kind, systemEntry.kind, toolResultEntry.kind, resetEntry.kind, compactionEntry.kind
+]
+
+/// Gets the text from the first user model message of an input and removes extra spaces.
 internal func runtimeTitle(of entry: EntryRecord) -> String? {
-    guard entry.kind == "pi.user" || (!entry.kind.isEmpty && !entry.kind.hasPrefix("pi.")),
+    guard !entry.kind.isEmpty, !nonInputEntryKinds.contains(entry.kind),
           let raw = entry.model else { return nil }
     // Decode the complete contribution before selecting its first user message.
     // A malformed contribution cannot supply a conversation title.

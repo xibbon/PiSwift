@@ -162,10 +162,11 @@ private struct ViewReportError: Error, LocalizedError {
     #expect(runtimeTitle(of: entry) == "Read the file.\u{0085}Keep\u{200B}this")
 }
 
-@Test func applicationInputTitlesUseUserMessagesAndKeepApplicationData() throws {
+@Test(arguments: ["app.prompt", "pi.custom"])
+func applicationInputTitlesUseUserMessagesAndKeepApplicationData(kind: String) throws {
     let child = try ConversationID(2)
     let application = try EntryRecord.withMessages(id: EntryID(3), conversationId: child,
-        kind: "app.prompt", messages: [
+        kind: kind, messages: [
             .system(.init(content: .text("Ignore this heading"))),
             .user(.init(content: .text("  Check\n the file.  ")))
         ], data: ["label": "Unrelated display text"])
@@ -177,6 +178,13 @@ private struct ViewReportError: Error, LocalizedError {
     source.updateConversation(conversation)
     #expect(source.current().conversation.entries == [application])
     #expect(source.current().conversation.entries.first?.data == ["label": "Unrelated display text"])
+}
+
+@Test(arguments: ["pi.assistant", "pi.system", "pi.tool-result", "pi.reset", "pi.compaction"])
+func builtInNonInputEntriesCannotSupplyATitle(kind: String) throws {
+    let entry = try EntryRecord.withMessages(id: EntryID(2), conversationId: rootConversationID,
+        kind: kind, messages: [.user(.init(content: .text("Ignore this text")))])
+    #expect(runtimeTitle(of: entry) == nil)
 }
 
 @Test func applicationDisplayOrMalformedContributionsDoNotSetTitles() throws {

@@ -130,7 +130,8 @@ private struct BoundaryDirectory: Sendable {
         }
     }
 
-    @Test func continuedCustomInputKeepsItsTitleAndApplicationData() async throws {
+    @Test(arguments: ["app.task", "pi.custom"])
+    func continuedCustomInputKeepsItsTitleAndApplicationData(kind: String) async throws {
         let directory = try BoundaryDirectory()
         defer { directory.remove() }
         let models = FakeDurableModels(responses: [.message(chatAssistant("Saved answer"))])
@@ -141,7 +142,7 @@ private struct BoundaryDirectory: Sendable {
         let child = try await harness.createConversation(options: .init(ownership: .ownerless(),
             agent: .init(model: .set(.init(provider: "faux", modelId: "faux-1")))), context: .background)
         let submission = try await child.submit(.input(content: .text("  Saved\n application task  "),
-            entry: .init(kind: "app.task", data: ["issue": 42])), context: .background)
+            entry: .init(kind: kind, data: ["issue": 42])), context: .background)
         _ = try await submission.wait(context: .background)
         try await harness.close(context: .background)
         location.release()
@@ -150,7 +151,7 @@ private struct BoundaryDirectory: Sendable {
         do {
             #expect(result.view.current().conversations.first { $0.id == child.id }?.title == "Saved application task")
             await result.controller.switchConversation(child.id)
-            let entry = try #require(result.view.current().conversation.entries.first { $0.kind == "app.task" })
+            let entry = try #require(result.view.current().conversation.entries.first { $0.kind == kind })
             #expect(entry.data == ["issue": 42])
             guard case .user(let message) = try entry.messages()?.first else {
                 Issue.record("Expected the saved application user message")

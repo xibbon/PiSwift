@@ -19,7 +19,7 @@ public enum WhenIdle: String, Sendable { case reject }
 public enum InputOnAbort: String, Sendable { case withdraw, keep }
 /// The application kind and data used to store a user input.
 public struct InputEntry: Sendable, Equatable, Codable {
-    /// The application entry kind. It must be nonempty and must not start with `pi.`.
+    /// The entry kind must be nonempty. By convention, pi core uses the `pi.` prefix.
     public let kind: String
     /// Application data stored with the user message.
     public let data: JSONValue?
@@ -299,8 +299,8 @@ internal func admitSubmission(tx: Transaction, conversationId: ConversationID, d
     }
     let inputEntry: InputEntry?
     switch draft { case .input(_, let entry, _, _), .inputWhenIdle(_, let entry, _, _, _): inputEntry = entry; default: inputEntry = nil }
-    if let entry = inputEntry, entry.kind.isEmpty || entry.kind.hasPrefix("pi.") {
-        throw SessionError.message("An input entry's kind must be a non-empty string not starting with \"pi.\", got \(entry.kind)")
+    if let entry = inputEntry, entry.kind.isEmpty {
+        throw SessionError.message("An input entry's kind must be a non-empty string, got \(entry.kind)")
     }
     if let requestId = draft.requestId, let existing = try await tx.submissionByRequest(conversationId, requestId: requestId) {
         guard existing.type == draft.type else { throw SessionError.message("Request \(requestId) already identifies a submission of type \(existing.type)") }

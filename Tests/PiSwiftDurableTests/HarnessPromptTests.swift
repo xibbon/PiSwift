@@ -15,14 +15,51 @@ private struct PromptTranscript {
                                    model: draft.model, data: draft.data, head: head, edits: draft.edits))
         return id
     }
+    // v1.9.0 harness-prompt.test.ts:39–70,258–283. Check values and replay order separately.
     mutating func apply(_ desired: JSONObject, tools: [DurableToolDeclaration] = []) throws -> [EntryDraft] {
-        let drafts = try planSystemEntries(view: deriveContext(entries: entries), desired: desired, tools: tools, timestamp: 7)
-        for draft in drafts { _ = try append(draft) }
-        let view = try deriveContext(entries: entries)
-        #expect(replaySections(view.messages) == desired)
-        #expect(getCurrentTools(view.messages).map(\.name) == tools.map { $0.declaration.name })
-        for draft in drafts { #expect(draft.model?.first?["timestamp"] == .number(7)) }
-        return drafts
+        let before = try deriveContext(entries: entries)
+        let draft = try planSystemEntry(view: before, desired: desired, tools: tools, timestamp: 7)
+        if let draft { _ = try append(draft) }
+        let after = try deriveContext(entries: entries)
+        let sections = replaySections(after.messages)
+        #expect(sections == desired)
+
+        let offered = getCurrentTools(after.messages)
+        #expect(offered.count == tools.count)
+        for tool in tools {
+            let actual = try #require(offered.first { $0.name == tool.declaration.name })
+            #expect(declarationsEqual(actual, tool.declaration))
+        }
+
+        if let head = before.head, !before.entries.contains(where: { systemEntry.matches($0) && $0.id > head.id }) {
+            #expect(sections.keys == desired.keys)
+            #expect(offered.map(\.name) == tools.map { $0.declaration.name })
+            let retained = before.entries.filter { systemEntry.matches($0) }.map { ContextEdit.omit(target: $0.id) }
+            #expect(draft?.edits == (retained.isEmpty ? nil : retained))
+        } else {
+            let kept = replaySections(before.messages).keys.filter { desired.contains($0) }
+            #expect(Array(sections.keys.prefix(kept.count)) == kept)
+            let added = (before.rawContributions ?? []).flatMap { $0["toolsAdded"]?.arrayValue ?? [] }
+            let unchanged = try getCurrentTools(before.messages).compactMap { old -> String? in
+                guard let next = tools.first(where: { $0.declaration.name == old.name }) else { return nil }
+                let raw = try #require(added.last { $0["name"]?.stringValue == old.name }?.objectValue)
+                return try durableDeclarationsEqual(DurableToolDeclaration(json: raw), next) ? old.name : nil
+            }
+            #expect(offered.prefix(unchanged.count).map(\.name) == unchanged)
+            #expect(draft?.edits == nil)
+        }
+        guard let draft else { return [] }
+        #expect(draft.model?.count == 1)
+        #expect(draft.model?.first?["role"] == "system")
+        #expect(draft.model?.first?["content"] == "")
+        #expect(draft.model?.first?["timestamp"] == 7)
+        return [draft]
+    }
+    func shownSections() throws -> [String] {
+        try replaySections(deriveContext(entries: entries).messages).keys
+    }
+    func offeredTools() throws -> [String] {
+        try getCurrentTools(deriveContext(entries: entries).messages).map(\.name)
     }
     mutating func marker(_ head: EntryDraftHead) throws -> EntryID {
         try append(EntryDraft(kind: "summary", model: try EntryRecord.encodeMessages([promptUser("summary")]), head: head))
@@ -32,6 +69,16 @@ private func promptUser(_ text: String) -> Message { .user(UserMessage(content: 
 private func patch(_ draft: EntryDraft) -> JSONValue? { draft.model?.first?["sections"] }
 private func promptTool(_ name: String, _ description: String? = nil) throws -> DurableToolDeclaration {
     try DurableToolDeclaration(name: name, description: description ?? name, parameters: ["type": .string("object"), "properties": .object([:])])
+}
+private func promptMessage(
+    _ sections: JSONObject? = nil, removed: [String] = [], added: [JSONObject] = [], timestamp: Int64 = 7
+) -> JSONValue {
+    var message: JSONObject = ["role": "system", "content": ""]
+    if let sections { message["sections"] = .object(sections) }
+    if !removed.isEmpty { message["toolsRemoved"] = .array(removed.map { ["name": .string($0)] }) }
+    if !added.isEmpty { message["toolsAdded"] = .array(added.map { .object($0) }) }
+    message["timestamp"] = .number(Double(timestamp))
+    return .object(message)
 }
 private enum PromptTestError: Error { case render, cancelled }
 
@@ -84,15 +131,25 @@ private enum PromptTestError: Error { case render, cancelled }
         #expect(try transcript.apply([:]).map(patch) == [.object(["a": .null, "c": .null, "d": .null])])
     }
 
-    @Test("rewrites order-only changes and re-additions as two entries")
+    // v1.9.0 harness-prompt.test.ts:183–201.
+    @Test("sends nothing for order-only changes and patches new and returning sections as one key each, keeping the shown order")
     func reorder() throws {
         var transcript = PromptTranscript()
         _ = try transcript.apply(["a": "1", "b": "2"])
-        #expect(try transcript.apply(["b": "2", "a": "1"]).map(patch) == [.object(["a": .null, "b": .null]), .object(["b": "2", "a": "1"])])
+        #expect(try transcript.apply(["b": "2", "a": "1"]).isEmpty)
+        #expect(try transcript.shownSections() == ["a", "b"])
+        #expect(try transcript.apply(["a": "1", "x": "9", "b": "2"]).map(patch) == [.object(["x": "9"])])
+        #expect(try transcript.shownSections() == ["a", "b", "x"])
+
         var readded = PromptTranscript()
-        _ = try readded.apply(["a": "1", "b": "2", "c": "3"])
+        let desired: JSONObject = ["a": "1", "b": "2", "c": "3"]
+        _ = try readded.apply(desired)
         #expect(try readded.apply(["a": "1", "c": "3"]).map(patch) == [.object(["b": .null])])
-        #expect(try readded.apply(["a": "1", "b": "2", "c": "3"]).map(patch) == [.object(["a": .null, "c": .null]), .object(["a": "1", "b": "2", "c": "3"])])
+        #expect(try readded.apply(desired).map(patch) == [.object(["b": "2"])])
+        #expect(try readded.shownSections() == ["a", "c", "b"])
+        _ = try readded.marker(.self)
+        #expect(try readded.apply(desired).map(patch) == [.object(desired)])
+        #expect(try readded.shownSections() == ["a", "b", "c"])
     }
 
     @Test("rebaselines after a head marker, omitting retained deltas on both sides of it")
@@ -126,37 +183,96 @@ private enum PromptTestError: Error { case render, cancelled }
         #expect(try transcript.apply([:]).isEmpty)
     }
 
-    @Test("adds, removes, replaces changed declarations, and rewrites the order when needed")
+    // v1.9.0 harness-prompt.test.ts:286–302.
+    @Test("adds, removes and replaces changed declarations, keeping the offered order")
     func toolChanges() throws {
         var transcript = PromptTranscript()
         let a = try promptTool("a"), b = try promptTool("b"), c = try promptTool("c")
-        func names(_ drafts: [EntryDraft], _ key: String) -> [String]? {
-            drafts.last?.model?.first?[key]?.arrayValue?.compactMap { $0["name"]?.stringValue }
+        func messages(_ desired: [DurableToolDeclaration]) throws -> [[JSONValue]?] {
+            try transcript.apply([:], tools: desired).map(\.model)
         }
-        #expect(try names(transcript.apply([:], tools: [a,b]), "toolsAdded") == ["a","b"])
-        #expect(try transcript.apply([:], tools: [a,b]).isEmpty)
-        #expect(try names(transcript.apply([:], tools: [a,b,c]), "toolsAdded") == ["c"])
-        #expect(try names(transcript.apply([:], tools: [a,c]), "toolsRemoved") == ["b"])
-        let c2 = try promptTool("c", "changed")
-        let replaced = try transcript.apply([:], tools: [a,c2])
-        #expect(names(replaced, "toolsRemoved") == ["c"]); #expect(names(replaced, "toolsAdded") == ["c"])
-        let a2 = try promptTool("a", "changed")
-        #expect(try names(transcript.apply([:], tools: [a2,c2]), "toolsRemoved") == ["a","c"])
-        #expect(try names(transcript.apply([:], tools: [c2,a2]), "toolsAdded") == ["c","a"])
-        #expect(try names(transcript.apply([:], tools: []), "toolsRemoved") == ["c","a"])
+        #expect(try messages([a, b]) == [[promptMessage(added: [a.json, b.json])]])
+        #expect(try messages([a, b]).isEmpty)
+        #expect(try messages([a, b, c]) == [[promptMessage(added: [c.json])]])
+        #expect(try messages([a, c]) == [[promptMessage(removed: ["b"])]])
+        let changed = try promptTool("a", "changed")
+        #expect(try messages([changed, c]) == [[promptMessage(removed: ["a"], added: [changed.json])]])
+        #expect(try transcript.offeredTools() == ["c", "a"])
+        #expect(try messages([changed, c]).isEmpty)
+        #expect(try messages([b, changed, c]) == [[promptMessage(added: [b.json])]])
+        #expect(try transcript.offeredTools() == ["c", "a", "b"])
+        #expect(try messages([]) == [[promptMessage(removed: ["c", "a", "b"])]])
     }
 
-    @Test("puts tool changes on the last section entry and re-declares every tool after a head cut")
+    // v1.9.0 harness-prompt.test.ts:305–334.
+    @Test("puts tool changes on the section entry and re-declares every tool in order after a head cut")
     func toolChangesLast() throws {
         var transcript = PromptTranscript()
-        let a = try promptTool("a"), b = try promptTool("b")
-        _ = try transcript.apply(["x": "1", "y": "2"], tools: [a])
-        let reordered = try transcript.apply(["y": "2", "x": "1"], tools: [a,b])
-        #expect(reordered.count == 2)
-        #expect(reordered.first?.model?.first?["toolsAdded"] == nil)
-        #expect(reordered.last?.model?.first?["toolsAdded"]?.arrayValue?.count == 1)
+        let a = try promptTool("a"), b = try promptTool("b"), c = try promptTool("c")
+        let initial: JSONObject = ["x": "1", "y": "2"]
+        #expect(try transcript.apply(initial, tools: [a]).map(\.model) == [[promptMessage(initial, added: [a.json])]])
+        let kept = try transcript.append(EntryDraft(kind: "pi.user", model: EntryRecord.encodeMessages([promptUser("keep")])))
+        let reordered = try transcript.apply(["y": "2", "x": "1"], tools: [a, b])
+        #expect(reordered.map(\.model) == [[promptMessage(added: [b.json])]])
+        let firstDelta = try #require(transcript.entries.last?.id)
+        let desired: JSONObject = ["y": "2", "x": "10"]
+        let combined = try transcript.apply(desired, tools: [a, b, c])
+        #expect(combined.map(\.model) == [[promptMessage(["x": "10"], added: [c.json])]])
+        let secondDelta = try #require(transcript.entries.last?.id)
+        #expect(try transcript.apply(desired, tools: [c, b, a]).isEmpty)
+
+        _ = try transcript.marker(.entry(kept))
+        let expected = [promptMessage(desired, added: [c.json, b.json, a.json])]
+        let baseline = try transcript.apply(desired, tools: [c, b, a])
+        #expect(baseline.map(\.model) == [expected])
+        #expect(baseline.first?.edits == [.omit(target: firstDelta), .omit(target: secondDelta)])
+        #expect(try transcript.offeredTools() == ["c", "b", "a"])
         _ = try transcript.marker(.self)
-        #expect(try transcript.apply(["y": "2", "x": "1"], tools: [a,b]).first?.model?.first?["toolsAdded"]?.arrayValue?.count == 2)
+        let next = try transcript.apply(desired, tools: [c, b, a])
+        #expect(next.map(\.model) == [expected])
+        #expect(next.first?.edits == nil)
+    }
+
+    // v1.9.0 ai/src/utils/transcript.ts:123–140. Preserve the model fields and their schema.
+    @Test func onlyModelDeclarationFieldsAffectTheStoredTool() throws {
+        var transcript = PromptTranscript()
+        let schema: JSONObject = ["type": "object", "properties": ["x": ["type": "string"]]]
+        let declaration: JSONObject = ["name": "inspect", "description": "Read a row.", "parameters": .object(schema), "constrainedSampling": false]
+        let registration = try DurableToolDeclaration(json: [
+            "label": "Inspect", "constrainedSampling": false, "parameters": .object(schema),
+            "description": "Read a row.", "name": "inspect"
+        ])
+        let added = try transcript.apply([:], tools: [registration])
+        let stored = try #require(added.first?.model?.first?["toolsAdded"]?[0]?.objectValue)
+        #expect(try stored.jsonText() == declaration.jsonText())
+        let same = try DurableToolDeclaration(json: declaration)
+        #expect(try transcript.apply([:], tools: [same]).isEmpty)
+    }
+
+    @Test func pluralPlannersReturnZeroOrOneDraft() throws {
+        let a = try harnessTestTool("a"), b = try harnessTestTool("b")
+        let registrations = [a, b]
+        let declarations = try registrations.map(DurableToolDeclaration.init)
+        let desired: JSONObject = ["x": "1", "y": "2"]
+        let view = ContextView()
+        let initial = try #require(try planSystemEntry(view: view, desired: desired, registrations: registrations, timestamp: 7))
+        #expect(try planSystemEntries(view: view, desired: desired, registrations: registrations, timestamp: 7) == [initial])
+        #expect(try planSystemEntries(view: view, desired: desired, tools: declarations, timestamp: 7) == [initial])
+
+        let aiTools = registrations.map(\.declaration)
+        let aiDraft = try #require(try planSystemEntry(view: view, desired: desired, tools: aiTools, timestamp: 7))
+        #expect(try planSystemEntries(view: view, desired: desired, tools: aiTools, timestamp: 7) == [aiDraft])
+
+        var transcript = PromptTranscript()
+        _ = try transcript.append(initial)
+        let after = try deriveContext(entries: transcript.entries)
+        let reordered: JSONObject = ["y": "2", "x": "1"]
+        #expect(try planSystemEntries(view: after, desired: reordered, registrations: [b, a], timestamp: 7).isEmpty)
+        #expect(try planSystemEntries(view: after, desired: reordered, tools: Array(declarations.reversed()), timestamp: 7).isEmpty)
+        var aiTranscript = PromptTranscript()
+        _ = try aiTranscript.append(aiDraft)
+        let afterAI = try deriveContext(entries: aiTranscript.entries)
+        #expect(try planSystemEntries(view: afterAI, desired: reordered, tools: Array(aiTools.reversed()), timestamp: 7).isEmpty)
     }
 
     @Test("schema key order changes cause a new declaration")

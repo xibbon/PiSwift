@@ -135,7 +135,10 @@ Use `decodeAgentOf` and `decodeLiveOf` to read built-in view documents.
 These functions throw on invalid data. Show the error instead of an empty state.
 Live state includes nested tools and the last compaction failure.
 Application input entries retain their kind, data, and user model contribution.
-Conversation titles use the first user contribution from a built-in or application input.
+Live titles and restored child-conversation titles use the first eligible user
+message. Both `pi.user` and custom input kinds such as `pi.custom` qualify.
+The host skips assistant replies, system updates, tool results, resets, and
+compaction summaries, even when their model contribution contains user text.
 
 iOS supports the local file tools. It has no local shell. Local `bash` returns `shellUnavailable`.
 `openDurable` always uses local environments and includes `bash`. It has no environment override.

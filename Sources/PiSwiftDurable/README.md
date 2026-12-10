@@ -4,6 +4,7 @@
 
 PiSwiftDurable ports the library core of `@earendil-works/pi-durable` at
 [v1.8.0](https://github.com/earendil-works/pi/tree/v1.8.0/packages/durable).
+Input admission, hook task selection, prompt preparation, and the live document follow v1.9.0.
 It uses PiSwiftAI for model types and PiSwiftChord for JSON state and observation.
 The package requires macOS 15 or iOS 18. It uses Swift 6 strict concurrency.
 
@@ -157,6 +158,14 @@ An extension can also supply `sections`, `hooks`, `wraps`, and `tasks`.
 Replacement keeps an extension's position. A running call keeps its selected code.
 The next call uses the new code (example 31).
 
+A hook can start an installed extension task, including one with a `pi.` name.
+The Harness protects its three built-in tasks (`pi.generation`, `pi.tool`, and
+`pi.compaction`). If some requests fail, the Harness still starts the valid tasks.
+By convention, pi core uses the `pi.` prefix for tasks, documents, entries, and
+memos. Core plugins use `pi.<plugin>.<name>`. Use your own prefix for application
+names. Hooks share the calling task's memo namespace, which includes signal
+memos named `pi.signal.<signal name>/<key>`.
+
 Tool model v2 uses `output` for execution output. Transcript messages still use `content`.
 A tool can also return a structured program value, diagnostics, and details. These fields
 have separate roles. A schema-free tool can supply text output without a structured value.
@@ -179,8 +188,10 @@ Busy input defaults to a follow-up. `.steer` joins after the tool round.
 steering, follow-ups, and queued withdrawal. Tasks can wait for children with `.failFast`
 or `.allSettled`. Example 24 checks fail-fast, abort propagation, and restart.
 
-Application `InputEntry` metadata supplies kind and data. Input content supplies its user
-model contribution. Display-only writes can settle during busy work, except behind a queued
+An input defaults to `pi.user` with no data. Supply an `InputEntry` to set a nonempty
+kind and optional data. The queue retains both. Input content supplies the user
+message. Reuse of a built-in entry kind can give that input special treatment on replay
+or display. Display-only writes can settle during busy work, except behind a queued
 reset. Live state retains the latest compaction failure. A failed blocking compaction stops
 generation. Only a produced summary clears the retained failure. The durable summary
 serializer omits thinking; stored assistant messages keep it.
@@ -219,6 +230,25 @@ A conversation watch starts with the newest 50 transcript entries. Its window gr
 100 entries, then drops the oldest entries to keep 50. `before` identifies the entry
 before the window. Use `ConversationTranscript` to merge windows, load earlier entries,
 and fill gaps. Use `Conversation.context` for the model context.
+
+Replay the system messages in context order. During preparation, the Harness
+compares the rendered sections and offered tool declarations with their stored
+values. It sends all changes in one `pi.system` entry. A changed section keeps
+its position. A null removes a section. New sections and sections that return
+after removal go at the end. Tool removals precede additions. New and changed
+tools go at the end. A change of order alone produces no entry, including on
+the first preparation of a saved v1.8 conversation.
+
+After a head cut with no later system entry, the Harness writes one full baseline
+in agent order. Its edits omit each retained `pi.system` entry from model context.
+This also applies when the values match or the new baseline is empty. For manual
+preparation, append the result of `planSystemEntry` only when it has a value.
+The deprecated `planSystemEntries` functions return zero or one draft.
+
+Use deterministic section renderers. Each change costs tokens. Providers that
+accept positional system messages can reuse the prefix before a section change.
+A provider that folds the change into the leading prompt can lose that cache
+hit. A change to the top-level tool list can also change the cached prefix.
 
 Render live progress from `pi.live`, queued input from `pi.inbox`, agent settings from
 `pi.agent`, and usage from `pi.usage`. Task-graph watches supply task state. Use

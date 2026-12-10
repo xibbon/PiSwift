@@ -280,8 +280,8 @@ private func prepareGeneration(_ checkpoint: GenerationCheckpoint, _ runtime: Ta
                                           report: { error, section in
                                               runtime.scheduler.report(error, .extensionError(extension: sectionExtension(agent, key: section.key), task: runtime.invocation.reportTask))
                                           }, context: context)
-    let entries = try planSystemEntries(view: view, desired: desired, registrations: agent.tools, timestamp: runtime.now())
-    let threshold = checkpoint.compacted == nil ? try generationThresholdCompaction(view: view, planned: entries, contextWindow: model.contextWindow,
+    let entry = try planSystemEntry(view: view, desired: desired, registrations: agent.tools, timestamp: runtime.now())
+    let threshold = checkpoint.compacted == nil ? try generationThresholdCompaction(view: view, planned: entry, contextWindow: model.contextWindow,
         policy: compactionPolicy(settings: settings, model: ref, conversation: agent.compaction)) : nil
     if threshold == .blocking {
         try await runtime.commit({ tx, _ in
@@ -291,8 +291,8 @@ private func prepareGeneration(_ checkpoint: GenerationCheckpoint, _ runtime: Ta
         return
     }
     try await runtime.commit({ tx, _ in
-        var cutoff = try await tx.scanEntries(.init(conversationId: runtime.conversationId), limit: 1).items.first?.id
-        for entry in entries { cutoff = try await tx.appendEntry(runtime.conversationId, value: entry).id }
+        var cutoff = try await tx.latestEntryId(runtime.conversationId)
+        if let entry { cutoff = try await tx.appendEntry(runtime.conversationId, value: entry).id }
         guard let cutoff else { throw TaskDefinitionError("Conversation \(runtime.conversationId.rawValue) has no entries to send") }
         if threshold == .background {
             let live = try await tx.doc(LiveDoc, conversationId: runtime.conversationId)

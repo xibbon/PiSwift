@@ -7,10 +7,11 @@ func createGenerationCompaction(tx: Transaction, conversationId: ConversationID,
     try await createCompaction(tx: tx, conversationId: conversationId, input: CompactionInput(reason: reason), owner: owner)
 }
 enum GenerationCompactionThreshold { case blocking, background }
-func generationThresholdCompaction(view: ContextView, planned: [EntryDraft], contextWindow: Int, policy: CompactionPolicy) throws -> GenerationCompactionThreshold? {
+func generationThresholdCompaction(view: ContextView, planned: EntryDraft?, contextWindow: Int, policy: CompactionPolicy) throws -> GenerationCompactionThreshold? {
     guard policy.enabled, contextWindow > 0 else { return nil }
-    var extra: [Message] = []
-    for entry in planned { extra += try EntryRecord(id: EntryID(1), conversationId: rootConversationID, kind: entry.kind, model: entry.model).messages() ?? [] }
+    let extra = try planned.flatMap { entry in
+        try EntryRecord(id: EntryID(1), conversationId: rootConversationID, kind: entry.kind, model: entry.model).messages()
+    } ?? []
     let tokens = generationEstimateContext(view: view, extra: extra)
     let blocking = contextWindow - policy.reserveTokens, background = blocking - policy.backgroundTokens
     let over: GenerationCompactionThreshold? = tokens > blocking ? .blocking : policy.backgroundTokens > 0 && tokens > background ? .background : nil

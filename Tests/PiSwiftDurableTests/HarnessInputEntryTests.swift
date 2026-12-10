@@ -66,11 +66,12 @@ private func inputPlaced(_ record: SubmissionRecord) -> EntryID? {
         try await opened.harness.close(context: .background)
     }
 
+    // v1.9.0 harness-input-entries.test.ts:123–136, “rejects an input entry whose kind is not a non-empty string, writing nothing”.
     @Test func invalidKindWritesNothingAndWritesKeepBuiltInKinds() async throws {
         let opened = try await openChat(setup: HarnessChatSetup())
         let before = try await allEntries(opened.root).count
-        for kind in ["", "pi.user", "pi.compaction"] {
-            await #expect(throws: SessionError.self) { try await opened.root.submit(.input(content: .text("x"), entry: InputEntry(kind: kind)), context: .background) }
+        await #expect(throws: SessionError.message("An input entry's kind must be a non-empty string, got ")) {
+            try await opened.root.submit(.input(content: .text("x"), entry: InputEntry(kind: "")), context: .background)
         }
         // A Swift String field rejects the upstream numeric kind before admission.
         #expect(throws: (any Error).self) { try JSONValue.object(["kind": 123]).decode(InputEntry.self) }
@@ -78,6 +79,28 @@ private func inputPlaced(_ record: SubmissionRecord) -> EntryID? {
         #expect(try await opened.harness.snapshot(LiveDoc, conversationId: opened.root.id, context: .background) == LiveState())
         try await opened.root.reset(context: .background)
         #expect(try await allEntries(opened.root).last?.kind == "pi.reset")
+        try await opened.harness.close(context: .background)
+    }
+
+    // v1.9.0 harness-input-entries.test.ts:139–148, “places an input as a `pi.` entry kind: the prefix is pi core's by convention, not checked”.
+    @Test func placesPrefixedInputWithItsDataAndChecksKindBeforeRequestLookup() async throws {
+        let setup = HarnessChatSetup(clock: TestClock(now: 42))
+        setup.models.setResponses([.message(chatAssistant("hi"))])
+        let opened = try await openChat(setup: setup)
+        let entry = InputEntry(kind: "pi.harness.input", data: ["author": "ann"])
+        let submission = try await opened.root.submit(.input(content: .text("hi"), entry: entry, requestId: "first"),
+                                                      context: .background)
+        let settled = try await submission.wait(context: .background)
+        let entries = try await allEntries(opened.root)
+        let placed = try #require(entries.first { $0.kind == "pi.harness.input" })
+        #expect(placed.data == ["author": "ann"])
+        #expect(placed.model == [["role": "user", "content": "hi", "timestamp": 42]])
+        #expect(settled.status == "done" && inputPlaced(settled.record) == placed.id)
+        await #expect(throws: SessionError.message("An input entry's kind must be a non-empty string, got ")) {
+            try await opened.root.submit(.input(content: .text("again"), entry: InputEntry(kind: ""), requestId: "first"),
+                                         context: .background)
+        }
+        #expect(try await allEntries(opened.root) == entries)
         try await opened.harness.close(context: .background)
     }
 
@@ -294,7 +317,9 @@ private func inputPlaced(_ record: SubmissionRecord) -> EntryID? {
         try await opened.harness.close(context: .background)
     }
 
-    @Test func queuedInputMetadataSurvivesSQLiteReopen() async throws {
+    // v1.9.0 submissions.ts:202–206. Both application and core input kinds can be queued.
+    @Test(arguments: ["chat.mention", "pi.harness.input"])
+    func queuedInputMetadataSurvivesSQLiteReopen(kind: String) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("D5-input-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let path = directory.appendingPathComponent("session.sqlite").path
@@ -302,15 +327,16 @@ private func inputPlaced(_ record: SubmissionRecord) -> EntryID? {
         setup.models.setResponses([first.step, .message(chatAssistant("first again")), .message(chatAssistant("for f"))])
         let opened = try await openChat(storage: SqliteStorage.open(path: path), setup: setup)
         _ = try await opened.root.submit(.input(content: .text("a")), context: .background); await first.reached.wait()
-        let follow = try await opened.root.submit(.input(content: .text("f"), entry: inputMention("f")), context: .background)
+        let entry = InputEntry(kind: kind, data: ["author": "ann", "text": "f"])
+        let follow = try await opened.root.submit(.input(content: .text("f"), entry: entry), context: .background)
         try await opened.harness.close(context: .background)
         let reopened = try await openChat(storage: SqliteStorage.open(path: path), setup: setup)
-        #expect(try await inputInbox(reopened).first { $0.id == follow.id }?.inputEntry == inputMention("f"))
+        #expect(try await inputInbox(reopened).first { $0.id == follow.id }?.inputEntry == entry)
         let handle = try #require(try await reopened.harness.submission(id: follow.id, context: .background))
         let settled = try await handle.wait(context: .background)
-        let placed = try #require(try await allEntries(reopened.root).first { $0.kind == "chat.mention" })
+        let placed = try #require(try await allEntries(reopened.root).first { $0.kind == kind })
         #expect(settled.status == "done" && inputPlaced(settled.record) == placed.id)
-        #expect(placed.data == inputMention("f").data)
+        #expect(placed.data == entry.data)
         #expect(placed.model?.first?["role"] == "user" && placed.model?.first?["content"] == "f")
         try await reopened.harness.close(context: .background)
         try FileManager.default.removeItem(at: directory)

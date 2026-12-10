@@ -26,16 +26,18 @@ func holdRun(tx: Transaction, live: JSONDraft, runtime: TaskRuntime,
     return try generationTask.running(GenerationCheckpoint(phase: .finish, run: summary))
 }
 
-/// v1.5.2 generation.ts:929–960. Check requests off the Session line.
+/// v1.9.0 generation.ts:1070–1094. Check requests off the Session line.
 func prepareHookTasks(_ requests: [HookTask], runtime: TaskRuntime,
                       prepared: inout [PreparedHookTask]) throws {
     var rejected: [any Error] = []
     for request in requests {
         do {
             let name = request.task.name
-            if name.hasPrefix("pi.") { throw TaskDefinitionError("A hook cannot start the built-in task \(name)") }
             guard let installed = runtime.registry.task(name: name) else {
                 throw TaskDefinitionError("Task \(name) is not installed")
+            }
+            if AnyTaskDefinition.builtins.contains(where: { $0.identity == installed.identity }) {
+                throw TaskDefinitionError("A hook cannot start the built-in task \(name)")
             }
             let checkpoint = try installed.initial(request.input)
             guard case .object(let object) = checkpoint, case .string = object["phase"] else {
