@@ -1,4 +1,5 @@
 import Foundation
+import PiSwiftAI
 
 private func formatTokenCount(_ count: Int) -> String {
     if count >= 1_000_000 {
@@ -27,7 +28,9 @@ public func listModels(_ modelRegistry: ModelRegistry, _ searchPattern: String? 
     var filtered = models
     if let searchPattern, !searchPattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         filtered = fuzzyFilter(models, searchPattern) { model in
-            "\(model.provider) \(model.id)"
+            let text = "\(model.provider) \(model.id)"
+            guard let label = model.label, !label.isEmpty else { return text }
+            return "\(text) \(label)"
         }
     }
 
@@ -37,10 +40,12 @@ public func listModels(_ modelRegistry: ModelRegistry, _ searchPattern: String? 
     }
 
     filtered.sort {
-        if $0.provider == $1.provider {
-            return $0.id < $1.id
-        }
-        return $0.provider < $1.provider
+        let providerOrder = $0.provider.localizedCompare($1.provider)
+        if providerOrder != .orderedSame { return providerOrder == .orderedAscending }
+        let leftRank = $0.rank ?? 0
+        let rightRank = $1.rank ?? 0
+        if leftRank != rightRank { return leftRank < rightRank }
+        return $0.id.localizedCompare($1.id) == .orderedAscending
     }
 
     let rows = filtered.map { model in

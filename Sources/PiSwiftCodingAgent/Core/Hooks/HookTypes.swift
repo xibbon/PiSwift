@@ -516,6 +516,8 @@ public struct HookVirtualModelDefinition: Sendable {
 public struct HookProviderModel: Sendable {
     public var id: String
     public var name: String?
+    public var rank: Double?
+    public var label: String?
     public var api: Api?
     public var baseUrl: String?
     public var reasoning: Bool
@@ -547,10 +549,14 @@ public struct HookProviderModel: Sendable {
         thinkingLevelMap: ThinkingLevelMap? = nil,
         inputLimits: ModelInputLimits? = nil,
         promptCache: ModelPromptCache? = nil,
-        samplingParamsByThinkingLevel: SamplingParamsByThinkingLevel? = nil
+        samplingParamsByThinkingLevel: SamplingParamsByThinkingLevel? = nil,
+        rank: Double? = nil,
+        label: String? = nil
     ) {
         self.id = id
         self.name = name
+        self.rank = rank
+        self.label = label
         self.api = api
         self.baseUrl = baseUrl
         self.reasoning = reasoning
@@ -574,11 +580,31 @@ public enum HookProviderModelConfig: Sendable {
     case chat(HookProviderModel)
     case image(HookProviderImageModel)
     case classifier(HookProviderClassifierModel)
+
+    /// Lower values sort first among similar matches. An absent rank has the sort value zero.
+    public var rank: Double? {
+        switch self {
+        case .chat(let model): model.rank
+        case .image(let model): model.rank
+        case .classifier(let model): model.rank
+        }
+    }
+
+    /// A short note for model lists and search.
+    public var label: String? {
+        switch self {
+        case .chat(let model): model.label
+        case .image(let model): model.label
+        case .classifier(let model): model.label
+        }
+    }
 }
 
 public struct HookProviderImageModel: Sendable {
     public var id: String
     public var name: String?
+    public var rank: Double?
+    public var label: String?
     public var api: ImageApi
     public var baseUrl: String?
     public var input: [ModelInput]
@@ -591,9 +617,11 @@ public struct HookProviderImageModel: Sendable {
                 input: [ModelInput] = [.text], output: [ModelInput] = [.image],
                 inputLimits: ModelInputLimits? = nil,
                 cost: ModelCost = ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-                headers: ProviderHeaders? = nil) {
+                headers: ProviderHeaders? = nil, rank: Double? = nil, label: String? = nil) {
         self.id = id
         self.name = name
+        self.rank = rank
+        self.label = label
         self.api = api
         self.baseUrl = baseUrl
         self.input = input
@@ -607,6 +635,8 @@ public struct HookProviderImageModel: Sendable {
 public struct HookProviderClassifierModel: Sendable, Codable {
     public var id: String
     public var name: String?
+    public var rank: Double?
+    public var label: String?
     public var api: ClassifierApi
     public var baseUrl: String?
     public var input: [ModelInput]
@@ -619,9 +649,12 @@ public struct HookProviderClassifierModel: Sendable, Codable {
     public init(id: String, name: String? = nil, api: ClassifierApi, baseUrl: String? = nil,
                 input: [ModelInput] = [.text], inputLimits: ModelInputLimits? = nil,
                 cost: ModelCost = ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
-                contextWindow: Int, headers: ProviderHeaders? = nil, compat: SystemOneCompat? = nil) {
+                contextWindow: Int, headers: ProviderHeaders? = nil, compat: SystemOneCompat? = nil,
+                rank: Double? = nil, label: String? = nil) {
         self.id = id
         self.name = name
+        self.rank = rank
+        self.label = label
         self.api = api
         self.baseUrl = baseUrl
         self.input = input

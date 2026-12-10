@@ -209,8 +209,10 @@ private func selectFuzzy(_ matches: [Model], usable: (String) -> Bool) -> ModelR
 }
 
 private func bestFuzzyMatch(_ matches: [Model]) -> Model? {
-    let aliases = matches.filter { isModelAlias($0.id) }
-    return (aliases.isEmpty ? matches : aliases).sorted { $0.id.localizedCompare($1.id) == .orderedDescending }.first
+    guard let lowestRank = matches.lazy.map({ $0.rank ?? 0 }).min() else { return nil }
+    let ranked = matches.filter { ($0.rank ?? 0) == lowestRank }
+    let aliases = ranked.filter { isModelAlias($0.id) }
+    return (aliases.isEmpty ? ranked : aliases).sorted { $0.id.localizedCompare($1.id) == .orderedDescending }.first
 }
 
 private func isModelAlias(_ id: String) -> Bool {

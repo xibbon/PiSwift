@@ -94,7 +94,8 @@ public final class FakeDurableModels: DurableModels {
         models = definitions.map {
             Model(id: $0.id, name: $0.name ?? $0.id, api: api, provider: provider,
                   baseUrl: "http://localhost:0", reasoning: $0.reasoning, input: $0.input,
-                  cost: $0.cost, contextWindow: $0.contextWindow, maxTokens: $0.maxTokens)
+                  cost: $0.cost, contextWindow: $0.contextWindow, maxTokens: $0.maxTokens,
+                  rank: $0.rank, label: $0.label)
         }
         storage.withLock { $0.responses = responses }
     }

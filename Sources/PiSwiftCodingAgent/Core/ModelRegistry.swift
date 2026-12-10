@@ -737,76 +737,39 @@ private func mergeClassifierCompat(_ base: SystemOneCompat?, _ override: SystemO
 }
 
 private func applyModelOverride(model: Model, override: ModelOverride) -> Model {
-    var updated = model
-    if let name = override.name { updated = Model(id: updated.id, name: name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: updated.input, cost: updated.cost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens, samplingParams: updated.samplingParams, headers: updated.headers, compat: updated.compat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel) }
-    if let baseUrl = override.baseUrl {
-        updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: baseUrl, reasoning: updated.reasoning, input: updated.input, cost: updated.cost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens, samplingParams: updated.samplingParams, headers: updated.headers, compat: updated.compat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel)
-    }
-    if let reasoning = override.reasoning {
-        updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: reasoning, input: updated.input, cost: updated.cost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens, samplingParams: updated.samplingParams, headers: updated.headers, compat: updated.compat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel)
-    }
-    if let input = override.input {
-        let mapped = input.compactMap { ModelInput(rawValue: $0) }
-        updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: mapped, cost: updated.cost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens, samplingParams: updated.samplingParams, headers: updated.headers, compat: updated.compat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel)
-    }
-    if let contextWindow = override.contextWindow {
-        updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: updated.input, cost: updated.cost, contextWindow: contextWindow, maxTokens: updated.maxTokens, samplingParams: updated.samplingParams, headers: updated.headers, compat: updated.compat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel)
-    }
-    if let maxTokens = override.maxTokens {
-        updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: updated.input, cost: updated.cost, contextWindow: updated.contextWindow, maxTokens: maxTokens, samplingParams: updated.samplingParams, headers: updated.headers, compat: updated.compat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel)
-    }
-    if let samplingParams = override.samplingParams {
-        let mergedSamplingParams = (updated.samplingParams ?? [:]).merging(samplingParams) { _, value in value }
-        updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: updated.input, cost: updated.cost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens, samplingParams: mergedSamplingParams, headers: updated.headers, compat: updated.compat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel)
-    }
-    if let samplingParamsByThinkingLevel = override.samplingParamsByThinkingLevel {
-        var merged = updated.samplingParamsByThinkingLevel ?? [:]
-        for (level, params) in samplingParamsByThinkingLevel {
-            merged[level] = (merged[level] ?? [:]).merging(params) { _, value in value }
+    let cost = override.cost.map {
+        ModelCost(
+            input: $0.input ?? model.cost.input,
+            output: $0.output ?? model.cost.output,
+            cacheRead: $0.cacheRead ?? model.cost.cacheRead,
+            cacheWrite: $0.cacheWrite ?? model.cost.cacheWrite,
+            imageOutput: $0.imageOutput ?? model.cost.imageOutput,
+            tiers: $0.tiers ?? model.cost.tiers
+        )
+    } ?? model.cost
+    let sampling = override.samplingParams.map {
+        (model.samplingParams ?? [:]).merging($0) { _, value in value }
+    } ?? model.samplingParams
+    let samplingByLevel = override.samplingParamsByThinkingLevel.map {
+        (model.samplingParamsByThinkingLevel ?? [:]).merging($0) { base, override in
+            base.merging(override) { _, value in value }
         }
-        updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: updated.input, cost: updated.cost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens, samplingParams: updated.samplingParams, headers: updated.headers, compat: updated.compat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: merged)
-    }
-    if let thinkingLevelMap = override.thinkingLevelMap {
-        let mergedThinkingLevelMap = (updated.thinkingLevelMap ?? [:]).merging(thinkingLevelMap) { _, value in value }
-        updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: updated.input, cost: updated.cost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens, samplingParams: updated.samplingParams, headers: updated.headers, compat: updated.compat, thinkingLevelMap: mergedThinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel)
-    }
+    } ?? model.samplingParamsByThinkingLevel
+    let thinkingLevels = override.thinkingLevelMap.map {
+        (model.thinkingLevelMap ?? [:]).merging($0) { _, value in value }
+    } ?? model.thinkingLevelMap
 
-    if let cost = override.cost {
-        let mergedCost = ModelCost(
-            input: cost.input ?? updated.cost.input,
-            output: cost.output ?? updated.cost.output,
-            cacheRead: cost.cacheRead ?? updated.cost.cacheRead,
-            cacheWrite: cost.cacheWrite ?? updated.cost.cacheWrite,
-            imageOutput: cost.imageOutput ?? updated.cost.imageOutput,
-            tiers: cost.tiers ?? updated.cost.tiers
-        )
-        updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: updated.input, cost: mergedCost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens, samplingParams: updated.samplingParams, headers: updated.headers, compat: updated.compat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel)
-    }
-
-    if let headers = override.headers {
-        let mergedHeaders = mergeProviderHeaders(updated.headers, headers)
-        updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: updated.input, cost: updated.cost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens, samplingParams: updated.samplingParams, headers: mergedHeaders, compat: updated.compat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel)
-    }
-
-    let mergedCompat = mergeCompat(updated.compat, override.compat)
-    if mergedCompat != nil {
-        updated = Model(id: updated.id, name: updated.name, api: updated.api, provider: updated.provider, baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: updated.input, cost: updated.cost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens, samplingParams: updated.samplingParams, headers: updated.headers, compat: mergedCompat, thinkingLevelMap: updated.thinkingLevelMap, inputLimits: updated.inputLimits, promptCache: updated.promptCache, samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel)
-    }
-
-    if override.inputLimits != nil || override.promptCache != nil {
-        updated = Model(
-            id: updated.id, name: updated.name, api: updated.api, provider: updated.provider,
-            baseUrl: updated.baseUrl, reasoning: updated.reasoning, input: updated.input,
-            cost: updated.cost, contextWindow: updated.contextWindow, maxTokens: updated.maxTokens,
-            samplingParams: updated.samplingParams, headers: updated.headers, compat: updated.compat,
-            thinkingLevelMap: updated.thinkingLevelMap,
-            inputLimits: override.inputLimits ?? updated.inputLimits,
-            promptCache: override.promptCache ?? updated.promptCache,
-            samplingParamsByThinkingLevel: updated.samplingParamsByThinkingLevel
-        )
-    }
-
-    return updated
+    return Model(
+        id: model.id, name: override.name ?? model.name, api: model.api, provider: model.provider,
+        baseUrl: override.baseUrl ?? model.baseUrl, reasoning: override.reasoning ?? model.reasoning,
+        input: override.input?.compactMap(ModelInput.init(rawValue:)) ?? model.input,
+        cost: cost, contextWindow: override.contextWindow ?? model.contextWindow,
+        maxTokens: override.maxTokens ?? model.maxTokens, samplingParams: sampling,
+        headers: mergeProviderHeaders(model.headers, override.headers),
+        compat: mergeCompat(model.compat, override.compat), thinkingLevelMap: thinkingLevels,
+        inputLimits: override.inputLimits ?? model.inputLimits, promptCache: override.promptCache ?? model.promptCache,
+        samplingParamsByThinkingLevel: samplingByLevel, rank: model.rank, label: model.label
+    )
 }
 
 func findModelDefaults(_ models: [Model], modelId: String, api: Api? = nil) -> Model? {
@@ -849,7 +812,8 @@ private func normalizeProviderModel(_ model: Model) -> Model {
         thinkingLevelMap: model.thinkingLevelMap,
         inputLimits: model.inputLimits,
         promptCache: model.promptCache,
-        samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel
+        samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel,
+        rank: model.rank, label: model.label
     )
 }
 
@@ -1127,33 +1091,35 @@ public final class ModelRegistry: Sendable {
         let allModels: [AnyModel] = config.models.map { definition in
             switch definition {
             case .chat(let model):
-            let registered = Model(
-                id: model.id,
-                name: model.name ?? model.id,
-                api: model.api ?? config.api,
-                provider: config.provider,
-                baseUrl: model.baseUrl ?? config.baseUrl,
-                reasoning: model.reasoning,
-                input: model.input,
-                cost: model.cost,
-                contextWindow: model.contextWindow,
-                maxTokens: model.maxTokens,
-                samplingParams: model.samplingParams,
-                headers: mergeHeaders(config.headers, model.headers),
-                compat: mergeCompat(config.compat, model.compat),
-                thinkingLevelMap: model.thinkingLevelMap,
-                inputLimits: model.inputLimits,
-                promptCache: model.promptCache,
-                samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel
-            )
-            let overridden = configuredOverrides[model.id].map { applyModelOverride(model: registered, override: $0) } ?? registered
-            return .chat(normalizeProviderModel(overridden))
+                let registered = Model(
+                    id: model.id,
+                    name: model.name ?? model.id,
+                    api: model.api ?? config.api,
+                    provider: config.provider,
+                    baseUrl: model.baseUrl ?? config.baseUrl,
+                    reasoning: model.reasoning,
+                    input: model.input,
+                    cost: model.cost,
+                    contextWindow: model.contextWindow,
+                    maxTokens: model.maxTokens,
+                    samplingParams: model.samplingParams,
+                    headers: mergeHeaders(config.headers, model.headers),
+                    compat: mergeCompat(config.compat, model.compat),
+                    thinkingLevelMap: model.thinkingLevelMap,
+                    inputLimits: model.inputLimits,
+                    promptCache: model.promptCache,
+                    samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel,
+                    rank: model.rank, label: model.label
+                )
+                let overridden = configuredOverrides[model.id].map { applyModelOverride(model: registered, override: $0) } ?? registered
+                return .chat(normalizeProviderModel(overridden))
             case .image(let model):
                 return .image(ImageModel(
                     id: model.id, name: model.name ?? model.id, api: model.api,
                     provider: config.provider, baseUrl: model.baseUrl ?? config.baseUrl,
                     input: model.input, output: model.output, cost: model.cost,
-                    headers: mergeHeaders(config.headers, model.headers), inputLimits: model.inputLimits
+                    headers: mergeHeaders(config.headers, model.headers), inputLimits: model.inputLimits,
+                    rank: model.rank, label: model.label
                 ))
             case .classifier(let model):
                 return .classifier(ClassifierModel(
@@ -1161,7 +1127,7 @@ public final class ModelRegistry: Sendable {
                     provider: config.provider, baseUrl: model.baseUrl ?? config.baseUrl,
                     input: model.input, cost: model.cost, contextWindow: model.contextWindow,
                     headers: mergeHeaders(config.headers, model.headers), inputLimits: model.inputLimits,
-                    compat: model.compat
+                    compat: model.compat, rank: model.rank, label: model.label
                 ))
             }
         }
@@ -1933,25 +1899,7 @@ public final class ModelRegistry: Sendable {
         guard let baseUrl, !baseUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, baseUrl != model.baseUrl else {
             return model
         }
-        return Model(
-            id: model.id,
-            name: model.name,
-            api: model.api,
-            provider: model.provider,
-            baseUrl: baseUrl,
-            reasoning: model.reasoning,
-            input: model.input,
-            cost: model.cost,
-            contextWindow: model.contextWindow,
-            maxTokens: model.maxTokens,
-            samplingParams: model.samplingParams,
-            headers: model.headers,
-            compat: model.compat,
-            thinkingLevelMap: model.thinkingLevelMap,
-            inputLimits: model.inputLimits,
-            promptCache: model.promptCache,
-            samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel
-        )
+        return model.with(baseUrl: baseUrl)
     }
 
     private func githubCopilotSupportedModelIds() async -> Set<String>? {
@@ -2102,13 +2050,14 @@ public final class ModelRegistry: Sendable {
             return .image(ImageModel(id: value.id, name: value.name, api: value.api,
                 provider: value.provider, baseUrl: baseUrl,
                 input: value.input, output: value.output, cost: value.cost,
-                headers: headers, inputLimits: value.inputLimits))
+                headers: headers, inputLimits: value.inputLimits, rank: value.rank, label: value.label))
         case .classifier(let value):
             return .classifier(ClassifierModel(id: value.id, name: value.name, api: value.api,
                 provider: value.provider, baseUrl: baseUrl,
                 input: value.input, cost: value.cost, contextWindow: value.contextWindow,
                 headers: headers, inputLimits: value.inputLimits,
-                compat: mergeClassifierCompat(value.compat, providerOverride.classifierCompat)))
+                compat: mergeClassifierCompat(value.compat, providerOverride.classifierCompat),
+                rank: value.rank, label: value.label))
         }
     }
 
@@ -2158,7 +2107,8 @@ public final class ModelRegistry: Sendable {
             thinkingLevelMap: model.thinkingLevelMap,
             inputLimits: model.inputLimits,
             promptCache: model.promptCache,
-            samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel
+            samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel,
+            rank: model.rank, label: model.label
         )
         if let override = state.configuredModelOverrides[model.provider]?[model.id] {
             configured = applyModelOverride(model: configured, override: override)
@@ -2203,7 +2153,8 @@ public final class ModelRegistry: Sendable {
                     thinkingLevelMap: model.thinkingLevelMap,
                     inputLimits: model.inputLimits,
                     promptCache: model.promptCache,
-                    samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel
+                    samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel,
+                    rank: model.rank, label: model.label
                 )
 
                 if let override = perModelOverrides[model.id] {
@@ -2244,7 +2195,8 @@ public final class ModelRegistry: Sendable {
                     thinkingLevelMap: custom.thinkingLevelMap,
                     inputLimits: custom.inputLimits,
                     promptCache: custom.promptCache,
-                    samplingParamsByThinkingLevel: custom.samplingParamsByThinkingLevel
+                    samplingParamsByThinkingLevel: custom.samplingParamsByThinkingLevel,
+                    rank: custom.rank, label: custom.label
                 )
                 merged[index] = normalizeProviderModel(withCompat)
             } else {

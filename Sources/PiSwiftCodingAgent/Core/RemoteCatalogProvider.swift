@@ -373,7 +373,8 @@ private func migrateOpenRouterChatImages(_ models: [AnyModel]) -> [AnyModel] {
         guard case .image(let image) = model, image.api == .openrouterImages else { return model }
         return .image(ImageModel(id: image.id, name: image.name, api: .openrouterChatImages,
             provider: image.provider, baseUrl: image.baseUrl, input: image.input, output: image.output,
-            cost: image.cost, headers: image.headers, inputLimits: image.inputLimits))
+            cost: image.cost, headers: image.headers, inputLimits: image.inputLimits,
+            rank: image.rank, label: image.label))
     }
 }
 

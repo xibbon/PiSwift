@@ -154,7 +154,7 @@ private func buildFallbackModel(_ target: ModelReferenceTarget, modelId: String,
         contextWindow: base.contextWindow, maxTokens: base.maxTokens, samplingParams: base.samplingParams,
         headers: base.headers, compat: base.compat, thinkingLevelMap: base.thinkingLevelMap,
         inputLimits: base.inputLimits, promptCache: base.promptCache,
-        samplingParamsByThinkingLevel: base.samplingParamsByThinkingLevel
+        samplingParamsByThinkingLevel: base.samplingParamsByThinkingLevel, rank: base.rank, label: base.label
     )
 }
 

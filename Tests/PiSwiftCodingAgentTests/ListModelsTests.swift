@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import PiSwiftAI
 import Synchronization
 import Testing
 @testable import PiSwiftCodingAgent
@@ -160,4 +161,35 @@ private final class CapturedPipeReader: Sendable {
     let providers = output.split(separator: "\n").compactMap { $0.split(separator: " ").first }
     #expect(providers.contains("google"))
     #expect(!providers.contains("google-ai-ultra"))
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1))) func cc1aListModelsSortsRanksAndFindsLabels() async {
+    let registry = ModelRegistry(.inMemory(), modelsStore: InMemoryModelsStore(), networkEnabled: false)
+    registry.registerProvider(.init(provider: "cc1a-alpha", api: .openAICompletions,
+        baseUrl: "https://example.invalid", apiKey: "test", models: [
+            HookProviderModel(id: "b", rank: 0), HookProviderModel(id: "a", name: "Evening Star", label: ""),
+            HookProviderModel(id: "c", rank: 0.25), HookProviderModel(id: "z", rank: -0.5, label: "Evening Star")
+        ]), sourceId: "list")
+    registry.registerProvider(.init(provider: "cc1a-beta", api: .openAICompletions,
+        baseUrl: "https://example.invalid", apiKey: "test", models: [HookProviderModel(id: "a", rank: -2)]),
+        sourceId: "list")
+
+    await processOutputCaptureGate.acquire()
+    defer { Task { await processOutputCaptureGate.release() } }
+    let table = await captureFD(STDOUT_FILENO) { await listModels(registry) }
+    let columns = table.split(separator: "\n").map { $0.split(separator: " ").map(String.init) }
+    #expect(columns.first == ["provider", "model", "context", "max-out", "thinking", "images"])
+    let fixtureRows = columns.filter { $0.first?.hasPrefix("cc1a-") == true }
+    #expect(fixtureRows.allSatisfy { $0.count == 6 })
+    #expect(fixtureRows.map { $0.prefix(2).joined(separator: "/") } == [
+        "cc1a-alpha/z", "cc1a-alpha/a", "cc1a-alpha/b", "cc1a-alpha/c", "cc1a-beta/a"
+    ])
+
+    let hits = await captureFD(STDOUT_FILENO) { await listModels(registry, "EVENING star") }
+    let rows = hits.split(separator: "\n").map { $0.split(separator: " ") }
+    let matchingRows = rows.filter { $0.first?.hasPrefix("cc1a-") == true }
+    #expect(matchingRows.count == 1)
+    #expect(matchingRows.first?.prefix(2) == ["cc1a-alpha", "z"])
+    #expect(matchingRows.first?.count == 6)
 }

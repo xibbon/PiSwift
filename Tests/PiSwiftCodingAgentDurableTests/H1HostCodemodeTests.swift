@@ -379,3 +379,34 @@ struct H1HostCodemodeTests {
         }
     }
 }
+
+@Test(.timeLimit(.minutes(1))) func cc1aDurableScriptReadsFauxModelRankAndLabel() async throws {
+    let paths = try H1HostPaths()
+    defer { paths.remove() }
+    let registry = ModelRegistry(.inMemory(), paths.agent.path, modelsStore: InMemoryModelsStore(), networkEnabled: false)
+    let code = """
+        const model = await models.getModelOfType('chat', 'faux', 'faux-1');
+        return [model.rank, model.label, 'headers' in model];
+        """
+    let fake = FakeDurableModels(options: .init(models: [
+        .init(id: "faux-1", rank: -2.5, label: "local")
+    ]), responses: [.message(h1HostCall("codemode", ["code": AnyCodable(code)])), .message(chatAssistant("host done"))])
+    let model = try #require(fake.getModel(provider: "faux", modelId: "faux-1"))
+    registry.registerProvider(HookProviderConfig(provider: model.provider, api: model.api,
+        baseUrl: model.baseUrl, apiKey: "test", streamSimple: { model, context, options in
+            fake.streamSimple(model: model, context: .init(messages: context.messages), options: options ?? .init())
+        }, models: [.chat(.init(id: model.id, headers: ["X-Test": "private"], rank: model.rank, label: model.label))]),
+        sourceId: "catalog-test")
+    let models = await RegistryCodemodeModels.create(registry: registry)
+    let result = try await paths.open(models, available: models.getAvailableSnapshot())
+    do {
+        await result.controller.submit("Read the model", whenBusy: .followUp)
+        try await h1HostWait(result)
+        let message = try h1HostResult(result.view.current().conversation.entries)
+        #expect(try h1HostOutput(message) == #"[-2.5,"local",false]"#)
+        await result.close()
+    } catch {
+        await result.close()
+        throw error
+    }
+}

@@ -412,3 +412,18 @@ private func v100Response(_ model: Model, script: String? = nil) -> AssistantMes
     // v1.5.2 C-SESS 705d047cb, system-prompt.ts:162-168: the earlier extra script-reference line is gone.
     #expect(!prompt.contains("Codemode script reference:"))
 }
+
+@Test(.timeLimit(.minutes(1))) func cc1aCodemodeReadsModelRankAndLabel() async throws {
+    let registry = ModelRegistry(.inMemory(), modelsStore: InMemoryModelsStore(), networkEnabled: false)
+    registry.registerProvider(HookProviderConfig(provider: "ranked-catalog", api: .openAICompletions,
+        baseUrl: "https://example.invalid", apiKey: "test", models: [
+            .image(.init(id: "image", api: .openrouterImages, headers: ["X-Test": "private"],
+                         rank: -1.25, label: "preview"))
+        ]), sourceId: "catalog-test")
+    let result = try await v100Run("""
+        const model = await models.getModelOfType('image', 'ranked-catalog', 'image');
+        return [model.rank, model.label, 'headers' in model];
+        """, context: v100Context(registry), options: .init(models: true))
+    #expect(result.isError != true)
+    #expect(v100Text(result) == #"[-1.25,"preview",false]"#)
+}
