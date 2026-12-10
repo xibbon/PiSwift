@@ -25,7 +25,8 @@ private func c2aTemporaryDirectory() throws -> URL {
 @Suite struct C2aConfigSchemaTests {
     @Test func bundledArtifactsMatchPublishedSchemas() throws {
         let expected: [BundledConfigSchema: String] = [
-            .settings: "febfb4246c9adfb60795b32a0645c15aae1bf5a26bc5340c80c468e4a7057089",
+            // v1.9.0 schemas/settings.schema.json:662. The default inline budget is zero.
+            .settings: "3a8e441d447b328b4e371873eb8646e4b41885f25444c8531f426930e0db4fec",
             .models: "efc75d98adbcf641219b90dc63940b9e793b6432d13a043302eeb85d5a875032",
             .keybindings: "46d494b2493cd9fcf957d352aac653fe6f04121254f34033a5664e7c8f9928aa",
             .theme: "f526a690b63c6303296f683c9df6077ddc290ee9acb1bc27eedef169c0caad59",

@@ -450,6 +450,7 @@ public final class AgentSession: Sendable {
     }
 
     private let bashOperations: BashOperations?
+    private let basePromptSections: SystemPromptSections?
     private let state: LockedState<State>
     private let configuredCreationDiagnostics: [ResourceDiagnostic]
     private let replacementDiagnosticState = LockedState(ReplacementDiagnosticState())
@@ -985,6 +986,7 @@ public final class AgentSession: Sendable {
     }
 
     public init(config: AgentSessionConfig) {
+        basePromptSections = config.systemPromptOptions?.sections
         let initialTools = config.agent.state.tools
         let initialRegistry = config.toolRegistry ?? Dictionary(
             initialTools.map { ($0.name, $0) }, uniquingKeysWith: { _, newer in newer })
@@ -2460,10 +2462,13 @@ public final class AgentSession: Sendable {
             }
             return ToolInfo(name: tool.name, description: definition?.description ?? tool.description,
                             sourceInfo: source, parameters: definition?.parameters ?? tool.parameters,
+                            outputSchema: definition.map(\.outputSchema) ?? tool.outputSchema,
                             promptGuidelines: definition?.promptGuidelines ?? builtInToolPrompt[tool.name]?.guidelines,
                             exposure: definition?.exposure ?? .direct,
                             namespace: definition?.namespace, annotations: definition?.annotations,
-                            ownerPath: ownerPath, reachesTools: definition?.reachesTools)
+                            ownerPath: ownerPath, reachesTools: definition?.reachesTools,
+                            discoveryInputSchema: definition?.discoveryInputSchema,
+                            discoveryOutputSchema: definition?.discoveryOutputSchema)
         }
     }
 
@@ -2901,11 +2906,15 @@ public final class AgentSession: Sendable {
         }
         var messages: [AgentMessage] = []
         var handlerMessages: [AgentMessage] = []
-        forcedRequestPrompt = state.withLock { $0.systemPromptOptions.forceSystemPrompt }
-        state.withLock { $0.runSystemPromptAppend = nil }
+        state.withLock { current in
+            current.forcedRequestPrompt = current.systemPromptOptions.forceSystemPrompt
+            current.runSystemPromptAppend = nil
+            current.systemPromptOptions.sections = basePromptSections
+        }
         var systemPromptAppend: String?
         if let hookRunner = _hookRunner, hookRunner.hasHandlers("before_agent_start") {
-            if let result = await hookRunner.emitBeforeAgentStart(payload) {
+            var sections = basePromptSections ?? SystemPromptSections([])
+            if let result = await hookRunner.emitBeforeAgentStart(payload, sections: sections) {
                 if let hookMessages = result.messages {
                     for message in hookMessages {
                         let hookMessage = HookMessage(
@@ -2919,17 +2928,16 @@ public final class AgentSession: Sendable {
                     }
                 }
                 systemPromptAppend = result.systemPromptAppend
-                forcedRequestPrompt = result.systemPrompt
+                if let prompt = result.systemPrompt { forcedRequestPrompt = prompt }
                 if !result.sections.isEmpty {
-                    state.withLock { state in
-                        var sections = state.systemPromptOptions.sections ?? SystemPromptSections([])
-                        for name in result.sections.keys.sorted() {
-                            if let value = result.sections[name] ?? nil { sections[name] = value }
-                            else { sections.remove(name) }
-                        }
-                        state.systemPromptOptions.sections = sections
-                    }
+                    sections.applyHookChanges(result.sections)
+                    state.withLock { $0.systemPromptOptions.sections = sections }
                 }
+            }
+            // A handler can change the rules used to prepare the current tool declarations.
+            let active = getActiveToolNames()
+            if state.withLock({ current in active.contains { current.toolDefinitions[$0]?.prepareLoadout != nil } }) {
+                setActiveTools(active)
             }
         }
         if let systemPromptAppend, !systemPromptAppend.isEmpty {

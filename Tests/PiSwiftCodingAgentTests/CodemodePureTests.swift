@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import PiSwiftAI
 import PiSwiftAgent
-import PiSwiftCodingAgent
+@testable import PiSwiftCodingAgent
 
 private func schema(_ value: Any) -> AnyCodable { AnyCodable(value) }
 
@@ -171,6 +171,23 @@ private func codemodeTestTool(_ name: String, _ description: String, properties:
     var namespaces: [String: ToolNamespace] = [:]
     for tool in github { namespaces[tool.name] = ToolNamespace(name: "mcp__github", description: "GitHub server") }
     for tool in docs { namespaces[tool.name] = ToolNamespace(name: "mcp__docs") }
+    // v1.9.0 tool.ts:167–190. Deferred tools contribute namespace records.
+    let infos = all.map { tool in
+        ToolInfo(name: tool.name, description: tool.description, parameters: tool.parameters,
+                 exposure: github.contains { $0.name == tool.name } ? .deferred : .codemode,
+                 namespace: namespaces[tool.name])
+    }
+    #expect(createCodemodeSection(infos, active: [], mode: .on, budget: 0) == """
+        Tools scripts can call: read_notes
+        Namespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:
+        - mcp__docs
+        - mcp__github: GitHub server
+        """)
+    let inlined = createCodemodeSection(infos, active: [], mode: .on, budget: 3000) ?? ""
+    #expect(inlined.contains("### `read_notes`"))
+    #expect(inlined.contains("### `mcp__docs__search`"))
+    #expect(!inlined.contains("### `mcp__github__a`"))
+    // The public compatibility builder retains its previous format and budget.
     let complete = createCodemodeDescription(all, options: .init(namespaces: namespaces, inlineBudget: nil))
     // Upstream CM6: lean catalog, no counts, no deferred namespace sections.
     #expect(complete.contains("Nested tools:"))
@@ -202,7 +219,12 @@ private func codemodeTestTool(_ name: String, _ description: String, properties:
 @Test func codemodeSettingsAndResultsMatchUpstream() throws {
     let manager = SettingsManager.inMemory()
     #expect(manager.getCodemodeMode() == .on)
-    #expect(manager.getCodemodeInlineBudget() == 3_000)
+    // v1.9.0 core/settings-defaults.ts:63 and schemas/settings.schema.json:661.
+    #expect(manager.getCodemodeInlineBudget() == 0)
+    manager.setCodemodeInlineBudget(3000)
+    #expect(manager.getCodemodeInlineBudget() == 3000)
+    manager.setCodemodeInlineBudget(0.5)
+    #expect(manager.getCodemodeInlineBudget() == 0.5)
     manager.setCodemodeMode(.only)
     manager.setCodemodeInlineBudget(0)
     #expect(manager.getCodemodeMode() == .only)
@@ -261,5 +283,6 @@ private func codemodeTestTool(_ name: String, _ description: String, properties:
     #expect(reloaded.getCodemodeMode() == .only)
     #expect(reloaded.getCodemodeInlineBudget() == 75)
     try #"{"codemode":{"mode":"only","inlineBudget":-1}}"#.write(to: path, atomically: true, encoding: .utf8)
-    #expect(SettingsManager.create(directory.path, directory.path).getCodemodeInlineBudget() == 3_000)
+    // v1.9.0 extensions/codemode/index.ts:29–34.
+    #expect(SettingsManager.create(directory.path, directory.path).getCodemodeInlineBudget() == 0)
 }

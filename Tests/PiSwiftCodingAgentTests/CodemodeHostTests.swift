@@ -715,3 +715,53 @@ private struct HostWeakProbe: Sendable {
     #expect(hostText(result).contains("read"))
     #expect(prepared.withLock { $0 } == 1)
 }
+
+// v1.9.0 execute.ts:695–719 and sandbox.test.ts:452–458.
+@Test func cc2DiscoveryGlobalsUseCallableToolsAndPreserveErrors() async throws {
+    let tool = AgentTool(label: "Search", name: "mcp__docs__search", description: "Search the documents.",
+                         parameters: ["type": AnyCodable("object")]) { _, _, _, _ in AgentToolResult(content: []) }
+    let context = hostContext(tool) { name, args, _ in
+        AgentToolCallOutcome(toolCall: AgentToolCall(id: "search", name: name, arguments: args),
+                             result: AgentToolResult(content: []), isError: false)
+    }
+    let calls = LockedState<[String]>([])
+    let result = try await executeCodemode(toolCallId: "discovery", params: ["code": AnyCodable("""
+        const ns = await api("docs");
+        const tool = await api("docs.search");
+        const search = await api({query: "documents"});
+        const verbose = await describeTool("mcp__docs__search");
+        const hits = await searchTools("documents");
+        const info = await describeNamespace("docs");
+        let error, hint;
+        try { await searchTools(42); } catch (e) { error = e.message; }
+        try { tools.billing; } catch (e) { hint = e.message; }
+        return {ns, tool, search, info, error, hint,
+          verbose: verbose === hits[0].description && verbose === ALL_TOOLS[0].description};
+        """)], context: context, options: .init(getToolNamespace: { _ in
+            .init(name: "mcp__docs", instructions: "Read the index.", version: "one", aliases: ["docs"])
+        }, recordDiscoveryCall: { name in calls.withLock { $0.append(name) } }))
+    #expect(result.isError != true)
+    let output = try #require(result.content.last.flatMap { block -> String? in
+        if case .text(let text) = block { return text.text }
+        return nil
+    })
+    let fields = try #require(try JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
+    for key in ["ns", "tool", "search"] {
+        #expect((fields[key] as? String)?.contains("tools.mcp__docs__search(args:") == true)
+    }
+    #expect((fields["ns"] as? String)?.contains("// Read the index.") == true)
+    #expect((fields["search"] as? String)?.contains(#"// best matches for "documents""#) == true)
+    #expect((fields["info"] as? [String: Any])?["version"] as? String == "one")
+    #expect(fields["verbose"] as? Bool == true)
+    #expect(fields["error"] as? String == "searchTools() expects a query string")
+    #expect(fields["hint"] as? String ==
+        #"tools.billing does not exist. Available: mcp__docs__search. await api("billing") shows the APIs it may mean. Check for a member with "billing" in tools."#)
+    #expect(calls.withLock { $0 } == ["api", "api", "api", "describeTool", "searchTools", "describeNamespace", "searchTools"])
+}
+
+@Test func cc2DiscoveryReachMatchesSourceChains() throws {
+    let reach = try #require(createCodemodeToolDefinition().reachesTools)
+    #expect(reach(["code": AnyCodable("return await api \n ('docs')")]) == .all)
+    #expect(reach(["code": AnyCodable("return tools . mcp. docs . search()")]) == .words(["return", "tools__mcp__docs__search"]))
+    #expect(reach(["code": AnyCodable("api myapi() api_name other_api()")]) == .words(["api", "myapi", "api_name", "other_api"]))
+}

@@ -1272,11 +1272,20 @@ public final class HookRunner: Sendable {
     }
 
     public func emitBeforeAgentStart(_ payload: BeforeAgentStartEvent.Payload) async -> BeforeAgentStartCombinedResult? {
+        await emitBeforeAgentStart(payload, sections: SystemPromptSections([]))
+    }
+
+    public func emitBeforeAgentStart(_ payload: BeforeAgentStartEvent.Payload,
+                                     sections initialSections: SystemPromptSections) async -> BeforeAgentStartCombinedResult? {
         var messages: [HookMessageInput] = []
         var systemPromptAppends: [String] = []
         var forcedSystemPrompt: String?
         var sections: [String: String?] = [:]
-        await dispatchEvent(BeforeAgentStartEvent(payload: payload), consume: { result, _ in
+        await dispatchEvent(BeforeAgentStartEvent(payload: payload, sections: initialSections), eventForHandler: {
+            var currentSections = initialSections
+            currentSections.applyHookChanges(sections)
+            return BeforeAgentStartEvent(payload: payload, sections: currentSections)
+        }, consume: { result, _ in
             if let result = result as? BeforeAgentStartEventResult {
                 if let message = result.message { messages.append(message) }
                 if let append = result.systemPromptAppend, !append.isEmpty { systemPromptAppends.append(append) }

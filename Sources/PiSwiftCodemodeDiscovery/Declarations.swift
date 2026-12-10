@@ -2,7 +2,7 @@ import Foundation
 import PiSwiftAI
 
 /// The sample used by the legacy globals and the inline prompt section.
-func renderToolSample(_ tool: DiscoveryTool) -> String {
+package func renderToolSample(_ tool: DiscoveryTool) -> String {
     let args = TypeWriter.verbose(tool.input, maxChars: 16_000)
     let result = TypeWriter.verbose(tool.output)
     let signature = "\(identifier(tool.name))(args: \(args)): Promise<\(result)>;"

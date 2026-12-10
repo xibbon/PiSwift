@@ -1,10 +1,10 @@
 import Foundation
-import CoreFoundation
 import PiSwiftAgent
 import PiSwiftAI
 
-public let defaultCodemodeInlineBudget = 3_000.0
+public let defaultCodemodeInlineBudget = 0.0
 
+@available(*, deprecated, message: "The built-in extension renders tool declarations in the codemode prompt section.")
 public struct CodemodeDescriptionOptions: Sendable {
     public var models: Bool
     public var searchResultDetail: CodemodeSearchResultDetail
@@ -21,7 +21,7 @@ public struct CodemodeDescriptionOptions: Sendable {
     public var sandboxName: String
 
     public init(models: Bool = false, namespaces: [String: ToolNamespace] = [:],
-                deferred: Set<String> = [], inlineBudget: Double? = defaultCodemodeInlineBudget,
+                deferred: Set<String> = [], inlineBudget: Double? = 3_000,
                 sandboxName: String = "JavaScriptCore", guidelines: [String: [String]] = [:],
                 omitInlineOutputSchemas: Bool = false,
                 inlineEnumValueLimit: Int? = nil, searchResultDetail: CodemodeSearchResultDetail = .full) {
@@ -96,38 +96,7 @@ private func selected(_ groups: [CatalogGroup], budget: Double?) -> Set<String> 
     return shown
 }
 
-private func compactInlineEnums(_ value: Any, limit: Int) -> Any {
-    if let array = value as? [Any] {
-        return array.map { compactInlineEnums($0, limit: limit) }
-    }
-    guard var schema = value as? [String: Any] else {
-        return value
-    }
-    if let values = schema["enum"] as? [Any], values.count > limit {
-        schema.removeValue(forKey: "enum")
-        if schema["type"] == nil {
-            var types: Set<String> = []
-            for value in values {
-                if value is NSNull {
-                    types.insert("null")
-                } else if value is String {
-                    types.insert("string")
-                } else if let number = value as? NSNumber {
-                    types.insert(CFGetTypeID(number) == CFBooleanGetTypeID() ? "boolean" : "number")
-                } else if value is [Any] {
-                    types.insert("array")
-                } else if value is [String: Any] {
-                    types.insert("object")
-                }
-            }
-            if !types.isEmpty {
-                schema["type"] = types.sorted()
-            }
-        }
-    }
-    return schema.mapValues { compactInlineEnums($0, limit: limit) }
-}
-
+@available(*, deprecated, message: "Use the fixed codemode tool description and the codemode prompt section.")
 public func createCodemodeDescription(_ tools: [AgentTool], options: CodemodeDescriptionOptions = .init()) -> String {
     let declarations = tools.filter { $0.name != "codemode" && !options.deferred.contains($0.name) }.map { tool in
         var declaration = CodemodeDeclaration(tool: tool, guidelines: options.guidelines[tool.name] ?? [])
@@ -135,7 +104,8 @@ public func createCodemodeDescription(_ tools: [AgentTool], options: CodemodeDes
             declaration.outputSchema = nil
         }
         if let limit = options.inlineEnumValueLimit, let input = declaration.inputSchema {
-            declaration.inputSchema = AnyCodable(compactInlineEnums(input.value, limit: limit))
+            let compact = compactCodemodeEnums(OrderedJSON.fromFoundation(input.value), limit: limit)
+            declaration.inputSchema = try? JSONDecoder().decode(AnyCodable.self, from: Data(compact.serialized().utf8))
         }
         return declaration
     }

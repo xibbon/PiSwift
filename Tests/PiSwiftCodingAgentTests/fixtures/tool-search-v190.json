@@ -1,0 +1,818 @@
+{
+  "tag": "v1.9.0",
+  "ranking": [
+    {
+      "query": "mcp__group0__screenshot_forecast",
+      "limit": 3,
+      "names": [
+        "mcp__group0__screenshot_forecast",
+        "mcp__group3__screenshot_forecast",
+        "mcp__group6__screenshot_forecast"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group3__screenshot_forecast: screenshot forecast tool 80.\n- mcp__group6__screenshot_forecast: screenshot forecast tool 48."
+    },
+    {
+      "query": "window",
+      "limit": 8,
+      "names": [
+        "issue_window_6",
+        "issue_window_22",
+        "issue_window_38",
+        "issue_window_54",
+        "issue_window_70"
+      ],
+      "text": "Loaded 5 tools. They are available from your next call:\n- issue_window_6: issue window tool 6.\n- issue_window_22: issue window tool 22.\n- issue_window_38: issue window tool 38.\n- issue_window_54: issue window tool 54.\n- issue_window_70: issue window tool 70."
+    },
+    {
+      "query": "weather forecast",
+      "limit": 8,
+      "names": [
+        "forecast-weather-83",
+        "forecast-weather-19",
+        "forecast-weather-3",
+        "forecast-weather-35",
+        "forecast-weather-51",
+        "forecast-weather-67",
+        "weather_alpha_34",
+        "mcp__group6__screenshot_forecast"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- forecast-weather-83: forecast weather tool 83.\n- forecast-weather-19: forecast weather tool 19.\n- forecast-weather-3: forecast weather tool 3.\n- forecast-weather-35: forecast weather tool 35.\n- forecast-weather-51: forecast weather tool 51.\n- forecast-weather-67: forecast weather tool 67.\n- weather_alpha_34: weather alpha tool 34.\n- mcp__group6__screenshot_forecast: screenshot forecast tool 48."
+    },
+    {
+      "query": "file read",
+      "limit": 8,
+      "names": [
+        "привет_read_42",
+        "mcp__group4__file_search",
+        "привет_read_74",
+        "привет_read_10",
+        "привет_read_26",
+        "привет_read_58",
+        "mcp__group6__file_search",
+        "mcp__group1__file_search"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- привет_read_42: привет read tool 42.\n- mcp__group4__file_search: file search tool 4.\n- привет_read_74: привет read tool 74.\n- привет_read_10: привет read tool 10.\n- привет_read_26: привет read tool 26.\n- привет_read_58: привет read tool 58.\n- mcp__group6__file_search: file search tool 20.\n- mcp__group1__file_search: file search tool 36."
+    },
+    {
+      "query": "issue search",
+      "limit": 8,
+      "names": [
+        "search-issue-71",
+        "search-issue-7",
+        "search-issue-23",
+        "search-issue-39",
+        "search-issue-55",
+        "issue_window_22",
+        "mcp__group1__file_search",
+        "gamma-beta-15"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- search-issue-71: search issue tool 71.\n- search-issue-7: search issue tool 7.\n- search-issue-23: search issue tool 23.\n- search-issue-39: search issue tool 39.\n- search-issue-55: search issue tool 55.\n- issue_window_22: issue window tool 22.\n- mcp__group1__file_search: file search tool 36.\n- gamma-beta-15: gamma beta tool 15."
+    },
+    {
+      "query": "東京",
+      "limit": 3,
+      "names": [],
+      "text": "No matching tools found."
+    },
+    {
+      "query": "工具",
+      "limit": 8,
+      "names": [
+        "工具Screenshot9",
+        "工具Screenshot25",
+        "工具Screenshot41",
+        "工具Screenshot57",
+        "工具Screenshot73"
+      ],
+      "text": "Loaded 5 tools. They are available from your next call:\n- 工具Screenshot9: 工具 screenshot tool 9.\n- 工具Screenshot25: 工具 screenshot tool 25.\n- 工具Screenshot41: 工具 screenshot tool 41.\n- 工具Screenshot57: 工具 screenshot tool 57.\n- 工具Screenshot73: 工具 screenshot tool 73."
+    },
+    {
+      "query": "привет",
+      "limit": 8,
+      "names": [
+        "привет_read_74",
+        "привет_read_10",
+        "привет_read_26",
+        "привет_read_42",
+        "привет_read_58",
+        "mcp__group4__file_search",
+        "weather_alpha_18",
+        "工具Screenshot25"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- привет_read_74: привет read tool 74.\n- привет_read_10: привет read tool 10.\n- привет_read_26: привет read tool 26.\n- привет_read_42: привет read tool 42.\n- привет_read_58: привет read tool 58.\n- mcp__group4__file_search: file search tool 4.\n- weather_alpha_18: weather alpha tool 18.\n- 工具Screenshot25: 工具 screenshot tool 25."
+    },
+    {
+      "query": "mcp__group1__東京_café",
+      "limit": 8,
+      "names": [
+        "mcp__group1__file_search",
+        "mcp__group1__screenshot_forecast",
+        "mcp__group0__screenshot_forecast",
+        "mcp__group4__file_search",
+        "mcp__group5__naïve_gamma",
+        "mcp__group2__screenshot_forecast",
+        "mcp__group6__file_search",
+        "mcp__group0__naïve_gamma"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group1__file_search: file search tool 36.\n- mcp__group1__screenshot_forecast: screenshot forecast tool 64.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group4__file_search: file search tool 4.\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- mcp__group2__screenshot_forecast: screenshot forecast tool 16.\n- mcp__group6__file_search: file search tool 20.\n- mcp__group0__naïve_gamma: naïve gamma tool 28."
+    },
+    {
+      "query": "naïve",
+      "limit": 8,
+      "names": [
+        "mcp__group5__naïve_gamma",
+        "mcp__group0__naïve_gamma",
+        "mcp__group2__naïve_gamma",
+        "mcp__group4__naïve_gamma",
+        "mcp__group6__naïve_gamma"
+      ],
+      "text": "Loaded 5 tools. They are available from your next call:\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- mcp__group0__naïve_gamma: naïve gamma tool 28.\n- mcp__group2__naïve_gamma: naïve gamma tool 44.\n- mcp__group4__naïve_gamma: naïve gamma tool 60.\n- mcp__group6__naïve_gamma: naïve gamma tool 76."
+    },
+    {
+      "query": "alpha beta",
+      "limit": 3,
+      "names": [
+        "gamma-beta-47",
+        "gamma-beta-63",
+        "weather_alpha_2"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- gamma-beta-47: gamma beta tool 47.\n- gamma-beta-63: gamma beta tool 63.\n- weather_alpha_2: weather alpha tool 2."
+    },
+    {
+      "query": "gamma",
+      "limit": 8,
+      "names": [
+        "mcp__group2__naïve_gamma",
+        "gamma-beta-79",
+        "mcp__group5__naïve_gamma",
+        "gamma-beta-15",
+        "mcp__group0__naïve_gamma",
+        "gamma-beta-31",
+        "gamma-beta-47",
+        "mcp__group4__naïve_gamma"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group2__naïve_gamma: naïve gamma tool 44.\n- gamma-beta-79: gamma beta tool 79.\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- gamma-beta-15: gamma beta tool 15.\n- mcp__group0__naïve_gamma: naïve gamma tool 28.\n- gamma-beta-31: gamma beta tool 31.\n- gamma-beta-47: gamma beta tool 47.\n- mcp__group4__naïve_gamma: naïve gamma tool 60."
+    },
+    {
+      "query": "linked",
+      "limit": 8,
+      "names": [
+        "mcp__group0__screenshot_forecast",
+        "weather_alpha_2",
+        "forecast-weather-3",
+        "mcp__group4__file_search",
+        "issue_window_6",
+        "search-issue-7",
+        "工具Screenshot9",
+        "привет_read_10"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- weather_alpha_2: weather alpha tool 2.\n- forecast-weather-3: forecast weather tool 3.\n- mcp__group4__file_search: file search tool 4.\n- issue_window_6: issue window tool 6.\n- search-issue-7: search issue tool 7.\n- 工具Screenshot9: 工具 screenshot tool 9.\n- привет_read_10: привет read tool 10."
+    },
+    {
+      "query": "token",
+      "limit": 8,
+      "names": [
+        "mcp__group0__screenshot_forecast",
+        "weather_alpha_2",
+        "forecast-weather-3",
+        "mcp__group4__file_search",
+        "issue_window_6",
+        "search-issue-7",
+        "工具Screenshot9",
+        "привет_read_10"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- weather_alpha_2: weather alpha tool 2.\n- forecast-weather-3: forecast weather tool 3.\n- mcp__group4__file_search: file search tool 4.\n- issue_window_6: issue window tool 6.\n- search-issue-7: search issue tool 7.\n- 工具Screenshot9: 工具 screenshot tool 9.\n- привет_read_10: привет read tool 10."
+    },
+    {
+      "query": "group1",
+      "limit": 8,
+      "names": [
+        "mcp__group1__file_search",
+        "mcp__group1__screenshot_forecast",
+        "gamma-beta-15",
+        "issue_window_22",
+        "alphaFile29",
+        "weather_alpha_50",
+        "工具Screenshot57",
+        "search-issue-71"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group1__file_search: file search tool 36.\n- mcp__group1__screenshot_forecast: screenshot forecast tool 64.\n- gamma-beta-15: gamma beta tool 15.\n- issue_window_22: issue window tool 22.\n- alphaFile29: alpha file tool 29.\n- weather_alpha_50: weather alpha tool 50.\n- 工具Screenshot57: 工具 screenshot tool 57.\n- search-issue-71: search issue tool 71."
+    },
+    {
+      "query": "find weather",
+      "limit": 3,
+      "names": [
+        "forecast-weather-19",
+        "weather_alpha_34",
+        "weather_alpha_82"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- forecast-weather-19: forecast weather tool 19.\n- weather_alpha_34: weather alpha tool 34.\n- weather_alpha_82: weather alpha tool 82."
+    },
+    {
+      "query": "mcp__group2__screenshot_forecast",
+      "limit": 8,
+      "names": [
+        "mcp__group2__screenshot_forecast",
+        "mcp__group3__screenshot_forecast",
+        "mcp__group6__screenshot_forecast",
+        "mcp__group0__screenshot_forecast",
+        "mcp__group4__screenshot_forecast",
+        "mcp__group1__screenshot_forecast",
+        "mcp__group3__file_search",
+        "mcp__group2__naïve_gamma"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group2__screenshot_forecast: screenshot forecast tool 16.\n- mcp__group3__screenshot_forecast: screenshot forecast tool 80.\n- mcp__group6__screenshot_forecast: screenshot forecast tool 48.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group4__screenshot_forecast: screenshot forecast tool 32.\n- mcp__group1__screenshot_forecast: screenshot forecast tool 64.\n- mcp__group3__file_search: file search tool 52.\n- mcp__group2__naïve_gamma: naïve gamma tool 44."
+    },
+    {
+      "query": "tool 12",
+      "limit": 8,
+      "names": [
+        "mcp__group5__naïve_gamma",
+        "mcp__group0__screenshot_forecast",
+        "weather_alpha_2",
+        "forecast-weather-3",
+        "mcp__group4__file_search",
+        "issue_window_6",
+        "search-issue-7",
+        "工具Screenshot9"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- weather_alpha_2: weather alpha tool 2.\n- forecast-weather-3: forecast weather tool 3.\n- mcp__group4__file_search: file search tool 4.\n- issue_window_6: issue window tool 6.\n- search-issue-7: search issue tool 7.\n- 工具Screenshot9: 工具 screenshot tool 9."
+    },
+    {
+      "query": "screenshot",
+      "limit": 8,
+      "names": [
+        "mcp__group3__screenshot_forecast",
+        "mcp__group0__screenshot_forecast",
+        "mcp__group2__screenshot_forecast",
+        "mcp__group4__screenshot_forecast",
+        "mcp__group6__screenshot_forecast",
+        "mcp__group1__screenshot_forecast",
+        "工具Screenshot73",
+        "工具Screenshot9"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group3__screenshot_forecast: screenshot forecast tool 80.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group2__screenshot_forecast: screenshot forecast tool 16.\n- mcp__group4__screenshot_forecast: screenshot forecast tool 32.\n- mcp__group6__screenshot_forecast: screenshot forecast tool 48.\n- mcp__group1__screenshot_forecast: screenshot forecast tool 64.\n- 工具Screenshot73: 工具 screenshot tool 73.\n- 工具Screenshot9: 工具 screenshot tool 9."
+    },
+    {
+      "query": "window",
+      "limit": 8,
+      "names": [
+        "issue_window_6",
+        "issue_window_22",
+        "issue_window_38",
+        "issue_window_54",
+        "issue_window_70"
+      ],
+      "text": "Loaded 5 tools. They are available from your next call:\n- issue_window_6: issue window tool 6.\n- issue_window_22: issue window tool 22.\n- issue_window_38: issue window tool 38.\n- issue_window_54: issue window tool 54.\n- issue_window_70: issue window tool 70."
+    },
+    {
+      "query": "weather forecast",
+      "limit": 3,
+      "names": [
+        "forecast-weather-83",
+        "forecast-weather-19",
+        "forecast-weather-3"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- forecast-weather-83: forecast weather tool 83.\n- forecast-weather-19: forecast weather tool 19.\n- forecast-weather-3: forecast weather tool 3."
+    },
+    {
+      "query": "file read",
+      "limit": 8,
+      "names": [
+        "привет_read_42",
+        "mcp__group4__file_search",
+        "привет_read_74",
+        "привет_read_10",
+        "привет_read_26",
+        "привет_read_58",
+        "mcp__group6__file_search",
+        "mcp__group1__file_search"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- привет_read_42: привет read tool 42.\n- mcp__group4__file_search: file search tool 4.\n- привет_read_74: привет read tool 74.\n- привет_read_10: привет read tool 10.\n- привет_read_26: привет read tool 26.\n- привет_read_58: привет read tool 58.\n- mcp__group6__file_search: file search tool 20.\n- mcp__group1__file_search: file search tool 36."
+    },
+    {
+      "query": "issue search",
+      "limit": 8,
+      "names": [
+        "search-issue-71",
+        "search-issue-7",
+        "search-issue-23",
+        "search-issue-39",
+        "search-issue-55",
+        "issue_window_22",
+        "mcp__group1__file_search",
+        "gamma-beta-15"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- search-issue-71: search issue tool 71.\n- search-issue-7: search issue tool 7.\n- search-issue-23: search issue tool 23.\n- search-issue-39: search issue tool 39.\n- search-issue-55: search issue tool 55.\n- issue_window_22: issue window tool 22.\n- mcp__group1__file_search: file search tool 36.\n- gamma-beta-15: gamma beta tool 15."
+    },
+    {
+      "query": "東京",
+      "limit": 8,
+      "names": [],
+      "text": "No matching tools found."
+    },
+    {
+      "query": "mcp__group3__東京_café",
+      "limit": 8,
+      "names": [
+        "mcp__group3__file_search",
+        "mcp__group3__screenshot_forecast",
+        "mcp__group0__screenshot_forecast",
+        "mcp__group4__file_search",
+        "mcp__group5__naïve_gamma",
+        "mcp__group2__screenshot_forecast",
+        "mcp__group6__file_search",
+        "mcp__group0__naïve_gamma"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group3__file_search: file search tool 52.\n- mcp__group3__screenshot_forecast: screenshot forecast tool 80.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group4__file_search: file search tool 4.\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- mcp__group2__screenshot_forecast: screenshot forecast tool 16.\n- mcp__group6__file_search: file search tool 20.\n- mcp__group0__naïve_gamma: naïve gamma tool 28."
+    },
+    {
+      "query": "привет",
+      "limit": 3,
+      "names": [
+        "привет_read_74",
+        "привет_read_10",
+        "привет_read_26"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- привет_read_74: привет read tool 74.\n- привет_read_10: привет read tool 10.\n- привет_read_26: привет read tool 26."
+    },
+    {
+      "query": "café",
+      "limit": 8,
+      "names": [],
+      "text": "No matching tools found."
+    },
+    {
+      "query": "naïve",
+      "limit": 8,
+      "names": [
+        "mcp__group5__naïve_gamma",
+        "mcp__group0__naïve_gamma",
+        "mcp__group2__naïve_gamma",
+        "mcp__group4__naïve_gamma",
+        "mcp__group6__naïve_gamma"
+      ],
+      "text": "Loaded 5 tools. They are available from your next call:\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- mcp__group0__naïve_gamma: naïve gamma tool 28.\n- mcp__group2__naïve_gamma: naïve gamma tool 44.\n- mcp__group4__naïve_gamma: naïve gamma tool 60.\n- mcp__group6__naïve_gamma: naïve gamma tool 76."
+    },
+    {
+      "query": "alpha beta",
+      "limit": 8,
+      "names": [
+        "gamma-beta-47",
+        "gamma-beta-63",
+        "weather_alpha_2",
+        "gamma-beta-79",
+        "gamma-beta-15",
+        "gamma-beta-31",
+        "alphaFile61",
+        "alphaFile77"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- gamma-beta-47: gamma beta tool 47.\n- gamma-beta-63: gamma beta tool 63.\n- weather_alpha_2: weather alpha tool 2.\n- gamma-beta-79: gamma beta tool 79.\n- gamma-beta-15: gamma beta tool 15.\n- gamma-beta-31: gamma beta tool 31.\n- alphaFile61: alpha file tool 61.\n- alphaFile77: alpha file tool 77."
+    },
+    {
+      "query": "gamma",
+      "limit": 8,
+      "names": [
+        "mcp__group2__naïve_gamma",
+        "gamma-beta-79",
+        "mcp__group5__naïve_gamma",
+        "gamma-beta-15",
+        "mcp__group0__naïve_gamma",
+        "gamma-beta-31",
+        "gamma-beta-47",
+        "mcp__group4__naïve_gamma"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group2__naïve_gamma: naïve gamma tool 44.\n- gamma-beta-79: gamma beta tool 79.\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- gamma-beta-15: gamma beta tool 15.\n- mcp__group0__naïve_gamma: naïve gamma tool 28.\n- gamma-beta-31: gamma beta tool 31.\n- gamma-beta-47: gamma beta tool 47.\n- mcp__group4__naïve_gamma: naïve gamma tool 60."
+    },
+    {
+      "query": "linked",
+      "limit": 3,
+      "names": [
+        "mcp__group0__screenshot_forecast",
+        "weather_alpha_2",
+        "forecast-weather-3"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- weather_alpha_2: weather alpha tool 2.\n- forecast-weather-3: forecast weather tool 3."
+    },
+    {
+      "query": "token",
+      "limit": 8,
+      "names": [
+        "mcp__group0__screenshot_forecast",
+        "weather_alpha_2",
+        "forecast-weather-3",
+        "mcp__group4__file_search",
+        "issue_window_6",
+        "search-issue-7",
+        "工具Screenshot9",
+        "привет_read_10"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- weather_alpha_2: weather alpha tool 2.\n- forecast-weather-3: forecast weather tool 3.\n- mcp__group4__file_search: file search tool 4.\n- issue_window_6: issue window tool 6.\n- search-issue-7: search issue tool 7.\n- 工具Screenshot9: 工具 screenshot tool 9.\n- привет_read_10: привет read tool 10."
+    },
+    {
+      "query": "mcp__group4__screenshot_forecast",
+      "limit": 8,
+      "names": [
+        "mcp__group4__screenshot_forecast",
+        "mcp__group3__screenshot_forecast",
+        "mcp__group6__screenshot_forecast",
+        "mcp__group0__screenshot_forecast",
+        "mcp__group2__screenshot_forecast",
+        "mcp__group1__screenshot_forecast",
+        "mcp__group3__file_search",
+        "mcp__group4__file_search"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group4__screenshot_forecast: screenshot forecast tool 32.\n- mcp__group3__screenshot_forecast: screenshot forecast tool 80.\n- mcp__group6__screenshot_forecast: screenshot forecast tool 48.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group2__screenshot_forecast: screenshot forecast tool 16.\n- mcp__group1__screenshot_forecast: screenshot forecast tool 64.\n- mcp__group3__file_search: file search tool 52.\n- mcp__group4__file_search: file search tool 4."
+    },
+    {
+      "query": "find weather",
+      "limit": 8,
+      "names": [
+        "forecast-weather-19",
+        "weather_alpha_34",
+        "weather_alpha_82",
+        "forecast-weather-83",
+        "weather_alpha_2",
+        "forecast-weather-3",
+        "weather_alpha_18",
+        "forecast-weather-35"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- forecast-weather-19: forecast weather tool 19.\n- weather_alpha_34: weather alpha tool 34.\n- weather_alpha_82: weather alpha tool 82.\n- forecast-weather-83: forecast weather tool 83.\n- weather_alpha_2: weather alpha tool 2.\n- forecast-weather-3: forecast weather tool 3.\n- weather_alpha_18: weather alpha tool 18.\n- forecast-weather-35: forecast weather tool 35."
+    },
+    {
+      "query": "screenshot window",
+      "limit": 8,
+      "names": [
+        "issue_window_38",
+        "issue_window_6",
+        "issue_window_22",
+        "issue_window_54",
+        "issue_window_70",
+        "mcp__group3__screenshot_forecast",
+        "mcp__group0__screenshot_forecast",
+        "mcp__group2__screenshot_forecast"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- issue_window_38: issue window tool 38.\n- issue_window_6: issue window tool 6.\n- issue_window_22: issue window tool 22.\n- issue_window_54: issue window tool 54.\n- issue_window_70: issue window tool 70.\n- mcp__group3__screenshot_forecast: screenshot forecast tool 80.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group2__screenshot_forecast: screenshot forecast tool 16."
+    },
+    {
+      "query": "tool 12",
+      "limit": 3,
+      "names": [
+        "mcp__group5__naïve_gamma",
+        "mcp__group0__screenshot_forecast",
+        "weather_alpha_2"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- weather_alpha_2: weather alpha tool 2."
+    },
+    {
+      "query": "screenshot",
+      "limit": 8,
+      "names": [
+        "mcp__group3__screenshot_forecast",
+        "mcp__group0__screenshot_forecast",
+        "mcp__group2__screenshot_forecast",
+        "mcp__group4__screenshot_forecast",
+        "mcp__group6__screenshot_forecast",
+        "mcp__group1__screenshot_forecast",
+        "工具Screenshot73",
+        "工具Screenshot9"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group3__screenshot_forecast: screenshot forecast tool 80.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group2__screenshot_forecast: screenshot forecast tool 16.\n- mcp__group4__screenshot_forecast: screenshot forecast tool 32.\n- mcp__group6__screenshot_forecast: screenshot forecast tool 48.\n- mcp__group1__screenshot_forecast: screenshot forecast tool 64.\n- 工具Screenshot73: 工具 screenshot tool 73.\n- 工具Screenshot9: 工具 screenshot tool 9."
+    },
+    {
+      "query": "window",
+      "limit": 8,
+      "names": [
+        "issue_window_6",
+        "issue_window_22",
+        "issue_window_38",
+        "issue_window_54",
+        "issue_window_70"
+      ],
+      "text": "Loaded 5 tools. They are available from your next call:\n- issue_window_6: issue window tool 6.\n- issue_window_22: issue window tool 22.\n- issue_window_38: issue window tool 38.\n- issue_window_54: issue window tool 54.\n- issue_window_70: issue window tool 70."
+    },
+    {
+      "query": "weather forecast",
+      "limit": 8,
+      "names": [
+        "forecast-weather-83",
+        "forecast-weather-19",
+        "forecast-weather-3",
+        "forecast-weather-35",
+        "forecast-weather-51",
+        "forecast-weather-67",
+        "weather_alpha_34",
+        "mcp__group6__screenshot_forecast"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- forecast-weather-83: forecast weather tool 83.\n- forecast-weather-19: forecast weather tool 19.\n- forecast-weather-3: forecast weather tool 3.\n- forecast-weather-35: forecast weather tool 35.\n- forecast-weather-51: forecast weather tool 51.\n- forecast-weather-67: forecast weather tool 67.\n- weather_alpha_34: weather alpha tool 34.\n- mcp__group6__screenshot_forecast: screenshot forecast tool 48."
+    },
+    {
+      "query": "file read",
+      "limit": 8,
+      "names": [
+        "привет_read_42",
+        "mcp__group4__file_search",
+        "привет_read_74",
+        "привет_read_10",
+        "привет_read_26",
+        "привет_read_58",
+        "mcp__group6__file_search",
+        "mcp__group1__file_search"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- привет_read_42: привет read tool 42.\n- mcp__group4__file_search: file search tool 4.\n- привет_read_74: привет read tool 74.\n- привет_read_10: привет read tool 10.\n- привет_read_26: привет read tool 26.\n- привет_read_58: привет read tool 58.\n- mcp__group6__file_search: file search tool 20.\n- mcp__group1__file_search: file search tool 36."
+    },
+    {
+      "query": "mcp__group5__東京_café",
+      "limit": 3,
+      "names": [
+        "mcp__group5__naïve_gamma",
+        "mcp__group5__file_search",
+        "mcp__group0__screenshot_forecast"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- mcp__group5__file_search: file search tool 68.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0."
+    },
+    {
+      "query": "東京",
+      "limit": 8,
+      "names": [],
+      "text": "No matching tools found."
+    },
+    {
+      "query": "工具",
+      "limit": 8,
+      "names": [
+        "工具Screenshot9",
+        "工具Screenshot25",
+        "工具Screenshot41",
+        "工具Screenshot57",
+        "工具Screenshot73"
+      ],
+      "text": "Loaded 5 tools. They are available from your next call:\n- 工具Screenshot9: 工具 screenshot tool 9.\n- 工具Screenshot25: 工具 screenshot tool 25.\n- 工具Screenshot41: 工具 screenshot tool 41.\n- 工具Screenshot57: 工具 screenshot tool 57.\n- 工具Screenshot73: 工具 screenshot tool 73."
+    },
+    {
+      "query": "привет",
+      "limit": 8,
+      "names": [
+        "привет_read_74",
+        "привет_read_10",
+        "привет_read_26",
+        "привет_read_42",
+        "привет_read_58",
+        "mcp__group4__file_search",
+        "weather_alpha_18",
+        "工具Screenshot25"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- привет_read_74: привет read tool 74.\n- привет_read_10: привет read tool 10.\n- привет_read_26: привет read tool 26.\n- привет_read_42: привет read tool 42.\n- привет_read_58: привет read tool 58.\n- mcp__group4__file_search: file search tool 4.\n- weather_alpha_18: weather alpha tool 18.\n- 工具Screenshot25: 工具 screenshot tool 25."
+    },
+    {
+      "query": "café",
+      "limit": 8,
+      "names": [],
+      "text": "No matching tools found."
+    },
+    {
+      "query": "naïve",
+      "limit": 3,
+      "names": [
+        "mcp__group5__naïve_gamma",
+        "mcp__group0__naïve_gamma",
+        "mcp__group2__naïve_gamma"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- mcp__group0__naïve_gamma: naïve gamma tool 28.\n- mcp__group2__naïve_gamma: naïve gamma tool 44."
+    },
+    {
+      "query": "alpha beta",
+      "limit": 8,
+      "names": [
+        "gamma-beta-47",
+        "gamma-beta-63",
+        "weather_alpha_2",
+        "gamma-beta-79",
+        "gamma-beta-15",
+        "gamma-beta-31",
+        "alphaFile61",
+        "alphaFile77"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- gamma-beta-47: gamma beta tool 47.\n- gamma-beta-63: gamma beta tool 63.\n- weather_alpha_2: weather alpha tool 2.\n- gamma-beta-79: gamma beta tool 79.\n- gamma-beta-15: gamma beta tool 15.\n- gamma-beta-31: gamma beta tool 31.\n- alphaFile61: alpha file tool 61.\n- alphaFile77: alpha file tool 77."
+    },
+    {
+      "query": "gamma",
+      "limit": 8,
+      "names": [
+        "mcp__group2__naïve_gamma",
+        "gamma-beta-79",
+        "mcp__group5__naïve_gamma",
+        "gamma-beta-15",
+        "mcp__group0__naïve_gamma",
+        "gamma-beta-31",
+        "gamma-beta-47",
+        "mcp__group4__naïve_gamma"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group2__naïve_gamma: naïve gamma tool 44.\n- gamma-beta-79: gamma beta tool 79.\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- gamma-beta-15: gamma beta tool 15.\n- mcp__group0__naïve_gamma: naïve gamma tool 28.\n- gamma-beta-31: gamma beta tool 31.\n- gamma-beta-47: gamma beta tool 47.\n- mcp__group4__naïve_gamma: naïve gamma tool 60."
+    },
+    {
+      "query": "mcp__group6__screenshot_forecast",
+      "limit": 8,
+      "names": [
+        "mcp__group6__screenshot_forecast",
+        "mcp__group3__screenshot_forecast",
+        "mcp__group0__screenshot_forecast",
+        "mcp__group2__screenshot_forecast",
+        "mcp__group4__screenshot_forecast",
+        "mcp__group1__screenshot_forecast",
+        "mcp__group6__file_search",
+        "mcp__group6__naïve_gamma"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group6__screenshot_forecast: screenshot forecast tool 48.\n- mcp__group3__screenshot_forecast: screenshot forecast tool 80.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group2__screenshot_forecast: screenshot forecast tool 16.\n- mcp__group4__screenshot_forecast: screenshot forecast tool 32.\n- mcp__group1__screenshot_forecast: screenshot forecast tool 64.\n- mcp__group6__file_search: file search tool 20.\n- mcp__group6__naïve_gamma: naïve gamma tool 76."
+    },
+    {
+      "query": "token",
+      "limit": 8,
+      "names": [
+        "mcp__group0__screenshot_forecast",
+        "weather_alpha_2",
+        "forecast-weather-3",
+        "mcp__group4__file_search",
+        "issue_window_6",
+        "search-issue-7",
+        "工具Screenshot9",
+        "привет_read_10"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- weather_alpha_2: weather alpha tool 2.\n- forecast-weather-3: forecast weather tool 3.\n- mcp__group4__file_search: file search tool 4.\n- issue_window_6: issue window tool 6.\n- search-issue-7: search issue tool 7.\n- 工具Screenshot9: 工具 screenshot tool 9.\n- привет_read_10: привет read tool 10."
+    },
+    {
+      "query": "group1",
+      "limit": 3,
+      "names": [
+        "mcp__group1__file_search",
+        "mcp__group1__screenshot_forecast",
+        "gamma-beta-15"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- mcp__group1__file_search: file search tool 36.\n- mcp__group1__screenshot_forecast: screenshot forecast tool 64.\n- gamma-beta-15: gamma beta tool 15."
+    },
+    {
+      "query": "find weather",
+      "limit": 8,
+      "names": [
+        "forecast-weather-19",
+        "weather_alpha_34",
+        "weather_alpha_82",
+        "forecast-weather-83",
+        "weather_alpha_2",
+        "forecast-weather-3",
+        "weather_alpha_18",
+        "forecast-weather-35"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- forecast-weather-19: forecast weather tool 19.\n- weather_alpha_34: weather alpha tool 34.\n- weather_alpha_82: weather alpha tool 82.\n- forecast-weather-83: forecast weather tool 83.\n- weather_alpha_2: weather alpha tool 2.\n- forecast-weather-3: forecast weather tool 3.\n- weather_alpha_18: weather alpha tool 18.\n- forecast-weather-35: forecast weather tool 35."
+    },
+    {
+      "query": "screenshot window",
+      "limit": 8,
+      "names": [
+        "issue_window_38",
+        "issue_window_6",
+        "issue_window_22",
+        "issue_window_54",
+        "issue_window_70",
+        "mcp__group3__screenshot_forecast",
+        "mcp__group0__screenshot_forecast",
+        "mcp__group2__screenshot_forecast"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- issue_window_38: issue window tool 38.\n- issue_window_6: issue window tool 6.\n- issue_window_22: issue window tool 22.\n- issue_window_54: issue window tool 54.\n- issue_window_70: issue window tool 70.\n- mcp__group3__screenshot_forecast: screenshot forecast tool 80.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group2__screenshot_forecast: screenshot forecast tool 16."
+    },
+    {
+      "query": "tool 12",
+      "limit": 8,
+      "names": [
+        "mcp__group5__naïve_gamma",
+        "mcp__group0__screenshot_forecast",
+        "weather_alpha_2",
+        "forecast-weather-3",
+        "mcp__group4__file_search",
+        "issue_window_6",
+        "search-issue-7",
+        "工具Screenshot9"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- weather_alpha_2: weather alpha tool 2.\n- forecast-weather-3: forecast weather tool 3.\n- mcp__group4__file_search: file search tool 4.\n- issue_window_6: issue window tool 6.\n- search-issue-7: search issue tool 7.\n- 工具Screenshot9: 工具 screenshot tool 9."
+    },
+    {
+      "query": "screenshot",
+      "limit": 8,
+      "names": [
+        "mcp__group3__screenshot_forecast",
+        "mcp__group0__screenshot_forecast",
+        "mcp__group2__screenshot_forecast",
+        "mcp__group4__screenshot_forecast",
+        "mcp__group6__screenshot_forecast",
+        "mcp__group1__screenshot_forecast",
+        "工具Screenshot73",
+        "工具Screenshot9"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group3__screenshot_forecast: screenshot forecast tool 80.\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group2__screenshot_forecast: screenshot forecast tool 16.\n- mcp__group4__screenshot_forecast: screenshot forecast tool 32.\n- mcp__group6__screenshot_forecast: screenshot forecast tool 48.\n- mcp__group1__screenshot_forecast: screenshot forecast tool 64.\n- 工具Screenshot73: 工具 screenshot tool 73.\n- 工具Screenshot9: 工具 screenshot tool 9."
+    },
+    {
+      "query": "window",
+      "limit": 3,
+      "names": [
+        "issue_window_6",
+        "issue_window_22",
+        "issue_window_38"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- issue_window_6: issue window tool 6.\n- issue_window_22: issue window tool 22.\n- issue_window_38: issue window tool 38."
+    },
+    {
+      "query": "mcp__group0__東京_café",
+      "limit": 8,
+      "names": [
+        "mcp__group0__screenshot_forecast",
+        "mcp__group0__naïve_gamma",
+        "mcp__group4__file_search",
+        "mcp__group5__naïve_gamma",
+        "mcp__group2__screenshot_forecast",
+        "mcp__group6__file_search",
+        "mcp__group4__screenshot_forecast",
+        "mcp__group1__file_search"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- mcp__group0__screenshot_forecast: screenshot forecast tool 0.\n- mcp__group0__naïve_gamma: naïve gamma tool 28.\n- mcp__group4__file_search: file search tool 4.\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- mcp__group2__screenshot_forecast: screenshot forecast tool 16.\n- mcp__group6__file_search: file search tool 20.\n- mcp__group4__screenshot_forecast: screenshot forecast tool 32.\n- mcp__group1__file_search: file search tool 36."
+    },
+    {
+      "query": "file read",
+      "limit": 8,
+      "names": [
+        "привет_read_42",
+        "mcp__group4__file_search",
+        "привет_read_74",
+        "привет_read_10",
+        "привет_read_26",
+        "привет_read_58",
+        "mcp__group6__file_search",
+        "mcp__group1__file_search"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- привет_read_42: привет read tool 42.\n- mcp__group4__file_search: file search tool 4.\n- привет_read_74: привет read tool 74.\n- привет_read_10: привет read tool 10.\n- привет_read_26: привет read tool 26.\n- привет_read_58: привет read tool 58.\n- mcp__group6__file_search: file search tool 20.\n- mcp__group1__file_search: file search tool 36."
+    },
+    {
+      "query": "issue search",
+      "limit": 8,
+      "names": [
+        "search-issue-71",
+        "search-issue-7",
+        "search-issue-23",
+        "search-issue-39",
+        "search-issue-55",
+        "issue_window_22",
+        "mcp__group1__file_search",
+        "gamma-beta-15"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- search-issue-71: search issue tool 71.\n- search-issue-7: search issue tool 7.\n- search-issue-23: search issue tool 23.\n- search-issue-39: search issue tool 39.\n- search-issue-55: search issue tool 55.\n- issue_window_22: issue window tool 22.\n- mcp__group1__file_search: file search tool 36.\n- gamma-beta-15: gamma beta tool 15."
+    },
+    {
+      "query": "東京",
+      "limit": 8,
+      "names": [],
+      "text": "No matching tools found."
+    },
+    {
+      "query": "工具",
+      "limit": 3,
+      "names": [
+        "工具Screenshot9",
+        "工具Screenshot25",
+        "工具Screenshot41"
+      ],
+      "text": "Loaded 3 tools. They are available from your next call:\n- 工具Screenshot9: 工具 screenshot tool 9.\n- 工具Screenshot25: 工具 screenshot tool 25.\n- 工具Screenshot41: 工具 screenshot tool 41."
+    },
+    {
+      "query": "привет",
+      "limit": 8,
+      "names": [
+        "привет_read_74",
+        "привет_read_10",
+        "привет_read_26",
+        "привет_read_42",
+        "привет_read_58",
+        "mcp__group4__file_search",
+        "weather_alpha_18",
+        "工具Screenshot25"
+      ],
+      "text": "Loaded 8 tools. They are available from your next call:\n- привет_read_74: привет read tool 74.\n- привет_read_10: привет read tool 10.\n- привет_read_26: привет read tool 26.\n- привет_read_42: привет read tool 42.\n- привет_read_58: привет read tool 58.\n- mcp__group4__file_search: file search tool 4.\n- weather_alpha_18: weather alpha tool 18.\n- 工具Screenshot25: 工具 screenshot tool 25."
+    },
+    {
+      "query": "café",
+      "limit": 8,
+      "names": [],
+      "text": "No matching tools found."
+    },
+    {
+      "query": "naïve",
+      "limit": 8,
+      "names": [
+        "mcp__group5__naïve_gamma",
+        "mcp__group0__naïve_gamma",
+        "mcp__group2__naïve_gamma",
+        "mcp__group4__naïve_gamma",
+        "mcp__group6__naïve_gamma"
+      ],
+      "text": "Loaded 5 tools. They are available from your next call:\n- mcp__group5__naïve_gamma: naïve gamma tool 12.\n- mcp__group0__naïve_gamma: naïve gamma tool 28.\n- mcp__group2__naïve_gamma: naïve gamma tool 44.\n- mcp__group4__naïve_gamma: naïve gamma tool 60.\n- mcp__group6__naïve_gamma: naïve gamma tool 76."
+    }
+  ]
+}

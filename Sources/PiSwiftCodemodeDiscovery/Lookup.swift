@@ -9,6 +9,12 @@ struct DiscoveryArgumentError: Error, LocalizedError, CustomStringConvertible {
 
 /// Answer a script call. A missing description returns nil (JavaScript undefined).
 public func discover(_ catalog: DiscoveryCatalog, global: DiscoveryGlobal, args: [OrderedJSON]) throws -> OrderedJSON? {
+    try discover(catalog, global: global, args: args, searchHit: nil)
+}
+
+/// Let an embedding host project a ranked hit after the normal argument checks.
+package func discover(_ catalog: DiscoveryCatalog, global: DiscoveryGlobal, args: [OrderedJSON],
+                      searchHit: ((DiscoveryTool) -> OrderedJSON)?) throws -> OrderedJSON? {
     switch global {
     case .api:
         var answer = DiscoveryAnswer(catalog: catalog)
@@ -21,7 +27,7 @@ public func discover(_ catalog: DiscoveryCatalog, global: DiscoveryGlobal, args:
         }
         return .string(answer.text)
     case .searchTools:
-        return try searchTools(catalog, args)
+        return try searchTools(catalog, args, searchHit: searchHit)
     case .describeTool:
         guard let name = args.first?.stringValue else {
             throw DiscoveryArgumentError("describeTool() expects a tool name")
@@ -58,7 +64,8 @@ func discoveryLimit(_ number: Double) -> Int {
 
 private let defaultSearchLimit = 8
 
-private func searchTools(_ catalog: DiscoveryCatalog, _ args: [OrderedJSON]) throws -> OrderedJSON {
+private func searchTools(_ catalog: DiscoveryCatalog, _ args: [OrderedJSON],
+                         searchHit: ((DiscoveryTool) -> OrderedJSON)?) throws -> OrderedJSON {
     guard let query = args.first?.stringValue else {
         throw DiscoveryArgumentError("searchTools() expects a query string")
     }
@@ -85,6 +92,7 @@ private func searchTools(_ catalog: DiscoveryCatalog, _ args: [OrderedJSON]) thr
         throw DiscoveryArgumentError("searchTools() namespace must be a string")
     }
     let found = searchCatalog(catalog, query: query, limit: limit, within: within)
+    if let searchHit { return .array(found.map(searchHit)) }
     return .array(found.map { tool in
         .object([("name", .string(identifier(tool.name))), ("description", .string(renderToolSample(tool)))])
     })

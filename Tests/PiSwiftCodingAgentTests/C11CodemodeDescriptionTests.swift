@@ -30,8 +30,9 @@ func c11UpstreamUnionAndMultilineDescriptionCases() {
         "process tool\n\nCodemode: `tools.process(args)` resolves to `{ action: \"start\", process } | { action: \"list\", processes, truncated? }`.")
     let entries: [String: Any] = ["type": "array", "items": ["type": "object", "properties":
         ["id": ["type": "string"], "size": ["type": "integer"]]]]
+    // v1.9.0 agent-session-codemode.test.ts:293–295.
     #expect(c11Description("entries", schema: entries, description: "entries tool") ==
-        "entries tool\n\nCodemode: `tools.entries(args)` resolves to a value; `await describeTool(\"entries\")` shows its type.")
+        "entries tool\n\nCodemode: `tools.entries(args)` resolves to a value; `await api(\"entries\")` shows its type.")
     #expect(c11Description("count", schema: ["type": "number"], description: "count tool") ==
         "count tool\n\nCodemode: `tools.count(args)` resolves to `number`.")
 }
@@ -83,8 +84,9 @@ func c11UpstreamReferencedDescriptionCases() {
 @Test func c11CodemodePointsToMultilineTypes() {
     let schema: [String: Any] = ["type": "array", "items": ["type": "object", "properties": [
         "result": ["type": "string", "description": "A result field"]]]]
+    // v1.9.0 agent-session-codemode.test.ts:293–295.
     #expect(c11Description("large", schema: schema) ==
-        "Get a result.\n\nCodemode: `tools.large(args)` resolves to a value; `await describeTool(\"large\")` shows its type.")
+        "Get a result.\n\nCodemode: `tools.large(args)` resolves to a value; `await api(\"large\")` shows its type.")
 }
 
 @Test func c11CodemodePreviewDoesNotSplitSurrogatePairs() {

@@ -1,6 +1,7 @@
 import Foundation
 import PiSwiftAI
 import PiSwiftAgent
+import PiSwiftCodemodeDiscovery
 
 /// UI host passed into hook renderers for optional UI integrations.
 public protocol HookUIHost: AnyObject {}
@@ -356,6 +357,10 @@ public struct ToolInfo: Sendable {
     public var name: String
     public var description: String
     public var parameters: [String: AnyCodable]?
+    public var outputSchema: [String: AnyCodable]?
+    /// Optional schema nodes retain member order and shared child nodes for discovery.
+    public var discoveryInputSchema: DiscoverySchema?
+    public var discoveryOutputSchema: DiscoverySchema?
     public var promptGuidelines: [String]?
     public var exposure: ToolExposure
     public var namespace: ToolNamespace?
@@ -366,13 +371,18 @@ public struct ToolInfo: Sendable {
     public var reachesTools: CustomToolReachesTools?
 
     public init(name: String, description: String, sourceInfo: SourceInfo? = nil,
-                parameters: [String: AnyCodable]? = nil, promptGuidelines: [String]? = nil,
+                parameters: [String: AnyCodable]? = nil, outputSchema: [String: AnyCodable]? = nil,
+                promptGuidelines: [String]? = nil,
                 exposure: ToolExposure = .direct, namespace: ToolNamespace? = nil,
                 annotations: ToolAnnotations? = nil, ownerPath: String? = nil,
-                reachesTools: CustomToolReachesTools? = nil) {
+                reachesTools: CustomToolReachesTools? = nil,
+                discoveryInputSchema: DiscoverySchema? = nil, discoveryOutputSchema: DiscoverySchema? = nil) {
         self.name = name
         self.description = description
         self.parameters = parameters
+        self.outputSchema = outputSchema
+        self.discoveryInputSchema = discoveryInputSchema
+        self.discoveryOutputSchema = discoveryOutputSchema
         self.promptGuidelines = promptGuidelines
         self.exposure = exposure
         self.namespace = namespace
@@ -1369,6 +1379,8 @@ public struct BeforeAgentStartEvent: HookEvent, Sendable {
 
     public let type: String = "before_agent_start"
     public var payload: Payload
+    /// The raw named sections for this run, including changes from earlier handlers.
+    public let sections: SystemPromptSections
 
     public var messageType: String {
         switch payload {
@@ -1378,12 +1390,17 @@ public struct BeforeAgentStartEvent: HookEvent, Sendable {
     }
 
     public init(payload: Payload) {
+        self.init(payload: payload, sections: SystemPromptSections([]))
+    }
+
+    public init(payload: Payload, sections: SystemPromptSections) {
         self.payload = payload
+        self.sections = sections
     }
 
     @available(*, deprecated, message: "Use init(payload:) and switch on payload in handlers")
     public init(prompt: String, images: [ImageContent]?) {
-        self.payload = .user(prompt: prompt, images: images)
+        self.init(payload: .user(prompt: prompt, images: images))
     }
 }
 
@@ -2035,6 +2052,15 @@ public struct BeforeAgentStartCombinedResult: Sendable {
         self.systemPromptAppend = systemPromptAppend
         self.systemPrompt = systemPrompt
         self.sections = sections
+    }
+}
+
+extension SystemPromptSections {
+    mutating func applyHookChanges(_ changes: [String: String?]) {
+        for (name, value) in changes.sorted(by: { $0.key < $1.key }) {
+            if let value { self[name] = value }
+            else { remove(name) }
+        }
     }
 }
 

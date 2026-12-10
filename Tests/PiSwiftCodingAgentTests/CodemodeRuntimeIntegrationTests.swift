@@ -242,15 +242,14 @@ private func codemodeRun(_ code: String, session: SessionManager = .inMemory(),
         }
     }, getNamespace: { _ in nil })
     let on = prepareCodemodeLoadout(loadout, options: .init(getMode: { .on }))
-    // Upstream CM7: declared tools use a one-line script call note.
-    #expect(on.descriptions?["direct"]?.contains("Codemode: `tools.direct(args)` resolves to") == true)
-    #expect(on.descriptions?[CODEMODE_TOOL_NAME]?.contains("### `code`") == true)
-    #expect(on.descriptions?[CODEMODE_TOOL_NAME]?.contains("### `direct`") == false)
-    #expect(on.hiddenDeclarations?.isEmpty == true)
+    // v1.9.0 agent-session-codemode.test.ts:167–193.
+    #expect(on.descriptions?["direct"] == nil)
+    #expect(on.descriptions?[CODEMODE_TOOL_NAME] == nil)
+    #expect(on.hiddenDeclarations?.isEmpty != false)
 
     let only = prepareCodemodeLoadout(loadout, options: .init(getMode: { .only }))
     #expect(only.descriptions?["direct"] == nil)
-    #expect(only.descriptions?[CODEMODE_TOOL_NAME]?.contains("### `direct`") == true)
+    #expect(only.descriptions?[CODEMODE_TOOL_NAME] == nil)
     #expect(only.hiddenDeclarations == ["direct"])
 }
 

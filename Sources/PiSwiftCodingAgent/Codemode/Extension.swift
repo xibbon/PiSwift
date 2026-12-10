@@ -1,4 +1,5 @@
 import Foundation
+import PiSwiftAI
 
 /// The information returned by the code mode `searchTools` helper.
 public enum CodemodeSearchResultDetail: String, Sendable {
@@ -44,21 +45,19 @@ public struct CodemodeExtensionOptions: Sendable {
 /// The built-in registers codemode inactive. A host can activate it with +codemode or --tools.
 public func createCodemodeExtension(options: CodemodeExtensionOptions = .init()) -> InlineExtension {
     InlineExtension(name: "codemode", builtin: true, replaceable: true) { api in
-        let toolOptions = CodemodeToolOptions(
+        let listed = LockedState<Set<String>?>(nil)
+        var toolOptions = CodemodeToolOptions(
             models: options.models,
-            getToolNamespace: { name in api.getAllTools().first { $0.name == name }?.namespace },
             appendEntry: { type, data in
                 api.appendEntry(type, ["set": data.set.mapValues(\.value), "delete": data.delete])
             },
             getMode: { options.mode ?? api.getSettings().codemode?.mode ?? .on },
             getInlineBudget: {
-                let value = options.inlineBudget ?? api.getSettings().codemode?.inlineBudget
-                return value.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
-            },
-            getToolGuidelines: {
-                // Upstream builds a Map, so a later entry with the same name wins.
-                Dictionary(api.getAllTools().map { ($0.name, $0.promptGuidelines ?? []) },
-                           uniquingKeysWith: { _, last in last })
+                if let budget = options.inlineBudget { return budget }
+                guard let budget = api.getSettings().codemode?.inlineBudget, budget.isFinite, budget >= 0 else {
+                    return defaultCodemodeInlineBudget
+                }
+                return budget
             },
             collisionPolicy: options.collisionPolicy ?? api.toolNameCollisionPolicy,
             defaultTimeoutMs: options.defaultTimeoutMs,
@@ -81,7 +80,21 @@ public func createCodemodeExtension(options: CodemodeExtensionOptions = .init())
             omitInlineOutputSchemas: options.omitInlineOutputSchemas,
             inlineEnumValueLimit: options.inlineEnumValueLimit,
             searchResultDetail: options.searchResultDetail,
-            recordDiscoveryCall: options.recordDiscoveryCall)
+            recordDiscoveryCall: options.recordDiscoveryCall,
+            getListedTools: { listed.withLock { $0 } })
+        toolOptions.getDiscoveryTools = { api.getAllTools() }
         _ = api.registerTool(createCodemodeToolDefinition(options: toolOptions))
+        api.on("before_agent_start") { [toolOptions] (_: BeforeAgentStartEvent, _) in
+            let active = Set(api.getActiveTools())
+            let tools = api.getAllTools()
+            let direct = tools.filter { $0.exposure == .direct && active.contains($0.name) }
+            listed.withLock { $0 = Set(direct.map(\.name)) }
+            let section = active.contains(CODEMODE_TOOL_NAME)
+                ? createCodemodeSection(tools, active: active, mode: toolOptions.getMode?() ?? .on,
+                                        budget: toolOptions.getInlineBudget?() ?? defaultCodemodeInlineBudget,
+                                        options: toolOptions)
+                : nil
+            return BeforeAgentStartEventResult(sections: [CODEMODE_TOOL_NAME: section])
+        }
     }
 }

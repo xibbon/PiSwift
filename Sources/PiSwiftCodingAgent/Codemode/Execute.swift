@@ -1,7 +1,7 @@
 import Foundation
-import CoreFoundation
 import PiSwiftAI
 import PiSwiftAgent
+import PiSwiftCodemodeDiscovery
 import PiSwiftCodemodeRuntime
 
 /// The catalog, classifier, and image operations scripts can use.
@@ -553,79 +553,69 @@ private func toolSearchSummaryDescription(_ description: String) -> String {
     return prefix + "…"
 }
 
-private func handleGlobal(_ call: CodemodeRuntimeCall, callable: [AgentTool],
-                          samples: [String: String], options: CodemodeToolOptions,
+/// Each execution has its own namespace records and immutable discovery catalog.
+private struct ExecutionCatalog: Sendable {
+    let catalog: DiscoveryCatalog
+    let versions: [Data: String]
+    let summaries: [Data: String]?
+
+    init(_ tools: [ToolInfo], detail: CodemodeSearchResultDetail) {
+        if detail == .summary {
+            summaries = Dictionary(tools.map { (Data($0.name.utf8), toolSearchSummaryDescription($0.description)) },
+                                   uniquingKeysWith: { _, last in last })
+        } else {
+            summaries = nil
+        }
+        var namespaces: [DiscoveryNamespace] = []
+        var versions: [Data: String] = [:]
+        var seen = Set<Data>()
+        for tool in tools {
+            guard let namespace = tool.namespace else { continue }
+            let key = Data(namespace.name.utf8)
+            if seen.insert(key).inserted {
+                namespaces.append(codemodeDiscoveryNamespace(namespace))
+                versions[key] = namespace.version
+            }
+        }
+        catalog = DiscoveryCatalog(tools: tools.map { codemodeDiscoveryTool($0) }, namespaces: namespaces)
+        self.versions = versions
+    }
+
+    func reply(to global: DiscoveryGlobal, args: [OrderedJSON]) throws -> CodemodeRuntimeReply {
+        let result: OrderedJSON?
+        if global == .searchTools, let summaries {
+            result = try PiSwiftCodemodeDiscovery.discover(catalog, global: global, args: args) { tool in
+                .object([("name", .string(toCodemodeIdentifier(tool.name))),
+                         ("namespace", tool.namespace.map(OrderedJSON.string) ?? .null),
+                         ("description", .string(summaries[Data(tool.name.utf8)] ?? ""))])
+            }
+        } else {
+            result = try PiSwiftCodemodeDiscovery.discover(catalog, global: global, args: args)
+        }
+        if global == .describeNamespace, case .object(let fields) = result,
+           let name = result?["name"]?.stringValue, let version = versions[Data(name.utf8)] {
+            let namespace = OrderedJSON.object(fields + [("version", .string(version))])
+            return CodemodeRuntimeReply(ok: true, payloadJSON: namespace.serialized())
+        }
+        return CodemodeRuntimeReply(ok: true, payloadJSON: result?.serialized())
+    }
+}
+
+private func handleGlobal(_ call: CodemodeRuntimeCall, discovery: @Sendable () -> ExecutionCatalog,
+                          options: CodemodeToolOptions,
                           modelRuntime: (any CodemodeModelRuntime)?, sessionId: String?, state: CodemodeCallState,
                           limit: ClassifyLimit, clientIdentityProvider: ClientIdentityProvider? = nil) async -> CodemodeRuntimeReply {
-    if ["searchTools", "describeTool", "describeNamespace"].contains(call.name) {
-        options.recordDiscoveryCall?(call.name)
-    }
     do {
+        if let global = DiscoveryGlobal(rawValue: call.name) {
+            options.recordDiscoveryCall?(call.name)
+            guard case .array(let values) = try OrderedJSON.parse(call.argsJSON ?? "[]") else {
+                return failure("Invalid global arguments")
+            }
+            return try discovery().reply(to: global, args: values)
+        }
         let args = try arguments(call.argsJSON ?? "[]")
         let raw = args.map { $0.value }
         switch call.name {
-        case "searchTools":
-            guard let query = raw.first as? String else { throw CodemodeBridgeError.message("searchTools() expects a query string") }
-            let fields = raw.count > 1 ? raw[1] as? [String: Any] : nil
-            let requested = fields?["limit"]
-            var count = DEFAULT_TOOL_SEARCH_LIMIT
-            if let requested, !(requested is NSNull) {
-                guard let value = requested as? NSNumber,
-                      CFGetTypeID(value) != CFBooleanGetTypeID(),
-                      value.doubleValue.isFinite, value.doubleValue.rounded() == value.doubleValue,
-                      value.doubleValue > 0 else {
-                    throw CodemodeBridgeError.message("searchTools() limit must be a positive integer")
-                }
-                count = value.doubleValue >= Double(Int.max) ? Int.max : value.intValue
-            }
-            let namespace = fields?["namespace"]
-            if let namespace, !(namespace is NSNull), !(namespace is String) {
-                throw CodemodeBridgeError.message("searchTools() namespace must be a string")
-            }
-            let filter = namespace as? String
-            let documents = callable.compactMap { tool -> ToolSearchDocument? in
-                let toolNamespace = options.getToolNamespace?(tool.name)
-                if let filter, !filter.isEmpty, !(toolNamespace.map { matchesToolNamespace(name: filter, namespace: $0) } ?? false) { return nil }
-                let info = ToolInfo(name: tool.name, description: tool.description,
-                                    parameters: tool.parameters, namespace: toolNamespace)
-                return createToolSearchDocument(info, namespace: toolNamespace)
-            }
-            let matches = Bm25Ranker().rank(query, documents: documents, limit: count)
-            let toolsByName = Dictionary(callable.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
-            return success(AnyCodable(matches.map { match -> [String: Any] in
-                if options.searchResultDetail == .summary {
-                    return [
-                        "name": toCodemodeIdentifier(match.name),
-                        "namespace": options.getToolNamespace?(match.name)?.name as Any? ?? NSNull(),
-                        "description": toolSearchSummaryDescription(toolsByName[match.name]?.description ?? "")
-                    ]
-                }
-                return ["name": toCodemodeIdentifier(match.name), "description": samples[match.name] ?? ""]
-            }))
-        case "describeTool":
-            guard let name = raw.first as? String else { throw CodemodeBridgeError.message("describeTool() expects a tool name") }
-            guard let tool = callable.first(where: {
-                $0.name == name || toCodemodeIdentifier($0.name) == name
-            }) else { return success(nil) }
-            return success(AnyCodable(samples[tool.name] ?? ""))
-        case "describeNamespace":
-            guard let name = raw.first as? String else { throw CodemodeBridgeError.message("describeNamespace() expects a namespace name") }
-            var namespace: ToolNamespace?
-            var names: [String] = []
-            for tool in callable {
-                guard let candidate = options.getToolNamespace?(tool.name),
-                      matchesToolNamespace(name: name, namespace: candidate) else { continue }
-                if namespace == nil { namespace = candidate }
-                names.append(toCodemodeIdentifier(tool.name))
-            }
-            guard let namespace else { return success(nil) }
-            var fields: [String: Any] = ["name": namespace.name, "tools": names]
-            if let version = namespace.version {
-                fields["version"] = version
-            }
-            if let description = namespace.description, !description.isEmpty { fields["description"] = description }
-            if let instructions = namespace.instructions, !instructions.isEmpty { fields["instructions"] = instructions }
-            return success(AnyCodable(fields))
         case "models.getModelsOfType", "models.getAvailableOfType", "models.getModelOfType", "models.classify", "models.generateImages":
             guard let models = modelRuntime else { throw CodemodeBridgeError.message("Model API is unavailable") }
             switch call.name {
@@ -750,20 +740,26 @@ public func executeCodemode(toolCallId: String, params: [String: AnyCodable],
         throw CodemodeSourceError((options.validationErrorPrefix ?? "") + error.localizedDescription)
     }
     let callable = context.map { getCodemodeCallableTools($0.tools) } ?? []
-    let guidelines = options.getToolGuidelines?() ?? [:]
     // This check covers the sandbox identifiers, so the sandbox does not do it again.
     if options.collisionPolicy == .reject, let collision = codemodeToolIdentifierCollision(callable.map(\.name)) {
         throw CodemodeSourceError((options.validationErrorPrefix ?? "") + collision)
     }
-    let samples = Dictionary(callable.map {
-        ($0.name, renderToolSample(CodemodeDeclaration(tool: $0, guidelines: guidelines[$0.name] ?? [])))
-    }, uniquingKeysWith: { first, _ in first })
-    let runtimeTools = callable.map { CodemodeRuntimeTool(name: $0.name, description: samples[$0.name] ?? "") }
+    let runtimeTools = codemodeCallableInfo(callable, options: options, includeNamespaces: false).map { tool in
+        CodemodeRuntimeTool(name: tool.name, description: PiSwiftCodemodeDiscovery.renderToolSample(codemodeDiscoveryTool(tool)))
+    }
+    let cached = LockedState<ExecutionCatalog?>(nil)
+    let discovery: @Sendable () -> ExecutionCatalog = {
+        cached.withLock { current in
+            if let current { return current }
+            let tools = codemodeCallableInfo(callable, options: options, includeNamespaces: true)
+            let catalog = ExecutionCatalog(tools, detail: options.searchResultDetail)
+            current = catalog
+            return catalog
+        }
+    }
     let modelRuntime = options.modelRuntime ?? context?.modelRegistry
     let sessionId = context.map { $0.sessionManager.getSessionId() }.flatMap { $0.isEmpty ? nil : $0 }
-    var globals = [CodemodeRuntimeGlobal(name: "searchTools", spread: true),
-                   CodemodeRuntimeGlobal(name: "describeTool", spread: true),
-                   CodemodeRuntimeGlobal(name: "describeNamespace", spread: true)]
+    var globals = DiscoveryGlobal.allCases.map { CodemodeRuntimeGlobal(name: $0.rawValue, spread: true) }
     if options.models && modelRuntime != nil {
         globals += ["models.getModelsOfType", "models.getAvailableOfType", "models.getModelOfType", "models.classify", "models.generateImages"]
             .map { CodemodeRuntimeGlobal(name: $0, spread: true) }
@@ -792,7 +788,7 @@ public func executeCodemode(toolCallId: String, params: [String: AnyCodable],
             case .tool:
                 return await handleTool(call, tool: byName[call.name], context: context, state: state, options: options)
             case .global:
-                return await handleGlobal(call, callable: callable, samples: samples, options: options,
+                return await handleGlobal(call, discovery: discovery, options: options,
                                           modelRuntime: modelRuntime, sessionId: sessionId, state: state, limit: limit,
                                           clientIdentityProvider: context?.clientIdentityProvider)
             }

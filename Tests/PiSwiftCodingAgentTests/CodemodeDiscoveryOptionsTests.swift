@@ -33,6 +33,8 @@ private func discoveryResponse(_ model: Model, script: String?) -> AssistantMess
 func codemodeDiscoveryZeroBudgetOverridesSettingsAndCallsAllEditorTools() async throws {
     let model = getModel(provider: .openai, modelId: "gpt-4o-mini")
     let settings = SettingsManager.inMemory()
+    // v1.9.0 extensions/codemode/index.ts:60. The extension override takes precedence.
+    settings.setCodemodeInlineBudget(3000)
     let auth = AuthStorage(":memory:")
     auth.setRuntimeApiKey(model.provider, "test")
     let invoked = LockedState<[String]>([])
@@ -65,23 +67,28 @@ func codemodeDiscoveryZeroBudgetOverridesSettingsAndCallsAllEditorTools() async 
     #expect(!codeTool.description.contains("### `xo_"))
     #expect(session.agent.tools.map(\.name) == ["codemode"])
     #expect(Set(session.getCallableTools().map(\.name)).isSuperset(of: discoveryEditorToolNames))
-    #expect(settings.getCodemodeInlineBudget() == defaultCodemodeInlineBudget)
+    #expect(settings.getCodemodeInlineBudget() == 3000)
     let turns = LockedState(0)
     session.agent.streamFn = { model, _, _ in
         let turn = turns.withLock { value in
             value += 1
             return value
         }
-        let script = "await searchTools('editor'); await describeNamespace('editor');\n" +
+        let script = "await api('editor'); await searchTools('editor'); await describeNamespace('editor');\n" +
             discoveryEditorToolNames.map { "await describeTool('\($0)'); text(await tools.\($0)({}));" }.joined(separator: "\n")
         return discoveryResponse(model, script: turn == 1 ? script : nil)
     }
     try await session.prompt("Inspect the editor.")
+    // v1.9.0 agent-session-codemode.test.ts:252 and execute.ts:717–719.
+    let section = try #require(getCurrentSystemMessage(session.messages)?.sections?["codemode"])
+    #expect(section.contains("Tools scripts can call: "))
+    #expect(!section.contains("### "))
+    #expect(discoveryCalls.withLock { $0.filter { $0 == "api" }.count } == 1)
     #expect(invoked.withLock { $0 } == discoveryEditorToolNames)
     #expect(discoveryCalls.withLock { $0.filter { $0 == "searchTools" }.count } == 1)
     #expect(discoveryCalls.withLock { $0.filter { $0 == "describeTool" }.count } == 6)
     #expect(discoveryCalls.withLock { $0.filter { $0 == "describeNamespace" }.count } == 1)
-    #expect(settings.getCodemodeInlineBudget() == defaultCodemodeInlineBudget)
+    #expect(settings.getCodemodeInlineBudget() == 3000)
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [CodemodeSearchResultDetail.full, .summary])

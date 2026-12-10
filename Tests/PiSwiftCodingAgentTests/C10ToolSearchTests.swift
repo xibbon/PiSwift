@@ -180,6 +180,11 @@ private struct C10Fixture: Decodable {
     let ranking: [C10FixtureRank]
 }
 
+private struct C10RegisteredSearchFixture: Decodable {
+    let tag: String
+    let ranking: [C10FixtureRank]
+}
+
 private struct C10FixtureTool: Decodable {
     let name: String
     let description: String
@@ -223,7 +228,13 @@ private struct C10ToolAccess: ToolSearchToolAccess {
         modelRegistry: ModelRegistry(AuthStorage(":memory:")), model: nil,
         isIdle: { true }, hasPendingMessages: { false }, abort: {},
         events: createEventBus(), sendMessage: { _, _ in })
-    for row in fixture.ranking {
+    // v1.9.0 extensions/tool-search/tool.ts:63–82. Exercise the registered tool with the same inputs.
+    let registeredURL = try #require(Bundle.module.url(forResource: "tool-search-v190", withExtension: "json", subdirectory: "fixtures"))
+    let registered = try JSONDecoder().decode(C10RegisteredSearchFixture.self, from: Data(contentsOf: registeredURL))
+    #expect(registered.tag == "v1.9.0")
+    try #require(registered.ranking.count == fixture.ranking.count)
+    for (row, expected) in zip(fixture.ranking, registered.ranking) {
+        try #require(row.query == expected.query && row.limit == expected.limit)
         let names = Bm25Ranker().rank(row.query, documents: documents, limit: row.limit).map(\.name)
         #expect(names == row.names, "Ranking: \(row.query)")
         let access = C10ToolAccess(tools)
@@ -233,7 +244,7 @@ private struct C10ToolAccess: ToolSearchToolAccess {
             if case .text(let value) = block { return value.text }
             return nil
         }.joined()
-        #expect(output == row.text, "Output: \(row.query)")
-        #expect(access.getActiveTools() == row.names, "Loaded: \(row.query)")
+        #expect(output == expected.text, "Output: \(row.query)")
+        #expect(access.getActiveTools() == expected.names, "Loaded: \(row.query)")
     }
 }

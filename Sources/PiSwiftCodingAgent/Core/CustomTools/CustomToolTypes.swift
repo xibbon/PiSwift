@@ -1,6 +1,7 @@
 import Foundation
 import PiSwiftAI
 import PiSwiftAgent
+import PiSwiftCodemodeDiscovery
 
 public typealias CustomToolUIContext = HookUIContext
 public typealias CustomToolResult = AgentToolResult
@@ -290,6 +291,11 @@ public struct CustomToolRenderers: Sendable {
 /// Calls `next` to get settings from the remaining resolvers and the base tool.
 public typealias ToolRendererResolver = @Sendable (_ toolName: String, _ next: () -> CustomToolRenderers?) -> CustomToolRenderers?
 
+private func schemaDictionary(_ schema: DiscoverySchema) -> [String: AnyCodable]? {
+    guard schema.value.objectEntries != nil else { return nil }
+    return try? JSONDecoder().decode([String: AnyCodable].self, from: Data(schema.value.serialized().utf8))
+}
+
 public struct CustomTool: Sendable {
     public var name: String
     public var label: String
@@ -297,7 +303,18 @@ public struct CustomTool: Sendable {
     /// Rule bullets in the default system prompt while this tool is active.
     public var promptGuidelines: [String]?
     public var promptSnippet: String?
-    public var parameters: [String: AnyCodable]?
+    public var parameters: [String: AnyCodable]? {
+        didSet { inputNode = nil }
+    }
+    private var inputNode: DiscoverySchema?
+    /// The ordered input schema. Setting an object also updates the tool parameters.
+    public var discoveryInputSchema: DiscoverySchema? {
+        get { inputNode }
+        set {
+            if let newValue { parameters = schemaDictionary(newValue) }
+            inputNode = newValue
+        }
+    }
     public var execute: CustomToolExecute
     public var onSession: CustomToolSessionHandler?
     public var renderCall: CustomToolRenderCall?
@@ -307,7 +324,18 @@ public struct CustomTool: Sendable {
     public var renderShell: ToolRenderShell
     /// Explicitly disable provider-side constrained sampling when replacing a built-in tool.
     public var constrainedSampling: ConstrainedSampling?
-    public var outputSchema: [String: AnyCodable]?
+    public var outputSchema: [String: AnyCodable]? {
+        didSet { outputNode = nil }
+    }
+    private var outputNode: DiscoverySchema?
+    /// The ordered result schema. Its nested nodes can be shared between tools.
+    public var discoveryOutputSchema: DiscoverySchema? {
+        get { outputNode }
+        set {
+            if let newValue { outputSchema = schemaDictionary(newValue) }
+            outputNode = newValue
+        }
+    }
     public var exposure: ToolExposure?
     public var namespace: ToolNamespace?
     public var annotations: ToolAnnotations?
@@ -339,7 +367,9 @@ public struct CustomTool: Sendable {
         defaultActive: Bool? = nil,
         prepareLoadout: (@Sendable (ToolLoadout) throws -> ToolLoadoutChanges?)? = nil,
         executionMode: ToolExecutionMode? = nil,
-        reachesTools: CustomToolReachesTools? = nil
+        reachesTools: CustomToolReachesTools? = nil,
+        discoveryInputSchema: DiscoverySchema? = nil,
+        discoveryOutputSchema: DiscoverySchema? = nil
     ) {
         self.name = name
         self.label = label
@@ -363,6 +393,8 @@ public struct CustomTool: Sendable {
         self.prepareLoadout = prepareLoadout
         self.executionMode = executionMode
         self.reachesTools = reachesTools
+        self.discoveryInputSchema = discoveryInputSchema
+        self.discoveryOutputSchema = discoveryOutputSchema
     }
 }
 

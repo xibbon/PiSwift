@@ -26,7 +26,7 @@ private func isJSWhitespace(_ scalar: Unicode.Scalar) -> Bool {
     }
 }
 
-func jsTrim(_ text: String) -> String {
+package func jsTrim(_ text: String) -> String {
     let scalars = text.unicodeScalars
     guard let first = scalars.firstIndex(where: { !isJSWhitespace($0) }),
           let last = scalars.lastIndex(where: { !isJSWhitespace($0) }) else { return "" }

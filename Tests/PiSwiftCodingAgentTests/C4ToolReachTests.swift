@@ -17,8 +17,9 @@ func c4CodemodeDiscoveryReachesAllTools(_ name: String) throws {
 
 @Test func c4CodemodeReachUsesSourceWords() throws {
     let reaches = try #require(createCodemodeToolDefinition().reachesTools)
+    // v1.9.0 extensions/codemode/tool.ts:233–245. A dotted chain contributes one word.
     #expect(reaches(["code": AnyCodable("await tools.mcp__docs__search({}); tools[\"mcp__docs__\" + name];")]) ==
-            .words(["await", "tools", "mcp__docs__search", "tools", "mcp__docs__", "name"]))
+            .words(["await", "tools__mcp__docs__search", "tools", "mcp__docs__", "name"]))
     #expect(reaches(["code": AnyCodable("éabc💡123_abc abc")]) == .words(["abc", "123_abc", "abc"]))
     #expect(reaches(["code": AnyCodable("?!")]) == .words([]))
     #expect(reaches([:]) == .words([]))
@@ -55,9 +56,9 @@ private func c4Context() -> CustomToolContext {
         events: createEventBus(), sendMessage: { _, _ in })
 }
 
-// v1.3.0: codemode/execute.ts isNamespaceName does not infer a suffix alias.
+// v1.9.0 packages/codemode/src/discovery.ts:187,263–275 (loose search) and :205–214 (explicit namespace lookup).
 @Test(.timeLimit(.minutes(1)), arguments: ["dev-radius", "dev_radius"])
-func c4CodemodeDiscoveryRequiresDeclaredAlias(_ query: String) async throws {
+func c4ScopedSearchFindsNamespaceWithoutAnExplicitAlias(_ query: String) async throws {
     let tool = AgentTool(label: "search", name: "mcp__dev_radius__search", description: "Search docs", parameters: [:]) { _, _, _, _ in
         AgentToolResult(content: [])
     }
@@ -77,7 +78,7 @@ func c4CodemodeDiscoveryRequiresDeclaredAlias(_ query: String) async throws {
         .dropFirst().joined(separator: "\n")
     let object = try #require(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
     #expect(object["found"] as? Bool == false)
-    #expect(object["hits"] as? [String] == [])
+    #expect(object["hits"] as? [String] == ["mcp__dev_radius__search"])
 }
 
 // v1.3.0: core/agent-session.ts getAllTools forwards executable reach metadata.

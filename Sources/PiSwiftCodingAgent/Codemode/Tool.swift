@@ -1,6 +1,7 @@
 import Foundation
 import PiSwiftAI
 import PiSwiftAgent
+import PiSwiftCodemodeDiscovery
 import PiSwiftCodemodeRuntime
 
 public let CODEMODE_TOOL_NAME = "codemode"
@@ -20,7 +21,7 @@ public struct CodemodeStoreEntryData: Sendable {
 public struct CodemodeToolOptions: Sendable {
     public var models: Bool
     public var searchResultDetail: CodemodeSearchResultDetail
-    /// Observe each searchTools, describeTool, and describeNamespace dispatch.
+    /// Observe each discovery call, including calls with invalid arguments.
     public var recordDiscoveryCall: (@Sendable (String) -> Void)?
     public var omitInlineOutputSchemas: Bool
     public var inlineEnumValueLimit: Int?
@@ -31,7 +32,7 @@ public struct CodemodeToolOptions: Sendable {
     public var getDefaultTimeoutMs: (@Sendable () -> Int?)?
     public var getMaxTimeoutMs: (@Sendable () -> Int?)?
     public var getToolNamespace: (@Sendable (String) -> ToolNamespace?)?
-    /// Tool rules shown by describeTool(), searchTools(), and ALL_TOOLS.
+    /// Tool rules shown by api(), describeTool(), searchTools(), and ALL_TOOLS.
     public var getToolGuidelines: (@Sendable () -> [String: [String]])?
     public var appendEntry: (@Sendable (String, CodemodeStoreEntryData) -> Void)?
     /// Persist a bounded call update that arrives after the script result.
@@ -40,6 +41,9 @@ public struct CodemodeToolOptions: Sendable {
     public var lateCallWindow: Duration
     public var getMode: (@Sendable () -> CodemodeMode)?
     public var getInlineBudget: (@Sendable () -> Double?)?
+    /// The active direct tools at the start of the last prompt. Nil means all active direct tools.
+    public var getListedTools: (@Sendable () -> Set<String>?)?
+    var getDiscoveryTools: (@Sendable () -> [ToolInfo])?
     /// A test can supply a model runtime without a full session.
     public var modelRuntime: (any CodemodeModelRuntime)?
 
@@ -61,7 +65,8 @@ public struct CodemodeToolOptions: Sendable {
                 inlineEnumValueLimit: Int? = nil,
                 lateCallWindow: Duration = .seconds(60),
                 searchResultDetail: CodemodeSearchResultDetail = .full,
-                recordDiscoveryCall: (@Sendable (String) -> Void)? = nil) {
+                recordDiscoveryCall: (@Sendable (String) -> Void)? = nil,
+                getListedTools: (@Sendable () -> Set<String>?)? = nil) {
         self.models = models
         self.searchResultDetail = searchResultDetail
         self.recordDiscoveryCall = recordDiscoveryCall
@@ -80,6 +85,7 @@ public struct CodemodeToolOptions: Sendable {
         self.recordLateCall = recordLateCall
         self.getMode = getMode
         self.getInlineBudget = getInlineBudget
+        self.getListedTools = getListedTools
         self.modelRuntime = modelRuntime
     }
 }
@@ -92,114 +98,89 @@ public func isCodemodeTool(_ tool: ToolInfo) -> Bool {
     tool.name == CODEMODE_TOOL_NAME && tool.sourceInfo?.path == "builtin:codemode"
 }
 
-private func codemodeDescriptionOptions(_ options: CodemodeToolOptions,
-                                        namespaces: [String: ToolNamespace] = [:],
-                                        deferred: Set<String> = [],
-                                        guidelines: [String: [String]] = [:]) -> CodemodeDescriptionOptions {
-    CodemodeDescriptionOptions(
-        models: options.models,
-        namespaces: namespaces,
-        deferred: deferred,
-        inlineBudget: options.getInlineBudget?() ?? defaultCodemodeInlineBudget,
-        guidelines: guidelines,
-        omitInlineOutputSchemas: options.omitInlineOutputSchemas,
-        inlineEnumValueLimit: options.inlineEnumValueLimit,
-        searchResultDetail: options.searchResultDetail)
+private func describeScripts(models: Bool) -> String {
+    let modelsText = models ? "`models`: classifiers and image generation, described in the same file. " : ""
+    return codemodeDescription + "\n" + modelsText + "When a script does not work as described: \(CODEMODE_DOCS_PATH)."
+        + "\nScripts run in a JavaScriptCore sandbox without a per-script heap limit."
 }
 
-private func followRef(_ schema: Any?, root: AnyCodable) -> Any? {
-    var current = schema
-    var seen = Set<String>()
-    while let fields = current as? [String: Any], let ref = fields["$ref"] as? String,
-          seen.insert(ref).inserted, let target = resolveSchemaRef(ref, root: root) {
-        current = target.value
+/// Capture the tools and namespaces that scripts can use at the start of this prompt.
+func createCodemodeSection(_ tools: [ToolInfo], active: Set<String>, mode: CodemodeMode, budget: Double,
+                           options: CodemodeToolOptions = .init()) -> String? {
+    let hidden = Set(tools.lazy.filter {
+        mode == .only && $0.exposure == .direct && active.contains($0.name)
+    }.map(\.name))
+    let listed = tools.filter { $0.exposure == .codemode || $0.exposure == .deferred || hidden.contains($0.name) }
+
+    // JavaScript Map keeps the first position and the last record for each name.
+    var namespaces: [DiscoveryNamespace] = []
+    var positions: [Data: Int] = [:]
+    for namespace in listed.compactMap(\.namespace) {
+        let key = Data(namespace.name.utf8)
+        if let position = positions[key] {
+            namespaces[position] = codemodeDiscoveryNamespace(namespace)
+        } else {
+            positions[key] = namespaces.count
+            namespaces.append(codemodeDiscoveryNamespace(namespace))
+        }
     }
-    return current
-}
-
-private func describeFields(_ schema: Any?, root: AnyCodable, depth: Int) -> String? {
-    guard let fields = followRef(schema, root: root) as? [String: Any], fields["type"] as? String == "object",
-          let properties = fields["properties"] as? [String: Any] else { return nil }
-    let required = Set(fields["required"] as? [String] ?? [])
-    let names = properties.keys.sorted().map { name in
-        let property = followRef(properties[name], root: root) as? [String: Any]
-        let constant = property?["const"].flatMap(jsonLiteral)
-        let nested = constant ?? (depth > 0 ? describeFields(properties[name], root: root, depth: depth - 1) : nil)
-        return name + (required.contains(name) ? "" : "?") + (nested.map { ": " + $0 } ?? "")
+    let declarations = listed.filter { $0.exposure != .deferred }.map {
+        codemodeDiscoveryTool($0, omitInlineOutputSchemas: options.omitInlineOutputSchemas,
+                              inlineEnumValueLimit: options.inlineEnumValueLimit)
     }
-    return "{ \(names.joined(separator: ", ")) }"
-}
-
-private func jsonLiteral(_ value: Any) -> String? {
-    guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys, .withoutEscapingSlashes]) else { return nil }
-    return String(data: data, encoding: .utf8)
-}
-
-private func describeUnionFields(_ schema: Any?, root: AnyCodable) -> String? {
-    guard let fields = followRef(schema, root: root) as? [String: Any],
-          let variants = (fields["anyOf"] ?? fields["oneOf"]) as? [Any], !variants.isEmpty else { return nil }
-    let described = variants.map { describeFields($0, root: root, depth: 0) }
-    guard described.allSatisfy({ $0 != nil }) else { return nil }
-    return described.compactMap { $0 }.joined(separator: " | ")
-}
-
-private func describeOutput(name: String, schema: AnyCodable?) -> String {
-    let type = renderToolOutputType(schema)
-    if type == "string" { return "a string" }
-    if let schema, let fields = describeFields(schema.value, root: schema, depth: 1)
-        ?? describeUnionFields(schema.value, root: schema) {
-        return "`\(fields)`"
-    }
-    if !type.contains("\n") { return "`\(type)`" }
-    return "a value; `await describeTool(\(jsonLiteral(name) ?? "\"\(name)\""))` shows its type"
-}
-
-private func describeScriptCall(_ tool: AgentTool) -> String {
-    let schema = CodemodeDeclaration(tool: tool).outputSchema
-    let output = describeOutput(name: tool.name, schema: schema)
-    return tool.description.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\nCodemode: `tools.\(toCodemodeIdentifier(tool.name))(args)` resolves to \(output)."
+    return codemodeSection(DiscoveryCatalog(tools: declarations, namespaces: namespaces),
+                           budget: budget, inline: hidden)
 }
 
 public func prepareCodemodeLoadout(_ loadout: ToolLoadout,
                                    options: CodemodeToolOptions = .init()) -> ToolLoadoutChanges {
-    let mode = options.getMode?() ?? .on
-    let callable = getCodemodeCallableTools(loadout.callable)
-    let callableNames = Set(callable.map(\.name))
-    var descriptions: [String: String] = [:]
-    if mode == .on {
-        for tool in loadout.declared where callableNames.contains(tool.name) {
-            descriptions[tool.name] = describeScriptCall(tool)
-        }
+    let callable = Set(getCodemodeCallableTools(loadout.callable).map(\.name))
+    let declared = loadout.declared.filter { callable.contains($0.name) }
+    if options.getMode?() == .only {
+        let listed = options.getListedTools?()
+        let hidden = declared.filter { loadout.getExposure($0.name) == .direct && (listed?.contains($0.name) ?? true) }
+        return ToolLoadoutChanges(hiddenDeclarations: hidden.map(\.name))
     }
-    let listed = mode == .only ? callable : callable.filter { loadout.getExposure($0.name) != .direct }
-    let namespaces = Dictionary(uniqueKeysWithValues: listed.compactMap { tool -> (String, ToolNamespace)? in
-        loadout.getNamespace(tool.name).map { (tool.name, $0) }
-    })
-    let deferred = Set(listed.filter { loadout.getExposure($0.name) == .deferred }.map(\.name))
-    let guidelines = Dictionary(uniqueKeysWithValues: listed.map { ($0.name, loadout.getPromptGuidelines($0.name)) })
-    descriptions[CODEMODE_TOOL_NAME] = createCodemodeDescription(
-        listed, options: codemodeDescriptionOptions(options, namespaces: namespaces, deferred: deferred, guidelines: guidelines))
-    let declaredNames = Set(loadout.declared.map(\.name))
-    let hidden = mode == .only ? callable.filter {
-        loadout.getExposure($0.name) == .direct && declaredNames.contains($0.name)
-    }.map(\.name) : []
-    return ToolLoadoutChanges(descriptions: descriptions, hiddenDeclarations: hidden)
+    let metadata = Dictionary((options.getDiscoveryTools?() ?? []).map { ($0.name, $0) },
+                              uniquingKeysWith: { first, _ in first })
+    var descriptions: [String: String] = [:]
+    for tool in declared {
+        guard let schema = metadata[tool.name]?.discoveryOutputSchema?.value
+            ?? tool.outputSchema.map({ DiscoverySchema(dictionary: $0).value }),
+              let output = describeToolOutput(tool.name, schema: schema) else { continue }
+        descriptions[tool.name] = PiSwiftCodemodeDiscovery.jsTrim(tool.description)
+            + "\n\nCodemode: `tools.\(toCodemodeIdentifier(tool.name))(args)` resolves to \(output)."
+    }
+    return ToolLoadoutChanges(descriptions: descriptions)
 }
+
+// ECMAScript uses ASCII words and includes the byte order mark in whitespace.
+private let scriptWord = "[A-Za-z0-9_]"
+private let scriptSpace = #"[\t-\r\p{Zs}\u2028\u2029\uFEFF]*"#
+private let scriptDot = scriptSpace + #"\."# + scriptSpace
+private let discoveryPattern = try! NSRegularExpression(
+    pattern: #"(?<!\#(scriptWord))(?:api\#(scriptSpace)\(|(?:searchTools|describeNamespace|describeTool|ALL_TOOLS)(?!\#(scriptWord)))"#)
+private let chainPattern = try! NSRegularExpression(pattern: #"\#(scriptWord)+(?:\#(scriptDot)\#(scriptWord)+)*"#)
+private let dotPattern = try! NSRegularExpression(pattern: scriptDot)
 
 private func codemodeScriptReach(_ input: [String: AnyCodable]) -> ToolReach {
     guard let code = input["code"]?.value as? String else { return .words([]) }
-    // JavaScript's \w and \b use ASCII word characters here.
-    let wordCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
-    let words = code.components(separatedBy: wordCharacters.inverted).filter { !$0.isEmpty }
-    let discovery = Set(["searchTools", "describeNamespace", "describeTool", "ALL_TOOLS"])
-    return words.contains(where: discovery.contains) ? .all : .words(words)
+    let range = NSRange(code.startIndex..., in: code)
+    if discoveryPattern.firstMatch(in: code, range: range) != nil { return .all }
+    let source = code as NSString
+    let words = chainPattern.matches(in: code, range: range).map { match in
+        let chain = source.substring(with: match.range)
+        return dotPattern.stringByReplacingMatches(in: chain, range: NSRange(chain.startIndex..., in: chain),
+                                                   withTemplate: "__")
+    }
+    return .words(words)
 }
 
 public func createCodemodeToolDefinition(options: CodemodeToolOptions = .init()) -> CustomTool {
     CustomTool(
         name: CODEMODE_TOOL_NAME,
         label: CODEMODE_TOOL_NAME,
-        description: createCodemodeDescription([], options: codemodeDescriptionOptions(options)),
+        description: describeScripts(models: options.models),
         parameters: [
             "type": AnyCodable("object"),
             "properties": AnyCodable(["code": [
@@ -221,13 +202,12 @@ public func createCodemodeToolDefinition(options: CodemodeToolOptions = .init())
         reachesTools: { codemodeScriptReach($0) })
 }
 
-/// A standalone AgentTool can run scripts without a session. Its nested tool catalog is descriptive;
-/// the agent loop supplies callable tools through its context when one is present.
+/// Create a standalone tool with the same script description as the registered tool.
 public func createCodemodeTool(_ tools: [AgentTool] = [], options: CodemodeToolOptions = .init()) -> AgentTool {
     let definition = createCodemodeToolDefinition(options: options)
     return AgentTool(
         label: definition.label, name: definition.name,
-        description: createCodemodeDescription(tools, options: codemodeDescriptionOptions(options)),
+        description: definition.description,
         parameters: definition.parameters ?? [:],
         execute: { id, params, signal, onUpdate in
             try await executeCodemode(toolCallId: id, params: params, signal: signal,

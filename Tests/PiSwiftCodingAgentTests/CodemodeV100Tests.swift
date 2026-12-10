@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import PiSwiftAI
+import let PiSwiftCodemodeDiscovery.codemodeDescription
 import PiSwiftAgent
 @testable import PiSwiftCodingAgent
 
@@ -111,6 +112,15 @@ private func v100Tool(_ name: String, schema: [String: AnyCodable]? = nil) -> Ag
     let direct = v100Tool("read")
     let deferred = v100Tool("mcp__docs__search", schema: ["type": AnyCodable("object"), "properties": AnyCodable([
         "content": ["type": "array", "items": ["type": "object"]], "isError": ["type": "boolean"], "_meta": ["type": "object"]])])
+    // v1.9.0 tool.ts:130–134,247–274. A supplied tool list cannot change the description.
+    let expected = codemodeDescription + "\nWhen a script does not work as described: \(CODEMODE_DOCS_PATH)."
+        + "\nScripts run in a JavaScriptCore sandbox without a per-script heap limit."
+    #expect(createCodemodeTool([direct, deferred]).description == expected)
+    #expect(createCodemodeToolDefinition().description == expected)
+    #expect(createCodemodeToolDefinition(options: .init(models: true)).description ==
+        codemodeDescription + "\n`models`: classifiers and image generation, described in the same file. "
+        + "When a script does not work as described: \(CODEMODE_DOCS_PATH)."
+        + "\nScripts run in a JavaScriptCore sandbox without a per-script heap limit.")
     let options = CodemodeDescriptionOptions(namespaces: [deferred.name: .init(name: "mcp__docs", description: "Docs", instructions: "Private guidance")], deferred: [deferred.name])
     let withDeferred = createCodemodeDescription([direct, deferred], options: options)
     #expect(withDeferred == createCodemodeDescription([direct]))
@@ -404,9 +414,10 @@ private func v100Response(_ model: Model, script: String? = nil) -> AssistantMes
         #expect(!prompt.contains("\n- \(name): "))
         #expect(!getCurrentTools(last.messages).contains { $0.name == name })
     }
-    // v1.0.4 #10343: hidden tool rules move to the codemode declaration.
-    #expect(!prompt.contains("Use read to examine files"))
-    #expect(session.agent.tools.first { $0.name == "codemode" }?.description.contains("- Use read to examine files instead of cat or sed.") == true)
+    // v1.9.0 agent-session-codemode.test.ts:195–198.
+    let section = try #require(getCurrentSystemMessage(last.messages)?.sections?["codemode"])
+    #expect(!prompt.replacingOccurrences(of: section, with: "").contains("Use read to examine files"))
+    #expect(section.contains("- Use read to examine files instead of cat or sed."))
     #expect(prompt.contains("\n- codemode: "))
     #expect(prompt.contains("codemode scripts and non-LLM models such as classifiers and image models (docs/codemode.md)"))
     // v1.5.2 C-SESS 705d047cb, system-prompt.ts:162-168: the earlier extra script-reference line is gone.

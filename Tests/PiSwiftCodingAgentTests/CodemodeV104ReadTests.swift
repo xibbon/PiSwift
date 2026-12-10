@@ -105,7 +105,7 @@ func codemodeV104ReadStructuredSuccessBranches(branch: String) async throws {
 }
 
 // Upstream v1.0.4 #10251: read output is a one-line union in both codemode modes.
-@Test func codemodeV104ReadDeclarations() throws {
+@Test func codemodeV104ReadDeclarations() async throws {
     let read = createReadTool(cwd: "/")
     let output = #"string | { data: string; mimeType: string; note: string; type: "image"; }"#
     #expect(renderToolOutputType(CodemodeDeclaration(tool: read).outputSchema) == output)
@@ -115,8 +115,26 @@ func codemodeV104ReadStructuredSuccessBranches(branch: String) async throws {
     let on = prepareCodemodeLoadout(loadout, options: .init(getMode: { .on }))
     let onDescription = try #require(on.descriptions?["read"])
     #expect(onDescription == read.description + "\n\nCodemode: `tools.read(args)` resolves to `\(output)`.")
-    let only = prepareCodemodeLoadout(loadout, options: .init(getMode: { .only }))
-    let listing = try #require(only.descriptions?["codemode"])
+    // v1.9.0 extensions/codemode/tool.ts:216–228. Inspect the section sent to the provider.
+    let auth = AuthStorage(":memory:")
+    auth.setRuntimeApiKey(sonnet45TestModel.provider, "test")
+    let settings = SettingsManager.inMemory()
+    settings.setCodemodeMode(.only)
+    let session = try await createAgentSession(.init(authStorage: auth, model: sonnet45TestModel,
+        offline: true, toolNames: ["read", "codemode"], resourceLoader: TestResourceLoader(),
+        inlineExtensions: [createCodemodeExtension()], sessionManager: .inMemory(), settingsManager: settings)).session
+    defer { session.dispose() }
+    let section = LockedState<String?>(nil)
+    session.agent.streamFn = { _, context, _ in
+        section.withLock { $0 = getCurrentSystemMessage(context.messages)?.sections?["codemode"] }
+        let response = fauxAssistantMessage(content: [fauxText("done")])
+        let stream = AssistantMessageEventStream()
+        stream.push(.done(reason: response.stopReason, message: response))
+        stream.end(response)
+        return stream
+    }
+    try await session.prompt("go")
+    let listing = try #require(section.withLock { $0 })
     // v1.5.2 C-TA, 6536f8012: tagged read.ts:14-18 and generated builtin-tool-schemas-v152.json:140 require path.
     let signature = "declare const tools: { read(args: {\n  // Maximum number of lines to read\n  limit?: number;\n  // Line number to start reading from (1-indexed)\n  offset?: number;\n  // Path to the file to read (relative or absolute)\n  path: string;\n}): Promise<\(output)>; };"
     #expect(listing.contains("### `read`\n" + read.description + "\n\n- Use read to examine files instead of cat or sed.\n\ncodemode tool declaration:\n```ts\n" + signature + "\n```"))

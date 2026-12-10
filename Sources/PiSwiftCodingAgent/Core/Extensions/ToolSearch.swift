@@ -1,6 +1,7 @@
 import Foundation
 import PiSwiftAI
 import PiSwiftCodemodeDiscovery
+import PiSwiftMCP
 
 public let TOOL_SEARCH_TOOL_NAME = "tool_search"
 public let DEFAULT_TOOL_SEARCH_LIMIT = 8
@@ -165,24 +166,29 @@ public func createToolSearchToolDefinition(options: ToolSearchToolOptions = Tool
                 } else { throw ToolSearchError.invalidLimit }
             }
             let active = options.tools?.getActiveTools() ?? []
-            let candidates = (options.tools?.getAllTools() ?? []).filter { searchable($0.exposure) && !active.contains($0.name) }
-            let documents = candidates.map { createToolSearchDocument($0) }
-            let matches = Bm25Ranker().rank(query, documents: documents, limit: max)
-            if !matches.isEmpty { options.tools?.setActiveTools(active + matches.map(\.name)) }
-            let found = matches.map { match in
-                (name: match.name, description: candidates.first { $0.name == match.name }?.description ?? "")
+            // A tool whose parameter names providers reject would fail every request (tag tool-search/tool.ts:63–68).
+            let candidates = (options.tools?.getAllTools() ?? []).filter {
+                searchable($0.exposure) && !active.contains($0.name) && isMcpInputSchemaDeclarable($0.parameters)
             }
+            let catalog = DiscoveryCatalog(tools: candidates.map { tool in
+                DiscoveryTool(name: tool.name, description: tool.description,
+                              input: tool.discoveryInputSchema ?? tool.parameters.map(DiscoverySchema.init(dictionary:)),
+                              output: nil, namespace: tool.namespace?.name)
+            }, namespaces: candidates.compactMap { $0.namespace.map(codemodeDiscoveryNamespace) })
+            let found = searchCatalog(catalog, query: query, limit: max)
+            let loaded = found.map(\.name)
+            if !loaded.isEmpty { options.tools?.setActiveTools(active + loaded) }
             let text: String
             if found.isEmpty {
                 text = "No matching tools found."
             } else {
                 let lines = found.map { item in
-                    "- \(item.name): \(item.description.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines).first ?? "")"
+                    "- \(item.name): \((item.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines).first ?? "")"
                 }.joined(separator: "\n")
                 text = "Loaded \(found.count) tool\(found.count == 1 ? "" : "s"). They are available from your next call:\n\(lines)"
             }
             return CustomToolResult(content: [.text(TextContent(text: text))],
-                details: AnyCodable(["loaded": matches.map(\.name)]))
+                details: AnyCodable(["loaded": loaded]))
         },
         promptGuidelines: nil,
         promptSnippet: "Search for tools that are not loaded yet and load the matches",
