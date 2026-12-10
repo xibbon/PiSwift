@@ -251,12 +251,10 @@ private func validateHTTPClientSupport(
         throw StreamError.unsupportedHTTPClient("Google Vertex adapter")
     case .googleGeminiCli:
         throw StreamError.unsupportedHTTPClient("Google Gemini CLI adapter")
-    case .bedrockConverseStream:
-        throw StreamError.unsupportedHTTPClient("Amazon Bedrock adapter")
     case .openAICodexResponses where transport == .websocket || transport == .websocketCached:
         throw StreamError.unsupportedHTTPClient("OpenAI Codex WebSocket transport")
     case .anthropicMessages, .openAICompletions, .openAIResponses,
-         .openAICodexResponses, .azureOpenAIResponses, .mistralConversations:
+         .openAICodexResponses, .azureOpenAIResponses, .mistralConversations, .bedrockConverseStream:
         return
     case .piVirtual:
         throw StreamError.unsupportedHTTPClient("Virtual model")
@@ -681,6 +679,7 @@ func mapBedrockSimpleOptions(model: Model, options: SimpleStreamOptions?) -> Bed
             signal: options?.signal,
             telemetry: options?.telemetry,
             identity: options?.identity,
+            httpClient: options?.httpClient,
             toolChoice: options?.toolChoice.map { $0 == .auto ? BedrockToolChoice.auto : .none },
         reasoning: reasoning,
             thinkingBudgets: mergeThinkingBudgets(options?.thinkingBudgets, reasoning: reasoning, thinkingBudget: adjusted.thinkingBudget),
@@ -702,6 +701,7 @@ func mapBedrockSimpleOptions(model: Model, options: SimpleStreamOptions?) -> Bed
         signal: options?.signal,
         telemetry: options?.telemetry,
         identity: options?.identity,
+        httpClient: options?.httpClient,
         toolChoice: options?.toolChoice.map { $0 == .auto ? BedrockToolChoice.auto : .none },
         reasoning: reasoning,
         thinkingBudgets: options?.thinkingBudgets,

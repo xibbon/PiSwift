@@ -341,6 +341,8 @@ private struct ProxyRequestOptions: Encodable {
 private struct ProxyModelPayload: Encodable {
     let id: String
     let name: String
+    let rank: Double?
+    let label: String?
     let api: String
     let provider: String
     let baseUrl: String
@@ -354,6 +356,8 @@ private struct ProxyModelPayload: Encodable {
     init(_ model: Model) {
         self.id = model.id
         self.name = model.name
+        self.rank = model.rank
+        self.label = model.label
         self.api = model.api.rawValue
         self.provider = model.provider
         self.baseUrl = model.baseUrl

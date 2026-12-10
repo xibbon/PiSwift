@@ -199,7 +199,8 @@ public func personalizeOpenRouterCatalog(
             reasoning: model.reasoning, input: model.input, cost: cost, contextWindow: context,
             maxTokens: maximum, samplingParams: model.samplingParams, headers: model.headers,
             compat: model.compat, thinkingLevelMap: model.thinkingLevelMap, inputLimits: model.inputLimits,
-            promptCache: model.promptCache, samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel
+            promptCache: model.promptCache, samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel,
+            rank: model.rank, label: model.label
         ))
     }
 }

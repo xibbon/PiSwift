@@ -11,6 +11,8 @@ public struct FauxModelDefinition: Sendable {
     public var cost: ModelCost
     public var contextWindow: Int
     public var maxTokens: Int
+    public var rank: Double?
+    public var label: String?
 
     public init(
         id: String,
@@ -19,7 +21,9 @@ public struct FauxModelDefinition: Sendable {
         input: [ModelInput] = [.text, .image],
         cost: ModelCost = ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: Int = 128_000,
-        maxTokens: Int = 16_384
+        maxTokens: Int = 16_384,
+        rank: Double? = nil,
+        label: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -28,6 +32,8 @@ public struct FauxModelDefinition: Sendable {
         self.cost = cost
         self.contextWindow = contextWindow
         self.maxTokens = maxTokens
+        self.rank = rank
+        self.label = label
     }
 }
 
@@ -290,7 +296,8 @@ public func registerFauxProvider(_ options: FauxRegistrationOptions = FauxRegist
             input: def.input,
             cost: def.cost,
             contextWindow: def.contextWindow,
-            maxTokens: def.maxTokens
+            maxTokens: def.maxTokens,
+            rank: def.rank, label: def.label
         )
     }
 

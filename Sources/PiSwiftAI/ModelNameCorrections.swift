@@ -57,7 +57,8 @@ public func applyingModelNameCorrection(_ model: Model) -> Model {
         maxTokens: model.maxTokens, samplingParams: model.samplingParams, headers: model.headers,
         compat: model.compat, thinkingLevelMap: model.thinkingLevelMap,
         inputLimits: model.inputLimits, promptCache: model.promptCache,
-        samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel
+        samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel,
+        rank: model.rank, label: model.label
     )
 }
 

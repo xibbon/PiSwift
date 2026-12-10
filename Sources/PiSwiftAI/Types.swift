@@ -1153,12 +1153,21 @@ public struct ModelPromptCache: Sendable, Codable, Equatable {
 public protocol CatalogModel: Sendable {
     var id: String { get }
     var name: String { get }
+    /// List and search order for similar matches. Lower ranks come first. An absent rank counts as zero.
+    var rank: Double? { get }
+    /// A short note for model lists and searches.
+    var label: String? { get }
     var provider: Provider { get }
     var baseUrl: String { get }
     var input: [ModelInput] { get }
     var inputLimits: ModelInputLimits? { get }
     var cost: ModelCost { get }
     var headers: ProviderHeaders? { get }
+}
+
+public extension CatalogModel {
+    var rank: Double? { nil }
+    var label: String? { nil }
 }
 
 public enum ModelType: String, Sendable, Codable, CaseIterable {
@@ -1174,6 +1183,8 @@ public enum AnyModelCodingError: Error, Equatable {
 public struct Model: CatalogModel, Sendable, Codable {
     public let id: String
     public let name: String
+    public let rank: Double?
+    public let label: String?
     public let api: Api
     public let provider: Provider
     public let baseUrl: String
@@ -1222,10 +1233,14 @@ public struct Model: CatalogModel, Sendable, Codable {
         thinkingLevelMap: ThinkingLevelMap? = nil,
         inputLimits: ModelInputLimits? = nil,
         promptCache: ModelPromptCache? = nil,
-        samplingParamsByThinkingLevel: SamplingParamsByThinkingLevel? = nil
+        samplingParamsByThinkingLevel: SamplingParamsByThinkingLevel? = nil,
+        rank: Double? = nil,
+        label: String? = nil
     ) {
         self.id = id
         self.name = name
+        self.rank = rank
+        self.label = label
         self.api = api
         self.provider = provider
         self.baseUrl = baseUrl
@@ -1250,7 +1265,7 @@ public struct Model: CatalogModel, Sendable, Codable {
             maxTokens: maxTokens, samplingParams: samplingParams, headers: headers,
             compat: compat, thinkingLevelMap: thinkingLevelMap,
             inputLimits: inputLimits, promptCache: promptCache,
-            samplingParamsByThinkingLevel: samplingParamsByThinkingLevel
+            samplingParamsByThinkingLevel: samplingParamsByThinkingLevel, rank: rank, label: label
         )
     }
 
@@ -1271,7 +1286,9 @@ public struct Model: CatalogModel, Sendable, Codable {
         thinkingLevelMap: ThinkingLevelMap? = nil,
         inputLimits: ModelInputLimits? = nil,
         promptCache: ModelPromptCache? = nil,
-        samplingParamsByThinkingLevel: SamplingParamsByThinkingLevel? = nil
+        samplingParamsByThinkingLevel: SamplingParamsByThinkingLevel? = nil,
+        rank: Double? = nil,
+        label: String? = nil
     ) {
         self.init(
             id: id, name: name, api: api, provider: provider, baseUrl: baseUrl,
@@ -1280,7 +1297,7 @@ public struct Model: CatalogModel, Sendable, Codable {
             compat: OpenAICompat(supportsMidConvoSystemMessages: compat.supportsMidConvoSystemMessages,
                 supportsStrictMode: compat.supportsStrictMode),
             thinkingLevelMap: thinkingLevelMap, inputLimits: inputLimits, promptCache: promptCache,
-            samplingParamsByThinkingLevel: samplingParamsByThinkingLevel
+            samplingParamsByThinkingLevel: samplingParamsByThinkingLevel, rank: rank, label: label
         )
     }
 }
@@ -1289,6 +1306,8 @@ public struct ImageModel: CatalogModel, Sendable, Codable {
     public let type: ModelType
     public let id: String
     public let name: String
+    public let rank: Double?
+    public let label: String?
     public let api: ImageApi
     public let provider: Provider
     public let baseUrl: String
@@ -1308,11 +1327,15 @@ public struct ImageModel: CatalogModel, Sendable, Codable {
         output: [ModelInput],
         cost: ModelCost,
         headers: ProviderHeaders? = nil,
-        inputLimits: ModelInputLimits? = nil
+        inputLimits: ModelInputLimits? = nil,
+        rank: Double? = nil,
+        label: String? = nil
     ) {
         self.type = .image
         self.id = id
         self.name = name
+        self.rank = rank
+        self.label = label
         self.api = api
         self.provider = provider
         self.baseUrl = baseUrl
@@ -1344,6 +1367,8 @@ public struct ClassifierModel: CatalogModel, Sendable, Codable {
     public let type: ModelType
     public let id: String
     public let name: String
+    public let rank: Double?
+    public let label: String?
     public let api: ClassifierApi
     public let provider: Provider
     public var baseUrl: String
@@ -1357,10 +1382,13 @@ public struct ClassifierModel: CatalogModel, Sendable, Codable {
     public init(id: String, name: String, api: ClassifierApi, provider: Provider,
                 baseUrl: String, input: [ModelInput], cost: ModelCost,
                 contextWindow: Int, headers: ProviderHeaders? = nil,
-                inputLimits: ModelInputLimits? = nil, compat: SystemOneCompat? = nil) {
+                inputLimits: ModelInputLimits? = nil, compat: SystemOneCompat? = nil,
+                rank: Double? = nil, label: String? = nil) {
         self.type = .classifier
         self.id = id
         self.name = name
+        self.rank = rank
+        self.label = label
         self.api = api
         self.provider = provider
         self.baseUrl = baseUrl
@@ -1392,6 +1420,8 @@ public enum AnyModel: Sendable, Codable {
     }
     public var id: String { catalog.id }
     public var name: String { catalog.name }
+    public var rank: Double? { catalog.rank }
+    public var label: String? { catalog.label }
     public var provider: Provider { catalog.provider }
     public var samplingParams: SamplingParams? {
         if case .chat(let model) = self { return model.samplingParams }
@@ -2726,6 +2756,8 @@ public struct BedrockOptions: Sendable {
     public var signal: CancellationToken?
     public var telemetry: (any TelemetrySpan)?
     public var identity: ClientIdentity?
+    /// Bedrock returns a stream error if the caller supplies an HTTP client.
+    public var httpClient: (any ProviderHTTPClient)?
     public var region: String?
     public var profile: String?
     public var toolChoice: BedrockToolChoice?
@@ -2759,6 +2791,7 @@ public struct BedrockOptions: Sendable {
         signal: CancellationToken? = nil,
         telemetry: (any TelemetrySpan)? = nil,
         identity: ClientIdentity? = nil,
+        httpClient: (any ProviderHTTPClient)? = nil,
         region: String? = nil,
         profile: String? = nil,
         toolChoice: BedrockToolChoice? = nil,
@@ -2783,6 +2816,7 @@ public struct BedrockOptions: Sendable {
         self.signal = signal
         self.telemetry = telemetry
         self.identity = identity
+        self.httpClient = httpClient
         self.region = region
         self.profile = profile
         self.toolChoice = toolChoice

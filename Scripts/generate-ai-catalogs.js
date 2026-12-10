@@ -101,17 +101,22 @@ function sortJsonValue(value) {
   );
 }
 
+function jsonFixture(value) {
+  return `${JSON.stringify(sortJsonValue(value), null, 2)}\n`;
+}
+
 function writeJsonFixture(name, value) {
   const resourcesDir = path.join(outputRoot, "Tests/PiSwiftAITests/Resources");
   fs.mkdirSync(resourcesDir, { recursive: true });
-  const sorted = sortJsonValue(value);
-  fs.writeFileSync(path.join(resourcesDir, name), `${JSON.stringify(sorted, null, 2)}\n`);
+  fs.writeFileSync(path.join(resourcesDir, name), jsonFixture(value));
 }
 
 function swiftString(value) {
-  return JSON.stringify(value)
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
+  const escaped = value.replace(/["\\\u0000-\u001f\u2028\u2029]/gu, char => {
+    if ('"\\\n\r\t'.includes(char)) return JSON.stringify(char).slice(1, -1);
+    return `\\u{${char.codePointAt(0).toString(16)}}`;
+  });
+  return `"${escaped}"`;
 }
 
 function swiftBool(value) {
@@ -390,8 +395,19 @@ function providerVariableName(provider) {
   return `providerModels_${provider.replace(/[^A-Za-z0-9]+/g, "_").replace(/_$/g, "").replace(/^_/g, "")}`;
 }
 
+function appendModelListMetadata(args, model) {
+  if (model.rank !== undefined) {
+    if (!Number.isFinite(model.rank)) throw new Error(`Invalid rank for ${model.provider}/${model.id}`);
+    args.push(`rank: ${model.rank}`);
+  }
+  if (model.label !== undefined) {
+    if (typeof model.label !== "string") throw new Error(`Invalid label for ${model.provider}/${model.id}`);
+    args.push(`label: ${swiftString(model.label)}`);
+  }
+}
+
 function swiftModel(model) {
-  const allowed = new Set(["type", "id", "name", "api", "provider", "baseUrl", "reasoning", "input", "inputLimits", "cost", "promptCache", "contextWindow", "maxTokens", "samplingParams", "headers", "compat", "thinkingLevelMap"]);
+  const allowed = new Set(["type", "id", "name", "rank", "label", "api", "provider", "baseUrl", "reasoning", "input", "inputLimits", "cost", "promptCache", "contextWindow", "maxTokens", "samplingParams", "headers", "compat", "thinkingLevelMap"]);
   for (const key of Object.keys(model)) {
     if (!allowed.has(key)) throw new Error(`Unmapped model field ${model.provider}/${model.id}: ${key}`);
   }
@@ -418,6 +434,7 @@ function swiftModel(model) {
   if (thinkingMap) args.push(`thinkingLevelMap: ${thinkingMap}`);
   if (model.inputLimits) args.push(`inputLimits: ${inputLimitsLiteral(model.inputLimits)}`);
   if (model.promptCache) args.push(`promptCache: ${promptCacheLiteral(model.promptCache)}`);
+  appendModelListMetadata(args, model);
   return `Model(\n        ${args.join(",\n        ")}\n    )`;
 }
 
@@ -470,7 +487,7 @@ function promptCacheLiteral(value) {
 }
 
 function swiftImageModel(model) {
-  assertKeys(model, ["type", "id", "name", "api", "provider", "baseUrl", "input", "inputLimits", "output", "cost", "headers"], "image model");
+  assertKeys(model, ["type", "id", "name", "rank", "label", "api", "provider", "baseUrl", "input", "inputLimits", "output", "cost", "headers"], "image model");
   if (model.type !== "image") throw new Error(`Expected image model ${model.provider}/${model.id}`);
   const args = [
     `id: ${swiftString(model.id)}`,
@@ -485,11 +502,12 @@ function swiftImageModel(model) {
   const headers = headersLiteral(model.headers);
   if (headers) args.push(`headers: ${headers}`);
   if (model.inputLimits) args.push(`inputLimits: ${inputLimitsLiteral(model.inputLimits)}`);
+  appendModelListMetadata(args, model);
   return `ImageModel(\n        ${args.join(",\n        ")}\n    )`;
 }
 
 function swiftClassifierModel(model) {
-  assertKeys(model, ["type", "id", "name", "api", "provider", "baseUrl", "input", "cost", "contextWindow", "headers", "compat"], "classifier model");
+  assertKeys(model, ["type", "id", "name", "rank", "label", "api", "provider", "baseUrl", "input", "cost", "contextWindow", "headers", "compat"], "classifier model");
   if (model.type !== "classifier") throw new Error(`Expected classifier model ${model.provider}/${model.id}`);
   const args = [
     `id: ${swiftString(model.id)}`,
@@ -505,6 +523,7 @@ function swiftClassifierModel(model) {
   if (headers) args.push(`headers: ${headers}`);
   const compat = systemOneCompatLiteral(model.compat);
   if (compat) args.push(`compat: ${compat}`);
+  appendModelListMetadata(args, model);
   return `ClassifierModel(\n        ${args.join(",\n        ")}\n    )`;
 }
 
@@ -623,7 +642,27 @@ if (require.main === module && process.argv.includes("--self-test")) {
   assert.throws(() => compatLiteral({ unknown: true }, "mistral-conversations"), /Unmapped Mistral compat field: unknown/);
   assert.equal(compatLiteral({ supportsDeveloperRole: false }, "openai-completions"),
     "OpenAICompat(supportsDeveloperRole: false)");
-  console.log("Catalog compat self-test passed.");
+  const base = {
+    id: "sample", name: "Sample", provider: "test", baseUrl: "https://example.com", input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
+  assert.equal(swiftString("a\u2028\b\f"), '"a\\u{2028}\\u{8}\\u{c}"');
+  for (const [emit, fields] of [
+    [swiftModel, { type: "chat", api: "openai-responses", reasoning: false, contextWindow: 1024, maxTokens: 256 }],
+    [swiftImageModel, { type: "image", api: "openrouter-images", output: ["image"] }],
+    [swiftClassifierModel, { type: "classifier", api: "openai-decisions", contextWindow: 1024 }],
+  ]) {
+    for (const metadata of [{}, { rank: 0 }, { label: "" }, { rank: -1.5, label: "hf cache" }]) {
+      const model = { ...base, ...fields, ...metadata };
+      const args = emit(model).split("\n").map(line => line.trim().replace(/,$/, ""));
+      const listArgs = args.filter(line => line.startsWith("rank: ") || line.startsWith("label: "));
+      const expected = Object.entries(metadata).map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
+      assert.deepEqual(listArgs, expected, fields.type);
+      const fixture = JSON.parse(jsonFixture({ test: { sample: model } }));
+      assert.deepEqual(fixture.test.sample, model);
+    }
+  }
+  console.log("Catalog self-test passed.");
 } else if (require.main === module) {
   const catalogs = loadCatalogs();
   const models = catalogs.chat;

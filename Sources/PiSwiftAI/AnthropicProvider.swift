@@ -2192,5 +2192,6 @@ func anthropicUsageModel(_ model: Model, servingModel: String) -> Model {
         contextWindow: model.contextWindow, maxTokens: model.maxTokens,
         samplingParams: model.samplingParams, headers: model.headers, compat: model.compat,
         thinkingLevelMap: model.thinkingLevelMap,
-        samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel)
+        samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel,
+        rank: model.rank, label: model.label)
 }

@@ -580,8 +580,10 @@ private func normalizeModel(_ model: PiSwiftAI.Model) -> [String: Any] {
         ("input", model.input.map(\.rawValue)),
         ("inputLimits", normalizeCatalogMetadata(model.inputLimits)),
         ("maxTokens", model.maxTokens),
+        ("label", model.label),
         ("name", model.name),
         ("provider", model.provider),
+        ("rank", model.rank),
         ("promptCache", normalizeCatalogMetadata(model.promptCache)),
         ("reasoning", model.reasoning),
         ("thinkingLevelMap", normalizeThinkingLevelMap(model.thinkingLevelMap)),
@@ -605,9 +607,11 @@ private func normalizeImageModel(_ model: ImageModel) -> [String: Any] {
         ("id", model.id),
         ("input", model.input.map(\.rawValue)),
         ("inputLimits", normalizeCatalogMetadata(model.inputLimits)),
+        ("label", model.label),
         ("name", model.name),
         ("output", model.output.map(\.rawValue)),
         ("provider", model.provider),
+        ("rank", model.rank),
         ("type", model.type.rawValue),
     ])
 }
@@ -630,8 +634,10 @@ private func normalizeClassifierModel(_ model: ClassifierModel) -> [String: Any]
         ("headers", model.headers),
         ("id", model.id),
         ("input", model.input.map(\.rawValue)),
+        ("label", model.label),
         ("name", model.name),
         ("provider", model.provider),
+        ("rank", model.rank),
         ("type", model.type.rawValue),
     ])
 }

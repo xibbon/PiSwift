@@ -452,6 +452,7 @@ public func registerBuiltInProviders() {
                 signal: options?.signal,
                 telemetry: options?.telemetry,
                 identity: options?.identity,
+                httpClient: options?.httpClient,
                 cacheRetention: options?.cacheRetention,
                 sessionId: options?.sessionId,
                 headers: options?.headers,

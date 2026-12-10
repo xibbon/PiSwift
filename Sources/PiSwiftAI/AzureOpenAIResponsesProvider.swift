@@ -111,23 +111,7 @@ public func streamAzureOpenAIResponses(
                 middlewares.append(OpenAISamplingParamsMiddleware(samplingParams: samplingParams))
             }
 
-            var azureModel = model
-            azureModel = Model(
-                id: model.id,
-                name: model.name,
-                api: model.api,
-                provider: model.provider,
-                baseUrl: azureConfig.baseUrl,
-                reasoning: model.reasoning,
-                input: model.input,
-                cost: model.cost,
-                contextWindow: model.contextWindow,
-                maxTokens: model.maxTokens,
-                samplingParams: model.samplingParams,
-                headers: model.headers,
-                compat: model.compat,
-                samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel
-            )
+            let azureModel = model.with(baseUrl: azureConfig.baseUrl)
 
             let builtClient = try makeOpenAIClient(
                 model: azureModel,

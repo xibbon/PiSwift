@@ -250,17 +250,25 @@ public func streamBedrock(
 ) -> AssistantMessageEventStream {
     let context = collapsedProviderContext(context)
     let stream = AssistantMessageEventStream()
+    let initialMessage = AssistantMessage(
+        content: [],
+        api: .bedrockConverseStream,
+        provider: model.provider,
+        model: model.id,
+        usage: Usage(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0),
+        stopReason: .pending
+    )
+
+    if options.httpClient != nil {
+        var failure = initialMessage
+        failure.stopReason = options.signal?.isCancelled == true ? .aborted : .error
+        failure.errorMessage = "Custom fetch is not supported by the Amazon Bedrock adapter"
+        stream.push(.error(reason: failure.stopReason, error: failure))
+        return stream
+    }
 
     Task {
-        var output = AssistantMessage(
-            content: [],
-            api: .bedrockConverseStream,
-            provider: model.provider,
-            model: model.id,
-            usage: Usage(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0),
-            stopReason: .pending
-        )
-
+        var output = initialMessage
         var state = BedrockStreamState()
         do {
             let region = resolveBedrockRegion(model: model, options: options)
