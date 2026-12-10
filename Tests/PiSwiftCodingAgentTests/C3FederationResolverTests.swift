@@ -28,6 +28,7 @@ private func c3FederationModel(provider: String = "anthropic") -> Model {
     #expect(resolved.apiKey == nil)
     #expect(resolved.env == c3FederationEnv)
     #expect(resolved.hasResolvedAuth)
+    #expect(resolved.canAuthenticateRequest)
     #expect(registry.authStorage.hasAuth("anthropic", env: c3FederationEnv))
     #expect(registry.getProviderAuthStatus("anthropic", env: c3FederationEnv) ==
         ProviderAuthStatus(configured: true, source: "environment", label: "workload identity federation"))

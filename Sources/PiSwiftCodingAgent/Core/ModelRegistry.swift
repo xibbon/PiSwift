@@ -122,15 +122,24 @@ public struct ModelAuth: Sendable {
     public let env: [String: String]?
     /// A provider resolver returned auth, including ambient cloud auth without a key.
     public let hasResolvedAuth: Bool
+    /// Credential headers left after provider and model overrides.
+    let credentialHeaders: [String: String]
+    let hasAmbientAuth: Bool
 
     var canAuthenticateRequest: Bool {
         guard ok else { return false }
-        if providerHeadersToRecord(headers)?.isEmpty == false { return true }
+        if credentialHeaders.contains(where: { providerHeaderValue(headers, name: $0.key) == $0.value }) { return true }
         if let apiKey { return !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        return hasResolvedAuth
+        return hasAmbientAuth
     }
 
     public init(ok: Bool, apiKey: String?, headers: ProviderHeaders?, baseUrl: String? = nil, error: String?, env: [String: String]? = nil, hasResolvedAuth: Bool = false) {
+        self.init(ok: ok, apiKey: apiKey, headers: headers, baseUrl: baseUrl, error: error, env: env,
+                  hasResolvedAuth: hasResolvedAuth, credentialHeaders: [:], hasAmbientAuth: hasResolvedAuth)
+    }
+
+    init(ok: Bool, apiKey: String?, headers: ProviderHeaders?, baseUrl: String? = nil, error: String?,
+         env: [String: String]? = nil, hasResolvedAuth: Bool, credentialHeaders: [String: String], hasAmbientAuth: Bool) {
         self.ok = ok
         self.apiKey = apiKey
         self.headers = headers
@@ -138,6 +147,8 @@ public struct ModelAuth: Sendable {
         self.error = error
         self.env = env
         self.hasResolvedAuth = hasResolvedAuth
+        self.credentialHeaders = credentialHeaders
+        self.hasAmbientAuth = hasAmbientAuth
     }
 }
 
@@ -1597,10 +1608,20 @@ public final class ModelRegistry: Sendable {
         // Reload before deciding credential precedence. Scoped values belong to the
         // credential; request overrides apply to provider configuration and model headers.
         let accountOnly = requiresUltraOAuth(provider)
-        let storedAuth = await authStorage.getStoredAuth(provider, requiring: accountOnly ? .oauth : credentialType, minimumOAuthValidityMs: minimumOAuthValidityMs,
-                                                        signal: signal, includeFallback: false, env: env)
+        let storedAuth: StoredRequestAuth?
+        do {
+            storedAuth = try await authStorage.resolveStoredAuth(provider, requiring: accountOnly ? .oauth : credentialType,
+                minimumOAuthValidityMs: minimumOAuthValidityMs, signal: signal, includeFallback: false, env: env)
+        } catch is CancellationError {
+            return ModelAuth(ok: false, apiKey: nil, headers: nil, error: "Authentication cancelled")
+        } catch {
+            if signal?.isCancelled == true || Task.isCancelled {
+                return ModelAuth(ok: false, apiKey: nil, headers: nil, error: "Authentication cancelled")
+            }
+            return ModelAuth(ok: false, apiKey: nil, headers: nil, error: error.localizedDescription)
+        }
         let storedKey = storedAuth?.apiKey
-        let hasStoredHeaders = storedAuth?.headers?.isEmpty == false
+        let hasStoredHeaders = providerHeadersToRecord(storedAuth?.headers) != nil
         let runtimeKey = authStorage.getRuntimeApiKey(provider)
         let credential = runtimeKey == nil ? authStorage.get(provider) : nil
         let credentialEnv = runtimeKey == nil ? authStorage.getProviderEnv(provider) : nil
@@ -1608,14 +1629,14 @@ public final class ModelRegistry: Sendable {
         // toAuth receives the credential unchanged; only model headers use overrides.
         let isOAuth: Bool
         if case .oauth = credential { isOAuth = true } else { isOAuth = false }
+        if signal?.isCancelled == true || Task.isCancelled {
+            return ModelAuth(ok: false, apiKey: nil, headers: nil, error: "Authentication cancelled")
+        }
         let requiresOAuth = accountOnly || credentialType == .oauth || (isOAuth && provider == KnownProvider.googleAIUltra.rawValue)
         if requiresOAuth && (!isOAuth || (storedKey?.isEmpty != false && !hasStoredHeaders)) {
             return ModelAuth(ok: false, apiKey: nil, headers: nil, error: "No usable OAuth credential")
         }
         let scopedEnv = isOAuth ? credentialEnv : mergeConfigEnvironment(credentialEnv, env)
-        if signal?.isCancelled == true {
-            return ModelAuth(ok: false, apiKey: nil, headers: nil, error: "Authentication cancelled")
-        }
         do {
             let hasCredential = credential != nil || runtimeKey != nil
             let apiKey: String?
@@ -1632,6 +1653,7 @@ public final class ModelRegistry: Sendable {
             // standard keys do not return an environment bag.
             var resultEnv = hasCredential && !isOAuth ? scopedEnv : nil
             var hasResolution = apiKey != nil || hasStoredHeaders
+            var hasAmbientAuth = false
             let hasStoredApiKey: Bool
             if case .apiKey(let value) = credential { hasStoredApiKey = value.key?.isEmpty == false }
             else { hasStoredApiKey = false }
@@ -1647,6 +1669,7 @@ public final class ModelRegistry: Sendable {
                let federation = anthropicFederationEnv(env: providerEnvironment(scopedEnv)) {
                 resultEnv = federation
                 hasResolution = true
+                hasAmbientAuth = true
             }
             if provider == "amazon-bedrock" || provider == "google-vertex" {
                 let hasStoredKey: Bool
@@ -1655,7 +1678,10 @@ public final class ModelRegistry: Sendable {
                 let hasExplicitKey = runtimeKey != nil || hasStoredKey || (!hasCredential && configuration.key != nil)
                 // The AI compatibility API uses this marker for ambient cloud
                 // auth. The canonical request auth has no API key in that case.
-                if apiKey == "<authenticated>" && !hasExplicitKey { requestApiKey = nil }
+                if apiKey == "<authenticated>" && !hasExplicitKey {
+                    requestApiKey = nil
+                    hasAmbientAuth = true
+                }
                 if provider == "google-vertex", requestApiKey != nil { resultEnv = nil }
             }
             if provider == "cloudflare-workers-ai" || provider == "cloudflare-ai-gateway" {
@@ -1689,6 +1715,9 @@ public final class ModelRegistry: Sendable {
                     mergeProviderHeaders(configuration.headers, configuration.modelHeaders),
                     description: "model \"\(provider)/\(modelId)\"")
             }
+            var credentialHeaders = (providerHeadersToRecord(inheritedHeaders) ?? [:]).filter { name, _ in
+                !providerHeadersContain(providerHeaders, name: name) && !providerHeadersContain(configuredHeaders, name: name)
+            }
             var resolved = mergeProviderHeaders(mergeProviderHeaders(headers, inheritedHeaders), providerHeaders)
             if configuration.authHeader {
                 guard let apiKey = requestApiKey, !apiKey.isEmpty else {
@@ -1699,9 +1728,13 @@ public final class ModelRegistry: Sendable {
             // Model headers have the final priority, as model-runtime.getAuth does.
             resolved = mergeProviderHeaders(resolved, configuredHeaders)
             if provider == OAuthProvider.kimiCoding.rawValue, case .oauth(let credential) = authStorage.get(provider) {
-                resolved = mergeProviderHeaders(resolved, ["Authorization": "Bearer \(credential.access)"])
+                let bearer = "Bearer \(credential.access)"
+                resolved = mergeProviderHeaders(resolved, ["Authorization": bearer])
+                if !credential.access.isEmpty { credentialHeaders["Authorization"] = bearer }
             }
-            return ModelAuth(ok: true, apiKey: requestApiKey, headers: resolved, error: nil, env: hasResolution ? resultEnv : nil, hasResolvedAuth: hasResolution)
+            return ModelAuth(ok: true, apiKey: requestApiKey, headers: resolved, error: nil,
+                             env: hasResolution ? resultEnv : nil, hasResolvedAuth: hasResolution,
+                             credentialHeaders: credentialHeaders, hasAmbientAuth: hasAmbientAuth)
         } catch {
             return ModelAuth(ok: false, apiKey: nil, headers: nil, error: error.localizedDescription)
         }
@@ -1740,7 +1773,9 @@ public final class ModelRegistry: Sendable {
                                             type: .chat, signal: signal, env: env)
         guard auth.ok else { return auth }
         return ModelAuth(ok: true, apiKey: auth.apiKey, headers: auth.headers,
-                         baseUrl: dynamicBaseUrl(for: model, apiKey: auth.apiKey), error: nil, env: auth.env, hasResolvedAuth: auth.hasResolvedAuth)
+                         baseUrl: dynamicBaseUrl(for: model, apiKey: auth.apiKey), error: nil, env: auth.env,
+                         hasResolvedAuth: auth.hasResolvedAuth, credentialHeaders: auth.credentialHeaders,
+                         hasAmbientAuth: auth.hasAmbientAuth)
     }
 
     public func resolveModelRequest(_ model: Model, signal: CancellationToken? = nil, env: [String: String]? = nil) async -> ResolvedModelRequest {

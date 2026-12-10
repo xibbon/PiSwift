@@ -601,6 +601,11 @@ struct StoredRequestAuth: Sendable {
     }
 }
 
+private struct StoredAuthRefreshFailure: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
 public final class AuthStorage: Sendable {
     private struct State: Sendable {
         var data: [String: AuthCredential] = [:]
@@ -866,14 +871,22 @@ public final class AuthStorage: Sendable {
         _ provider: String, requiring type: CredentialInfo.CredentialType?, minimumOAuthValidityMs: Double?,
         signal: CancellationToken?, includeFallback: Bool, env: [String: String]?
     ) async -> StoredRequestAuth? {
-        if signal?.isCancelled == true || Task.isCancelled { return nil }
+        try? await resolveStoredAuth(provider, requiring: type, minimumOAuthValidityMs: minimumOAuthValidityMs,
+                                     signal: signal, includeFallback: includeFallback, env: env)
+    }
+
+    func resolveStoredAuth(
+        _ provider: String, requiring type: CredentialInfo.CredentialType?, minimumOAuthValidityMs: Double?,
+        signal: CancellationToken?, includeFallback: Bool, env: [String: String]?
+    ) async throws -> StoredRequestAuth? {
+        if signal?.isCancelled == true || Task.isCancelled { throw CancellationError() }
         let runtime = state.withLock { $0.runtimeOverrides[provider] }
         if let runtime {
             return type == .oauth ? nil : StoredRequestAuth(apiKey: runtime)
         }
 
         await reloadLatestData(signal: signal)
-        if signal?.isCancelled == true || Task.isCancelled { return nil }
+        if signal?.isCancelled == true || Task.isCancelled { throw CancellationError() }
         let snapshot = state.withLock { state in
             let credential = state.data[provider]
             return (credential: credential, fallback: state.fallbackResolver)
@@ -902,18 +915,32 @@ public final class AuthStorage: Sendable {
                             minimumOAuthValidityMs: minimumValidity,
                             signal: signal
                         ) {
-                            if signal?.isCancelled == true || Task.isCancelled { return nil }
+                            if signal?.isCancelled == true || Task.isCancelled { throw CancellationError() }
                             let requiresMinimum = oauthProviderId == .googleAIUltra ? minimumOAuthValidityMs != nil : type == .oauth
                             if requiresMinimum && oauthCredentialNeedsRefresh(result.newCredentials, minimumValidityMs: minimumValidity) {
                                 return nil
                             }
                             return result.auth
                         }
-                        if signal?.isCancelled == true || Task.isCancelled { return nil }
+                        if signal?.isCancelled == true || Task.isCancelled { throw CancellationError() }
                     } catch {
-                        if signal?.isCancelled == true || Task.isCancelled { return nil }
-                        // The tag fails the request when an Ultra refresh fails and keeps the credential.
-                        if oauthProviderId == .googleAIUltra { return nil }
+                        if signal?.isCancelled == true || Task.isCancelled { throw CancellationError() }
+                        if oauthProviderId == .googleAIUltra {
+                            let diagnostic: String
+                            switch error {
+                            case is CancellationError, OAuthError.cancelled:
+                                throw CancellationError()
+                            case let error as URLError where error.code == .cancelled:
+                                throw CancellationError()
+                            case let failure as GoogleAIUltraRefreshFailure:
+                                diagnostic = failure.message
+                            default:
+                                diagnostic = "Could not read or save the Google AI Ultra credential."
+                            }
+                            let message = diagnostic.split(whereSeparator: \.isNewline).joined(separator: " ")
+                            fputs("OAuth token refresh failed for \(provider): \(message)\n", stderr)
+                            throw StoredAuthRefreshFailure(message: message)
+                        }
                         let message = error.localizedDescription
                         fputs("OAuth token refresh failed for \(provider): \(message)\n", stderr)
                         if let expires = oauth.expires, now >= expires {
@@ -1315,6 +1342,7 @@ private extension OAuthLoginCallbacks {
         ProviderAuthInteraction(prompt: { prompt in
             switch prompt {
             case .manualCode(let message, let placeholder):
+                if let onManualCodeInput { return try await onManualCodeInput() ?? "" }
                 return try await onPrompt(OAuthPrompt(message: message, placeholder: placeholder))
             case .text(let message, let placeholder), .secret(let message, let placeholder):
                 return try await onPrompt(OAuthPrompt(message: message, placeholder: placeholder))

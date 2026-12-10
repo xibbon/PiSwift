@@ -138,6 +138,18 @@ private func v100Tool(_ name: String, schema: [String: AnyCodable]? = nil) -> Ag
     #expect(!zero.contains("Shared MCP Types"))
 }
 
+@Test func standaloneCodemodeDocumentsPromptSection() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let source = try String(contentsOf: root.appending(path: "Sources/PiSwiftCodingAgent/Codemode/Tool.swift"),
+                            encoding: .utf8)
+    let declaration = try #require(source.range(of: "public func createCodemodeTool("))
+    let docs = source[..<declaration.lowerBound].split(separator: "\n")
+        .reversed().prefix { $0.hasPrefix("///") }.joined(separator: "\n")
+    #expect(docs.contains("codemodeSection"))
+    #expect(docs.contains("system prompt"))
+}
+
 @Test func codemodeV100DescriptionAndOutputNotes() throws {
     #expect(renderToolOutputType(AnyCodable(["type": "string"])) == "string")
     #expect(renderToolOutputType(nil) == "unknown")

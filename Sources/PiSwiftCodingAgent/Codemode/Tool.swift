@@ -203,6 +203,11 @@ public func createCodemodeToolDefinition(options: CodemodeToolOptions = .init())
 }
 
 /// Create a standalone tool with the same script description as the registered tool.
+/// Add the result of `codemodeSection(_:budget:inline:)` to the system prompt
+/// to list the tools and namespaces that scripts can call.
+///
+/// - Parameter tools: Retained for source compatibility. Pass tool metadata to
+///   `codemodeSection(_:budget:inline:)` to include it in the prompt.
 public func createCodemodeTool(_ tools: [AgentTool] = [], options: CodemodeToolOptions = .init()) -> AgentTool {
     let definition = createCodemodeToolDefinition(options: options)
     return AgentTool(

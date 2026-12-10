@@ -4285,7 +4285,9 @@ public final class AgentSession: Sendable {
                 baseUrl: request.auth.baseUrl,
                 error: request.auth.error,
                 env: request.auth.env,
-                hasResolvedAuth: request.auth.hasResolvedAuth
+                hasResolvedAuth: request.auth.hasResolvedAuth,
+                credentialHeaders: request.auth.credentialHeaders,
+                hasAmbientAuth: request.auth.hasAmbientAuth
             )
         )
     }

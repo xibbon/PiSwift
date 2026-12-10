@@ -312,8 +312,9 @@ public final class DefaultPackageManager: PackageManager {
     private let commandEnvironment: [String: String]?
     private static let gitCredentialsHint = "git cannot ask for a password or passphrase while pi runs. Set up a git credential helper or an ssh agent, or install the package once from the shell with `pi install <source>`."
     private static let gitPromptFailure = try! NSRegularExpression(pattern: "terminal prompts disabled|could not read (Username|Password)|Permission denied \\(publickey|Host key verification failed|passphrase", options: .caseInsensitive)
+    private static let npmRoots = LockedState<[NpmRootCommand: NpmRootLookup]>([:])
+    private let testNpmRoots = LockedState<[NpmRootCommand: NpmRootLookup]>([:])
     private struct State: Sendable {
-        var npmRoots: [[String]: String] = [:]
         var progressCallback: ProgressCallback?
     }
     private let state = LockedState(State())
@@ -342,7 +343,7 @@ public final class DefaultPackageManager: PackageManager {
     }
 
     func setCommandRunnerForTests(_ runner: (@Sendable (String, [String], String) async throws -> ExecResult)?) {
-        state.withLock { $0.npmRoots.removeAll() }
+        testNpmRoots.withLock { $0.removeAll() }
         commandRunnerOverride.withLock { state in
             state = runner
         }
@@ -568,9 +569,7 @@ public final class DefaultPackageManager: PackageManager {
         case .npm(let npm):
             guard !npm.pinned else { return nil }
             let path = await installedNpmPath(npm, scope: scope)
-            guard let version = getInstalledNpmVersion(installedPath: path),
-                  let latest = try? await getLatestNpmVersion(packageName: npm.spec),
-                  packageVersionIsNewer(latest, than: version) == true else { return nil }
+            guard await npmHasAvailableUpdate(npm, installedPath: path) else { return nil }
             return PackageUpdate(source: source, displayName: npm.name, type: .npm, scope: scope)
         case .git(let git):
             let path = getGitInstallPath(git, scope: scope)
@@ -624,9 +623,11 @@ public final class DefaultPackageManager: PackageManager {
             var announcedVersion: String?
             if let installed = installedBefore {
                 // A failed lookup preserves the existing explicit-update behavior.
-                announcedVersion = try? await getLatestNpmVersion(packageName: npm.spec)
+                announcedVersion = try? await getLatestNpmVersion(packageSpec: npm.spec, range: npm.range)
                 if let announcedVersion,
-                   packageVersionIsNewer(announcedVersion, than: installed) == false { return (true, nil, false, false) }
+                   npmVersionNeedsUpdate(npm, installed: installed, target: announcedVersion) == false {
+                    return (true, nil, false, false)
+                }
             }
             try await withProgress(action: "update", source: source, message: "Updating \(source)...") {
                 var latestSource = npm
@@ -731,19 +732,9 @@ public final class DefaultPackageManager: PackageManager {
             switch parsed {
             case .npm(let npm):
                 var installedPath = await installedNpmPath(npm, scope: scope)
-                let installed = FileManager.default.fileExists(atPath: installedPath)
-                let needsInstall: Bool
-                if installed {
-                    if !offline && npm.pinned {
-                        needsInstall = try await npmNeedsUpdate(npm, installedPath: installedPath)
-                    } else {
-                        needsInstall = false
-                    }
-                } else {
-                    needsInstall = true
-                }
-                if installed && !needsInstall && scope == "temporary" && !npm.pinned && !offline,
-                   (try? await npmNeedsUpdate(npm, installedPath: installedPath)) == true {
+                let needsInstall = !installedNpmMatchesConfiguredVersion(npm, installedPath: installedPath)
+                if !needsInstall && scope == "temporary" && !npm.pinned && !offline,
+                   await npmHasAvailableUpdate(npm, installedPath: installedPath) {
                     var latestSource = npm
                     latestSource.spec = npm.updateSpec
                     // A failed refresh keeps the cached temporary extension.
@@ -809,13 +800,22 @@ public final class DefaultPackageManager: PackageManager {
     private static let offlineInstallMessage = "Offline mode is enabled; package install is unavailable"
     private static let offlineUpdateMessage = "Offline mode is enabled; package update is unavailable"
 
-    private func npmNeedsUpdate(_ source: NpmSource, installedPath: String) async throws -> Bool {
-        guard let installedVersion = getInstalledNpmVersion(installedPath: installedPath) else { return true }
-        if source.pinned, let pinned = parseNpmSpec(source.spec).version {
-            return installedVersion != pinned
-        }
-        guard let latest = try await getLatestNpmVersion(packageName: source.spec) else { return false }
-        return packageVersionIsNewer(latest, than: installedVersion) ?? false
+    private func installedNpmMatchesConfiguredVersion(_ source: NpmSource, installedPath: String) -> Bool {
+        guard let installed = getInstalledNpmVersion(installedPath: installedPath) else { return false }
+        guard let range = source.range else { return true }
+        guard let version = NpmVersion(installed) else { return false }
+        return range.matches(version)
+    }
+
+    private func npmHasAvailableUpdate(_ source: NpmSource, installedPath: String) async -> Bool {
+        guard !offline, let installed = getInstalledNpmVersion(installedPath: installedPath),
+              let latest = try? await getLatestNpmVersion(packageSpec: source.spec, range: source.range) else { return false }
+        return npmVersionNeedsUpdate(source, installed: installed, target: latest) == true
+    }
+
+    private func npmVersionNeedsUpdate(_ source: NpmSource, installed: String, target: String) -> Bool? {
+        if let range = source.range, NpmVersion(installed).map(range.matches) != true { return true }
+        return packageVersionIsNewer(target, than: installed)
     }
 
     private func getInstalledNpmVersion(installedPath: String) -> String? {
@@ -827,20 +827,17 @@ public final class DefaultPackageManager: PackageManager {
         return json["version"] as? String
     }
 
-    private func getLatestNpmVersion(packageName: String) async throws -> String? {
+    private func getLatestNpmVersion(packageSpec: String, range: NpmVersionRange?) async throws -> String? {
         let (command, prefix) = resolvedNpmCommand()
-        let result = try await runCommand(command, prefix + ["view", packageName, "version", "--json"], cwd: cwd, query: true)
+        let result = try await runCommand(command, prefix + ["view", packageSpec, "version", "--json"], cwd: cwd, query: true)
         guard result.code == 0 else { return nil }
         let output = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-        let decoder = JSONDecoder()
-        let data = Data(output.utf8)
-        if let versions = try? decoder.decode([String].self, from: data) {
-            // npm view selects the versions that match the requested spec.
-            return versions.filter { parsePackageVersion($0) != nil }
-                .max { packageVersionIsNewer($1, than: $0) == true }
-        }
-        let version = (try? decoder.decode(String.self, from: data)) ?? output
-        return parsePackageVersion(version) != nil ? version : nil
+        let response = try? JSONSerialization.jsonObject(with: Data(output.utf8), options: [.fragmentsAllowed])
+        let versions = (response as? [Any])?.compactMap { $0 as? String } ?? [response as? String ?? output]
+        return versions.compactMap { value -> (text: String, version: NpmVersion)? in
+            guard let version = NpmVersion(value), range?.matches(version) != false else { return nil }
+            return (value, version)
+        }.max { $0.version < $1.version }?.text
     }
 
     private func parseNpmSpec(_ spec: String) -> (name: String, version: String?) {
@@ -866,22 +863,22 @@ public final class DefaultPackageManager: PackageManager {
     }
 
     func gitDependencyInstallArgs() throws -> [String] {
-        let command = settingsManager.getNpmCommand() ?? ["npm"]
+        let (executable, prefix) = resolvedNpmCommand()
         func name(_ value: String) -> String {
             let basename = URL(fileURLWithPath: value).lastPathComponent.lowercased()
             if basename.hasSuffix(".cmd") { return String(basename.dropLast(4)) }
             if basename.hasSuffix(".exe") { return String(basename.dropLast(4)) }
             return basename
         }
-        let direct = name(command.first ?? "npm")
+        let direct = name(executable)
         let supported = Set(["npm", "pnpm", "bun"])
         let manager: String
-        if let separator = command.lastIndex(of: "--"), command.indices.contains(separator + 1) {
-            manager = name(command[separator + 1])
+        if let separator = prefix.lastIndex(of: "--"), prefix.indices.contains(separator + 1) {
+            manager = name(prefix[separator + 1])
         } else if supported.contains(direct) {
             manager = direct
         } else {
-            let matches = Array(Set(command.dropFirst().map(name).filter(supported.contains))).sorted()
+            let matches = Array(Set(prefix.map(name).filter(supported.contains))).sorted()
             if matches.count > 1 {
                 throw PackageManagerError.unsupported("Ambiguous npmCommand package managers: \(matches.joined(separator: ", "))")
             }
@@ -1095,10 +1092,20 @@ public final class DefaultPackageManager: PackageManager {
         await installedNpmPath(source, scope: "user") != managedNpmPath(source, scope: "user")
     }
 
-    private func cacheNpmRoot(_ output: String?, command: [String]) -> String? {
-        guard let root = output?.trimmingCharacters(in: .whitespacesAndNewlines), root.hasPrefix("/") else { return nil }
-        state.withLock { $0.npmRoots[command] = root }
-        return root
+    private func npmRootLookup() -> (NpmRootLookup, testCommand: NpmRootCommand?) {
+        let (executable, prefix) = resolvedNpmCommand()
+        let command = NpmRootCommand(executable: executable, arguments: prefix + ["root", "-g"],
+                                     cwd: cwd, environment: queryCommandEnvironment())
+        let usesTestRunner = commandRunnerOverride.withLock { $0 != nil }
+        let cache = usesTestRunner ? testNpmRoots : Self.npmRoots
+        return cache.withLock { roots in
+            if let lookup = roots[command] { return (lookup, nil) }
+            let lookup = NpmRootLookup()
+            roots[command] = lookup
+            if usesTestRunner { return (lookup, command) }
+            DispatchQueue.global().async { lookup.finish(Self.runCommandSync(command)) }
+            return (lookup, nil)
+        }
     }
 
     private func legacyNpmPath(_ source: NpmSource, root: String?) -> String? {
@@ -1113,9 +1120,9 @@ public final class DefaultPackageManager: PackageManager {
         #if canImport(UIKit)
         let root = getNpmInstallRoot(scope: scope, temporary: false)
         #else
-        let (command, prefix) = resolvedNpmCommand()
-        let key = [command] + prefix
-        let root = state.withLock { $0.npmRoots[key] } ?? cacheNpmRoot(runCommandSync(command, prefix + ["root", "-g"]), command: key)
+        let (lookup, testCommand) = npmRootLookup()
+        if let testCommand { lookup.finish(Self.runCommandSync(testCommand)) }
+        let root = lookup.waitForResult()
         #endif
         return legacyNpmPath(source, root: root) ?? managed
     }
@@ -1126,13 +1133,12 @@ public final class DefaultPackageManager: PackageManager {
         #if canImport(UIKit)
         return getNpmInstallPath(source, scope: scope)
         #else
-        let (command, prefix) = resolvedNpmCommand()
-        let key = [command] + prefix
-        var root = state.withLock { $0.npmRoots[key] }
-        if root == nil {
-            let result = try? await runCommand(command, prefix + ["root", "-g"], cwd: cwd, query: true)
-            root = cacheNpmRoot(result?.code == 0 ? result?.stdout : nil, command: key)
+        let (lookup, testCommand) = npmRootLookup()
+        if let testCommand {
+            let result = try? await runCommand(testCommand.executable, testCommand.arguments, cwd: cwd, query: true)
+            lookup.finish(result?.code == 0 ? result?.stdout : nil)
         }
+        let root = await lookup.result()
         return legacyNpmPath(source, root: root) ?? managed
         #endif
     }
@@ -1540,8 +1546,9 @@ public final class DefaultPackageManager: PackageManager {
         if source.hasPrefix("npm:") {
             let spec = String(source.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
             let parsed = parseNpmSpec(spec)
-            let pinned = parsed.version.flatMap(parsePackageVersion) != nil
-            return .npm(NpmSource(spec: spec, name: parsed.name, pinned: pinned))
+            let pinned = parsed.version.flatMap(NpmVersion.init) != nil
+            let range = parsed.version.flatMap(NpmVersionRange.init)
+            return .npm(NpmSource(spec: spec, name: parsed.name, range: range, pinned: pinned))
         }
 
         if isLocalPathLike(source) {
@@ -1828,6 +1835,13 @@ public final class DefaultPackageManager: PackageManager {
 
     // MARK: - Helpers
 
+    private func queryCommandEnvironment() -> [String: String] {
+        var environment = commandEnvironment ?? ProcessInfo.processInfo.environment
+        environment["GIT_TERMINAL_PROMPT"] = "0"
+        if environment["GIT_SSH_COMMAND"] == nil { environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes" }
+        return environment
+    }
+
     private func runCommand(_ command: String, _ args: [String], cwd: String, query: Bool = false) async throws -> ExecResult {
         if let override = commandRunnerOverride.withLock({ $0 }) {
             return try await override(command, args, cwd)
@@ -1837,13 +1851,8 @@ public final class DefaultPackageManager: PackageManager {
         #else
         let result: ExecResult
         if query || commandOutput == .capture {
-            var environment = commandEnvironment ?? ProcessInfo.processInfo.environment
-            environment["GIT_TERMINAL_PROMPT"] = "0"
-            if environment["GIT_SSH_COMMAND"] == nil {
-                environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
-            }
             result = try await execCommand(command, args, cwd, ExecOptions(
-                timeout: query ? 10 : nil, environment: environment, combinedOutputTailCharacters: 8_000,
+                timeout: query ? 10 : nil, environment: queryCommandEnvironment(), combinedOutputTailCharacters: 8_000,
                 postExitPipeIdleGrace: 0.1, ignoreStdin: true))
         } else {
             result = try await execCommand(command, args, cwd,
@@ -1864,30 +1873,52 @@ public final class DefaultPackageManager: PackageManager {
         #endif
     }
 
-    private func runCommandSync(_ command: String, _ args: [String]) -> String {
+    private static func runCommandSync(_ command: NpmRootCommand) -> String? {
         #if canImport(UIKit)
         _ = command
-        _ = args
-        return ""
+        return nil
         #else
         let process = Process()
-        if command.contains("/") {
-            process.executableURL = URL(fileURLWithPath: command)
-            process.arguments = args
+        if command.executable.contains("/") {
+            process.executableURL = URL(fileURLWithPath: command.executable)
+            process.arguments = command.arguments
         } else {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = [command] + args
+            process.arguments = [command.executable] + command.arguments
         }
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
+        let files = FileManager.default
+        let outputURL = files.temporaryDirectory.appendingPathComponent("pi-npm-root-\(UUID().uuidString)")
+        // A file lets the process write stdout while the caller waits for exit.
+        guard files.createFile(atPath: outputURL.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { return nil }
+        defer { try? files.removeItem(at: outputURL) }
+        guard let output = try? FileHandle(forWritingTo: outputURL) else { return nil }
+        defer { try? output.close() }
+
+        process.currentDirectoryURL = URL(fileURLWithPath: command.cwd)
+        process.environment = command.environment
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         do {
             try process.run()
+            if exited.wait(timeout: .now() + 10) == .timedOut {
+                if process.isRunning {
+                    #if canImport(Darwin) || canImport(Glibc)
+                    killProcessTree(process.processIdentifier)
+                    #else
+                    process.terminate()
+                    #endif
+                }
+                return nil
+            }
+            guard process.terminationStatus == 0 else { return nil }
+            let data = try Data(contentsOf: outputURL)
+            return String(decoding: data, as: UTF8.self)
         } catch {
-            return ""
+            return nil
         }
-        let output = readShellProcessOutput(process, stdout: pipe)
-        return String(decoding: output.stdout, as: UTF8.self)
         #endif
     }
 
@@ -2021,9 +2052,45 @@ private struct PiManifest {
 struct NpmSource {
     var spec: String
     var name: String
+    var range: NpmVersionRange?
     var pinned: Bool
 
     var updateSpec: String { spec == name ? "\(name)@latest" : spec }
+}
+
+private final class NpmRootLookup: Sendable {
+    private let finished = DispatchGroup()
+    private let root = LockedState<String?>(nil)
+
+    init() {
+        finished.enter()
+    }
+
+    func finish(_ output: String?) {
+        let path = output?.trimmingCharacters(in: .whitespacesAndNewlines)
+        root.withLock { $0 = path?.hasPrefix("/") == true ? path : nil }
+        finished.leave()
+    }
+
+    func waitForResult() -> String? {
+        finished.wait()
+        return root.withLock { $0 }
+    }
+
+    func result() async -> String? {
+        await withCheckedContinuation { continuation in
+            finished.notify(queue: .global()) {
+                continuation.resume(returning: self.root.withLock { $0 })
+            }
+        }
+    }
+}
+
+private struct NpmRootCommand: Hashable, Sendable {
+    let executable: String
+    let arguments: [String]
+    let cwd: String
+    let environment: [String: String]
 }
 
 struct GitSource {
@@ -2649,44 +2716,6 @@ private extension PackageFilter {
             return themes
         }
     }
-}
-
-private func parsePackageVersion(_ version: String) -> (core: [String], prerelease: [String])? {
-    let value = version.hasPrefix("v") ? String(version.dropFirst()) : version
-    let withoutBuild = value.split(separator: "+", maxSplits: 1, omittingEmptySubsequences: false)
-    let components = withoutBuild[0].split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
-    let core = components[0].split(separator: ".", omittingEmptySubsequences: false).map(String.init)
-    func numeric(_ value: String) -> Bool {
-        !value.isEmpty && value.allSatisfy { $0.isASCII && $0.isNumber }
-    }
-    guard core.count == 3, core.allSatisfy({ numeric($0) && ($0 == "0" || !$0.hasPrefix("0")) }) else { return nil }
-    let prerelease = components.count == 2 ? components[1].split(separator: ".", omittingEmptySubsequences: false).map(String.init) : []
-    guard prerelease.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } && (!numeric($0) || $0 == "0" || !$0.hasPrefix("0")) }) else { return nil }
-    if withoutBuild.count == 2 {
-        let identifiers = withoutBuild[1].split(separator: ".", omittingEmptySubsequences: false)
-        guard identifiers.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } }) else { return nil }
-    }
-    return (core, prerelease)
-}
-
-/// Compare semantic versions, including prereleases; build metadata has no precedence.
-/// Invalid versions return nil so the caller can retain its lookup-failure behavior.
-func packageVersionIsNewer(_ target: String, than installed: String) -> Bool? {
-    guard let lhs = parsePackageVersion(target), let rhs = parsePackageVersion(installed) else { return nil }
-    func numericCompare(_ lhs: String, _ rhs: String) -> Bool {
-        lhs.count == rhs.count ? lhs > rhs : lhs.count > rhs.count
-    }
-    for (left, right) in zip(lhs.core, rhs.core) where left != right { return numericCompare(left, right) }
-    if lhs.prerelease.isEmpty || rhs.prerelease.isEmpty {
-        return lhs.prerelease.isEmpty && !rhs.prerelease.isEmpty
-    }
-    for (left, right) in zip(lhs.prerelease, rhs.prerelease) where left != right {
-        let leftNumber = left.allSatisfy(\.isNumber)
-        let rightNumber = right.allSatisfy(\.isNumber)
-        if leftNumber != rightNumber { return !leftNumber }
-        return leftNumber ? numericCompare(left, right) : left > right
-    }
-    return lhs.prerelease.count > rhs.prerelease.count
 }
 
 private func isOverridePattern(_ value: String) -> Bool {

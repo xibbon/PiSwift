@@ -42,15 +42,15 @@ private enum SearchSchema {
         }
     }
 
-    func forEachVariant(_ key: String, _ visit: (Self) -> Void) {
+    func forEachVariant(_ key: String, _ visit: (Self?) -> Bool) {
         switch self {
         case .ordered(let schema):
             for item in schema[key]?.children ?? [] {
-                if let node = Self.orderedObject(item) { visit(node) }
+                if !visit(Self.orderedObject(item)) { break }
             }
         case .dictionary(let schema):
             for item in schema[key] as? [Any] ?? [] {
-                if let node = Self.legacyNode(item) { visit(node) }
+                if !visit(Self.legacyNode(item)) { break }
             }
         }
     }
@@ -86,27 +86,21 @@ private enum SearchSchema {
 
 private struct SearchText {
     let root: SearchSchema?
-    let bounded: Bool
     var seen: Set<SearchSchema.Identity> = []
     var parts: [String] = []
     var nodes = 0
     var bytes = 0
 
-    init(description: String?, root: SearchSchema?, bounded: Bool) {
+    init(description: String?, root: SearchSchema?) {
         self.root = root
-        self.bounded = bounded
         if let (identity, _) = root?.resolve("#") { seen.insert(identity) }
         append(description ?? "")
         collect(root, depth: 0)
     }
 
-    var hasCapacity: Bool { !bounded || (nodes < 4_096 && bytes < 1_000_000) }
+    var hasCapacity: Bool { nodes < 4_096 && bytes < 1_000_000 }
 
     mutating func append(_ value: String) {
-        guard bounded else {
-            if !jsTrim(value).isEmpty { parts.append(value) }
-            return
-        }
         let separator = parts.isEmpty ? 0 : 1
         let remaining = 1_000_000 - bytes - separator
         guard remaining > 0 else { return }
@@ -124,7 +118,7 @@ private struct SearchText {
     }
 
     mutating func collect(_ schema: SearchSchema?, depth: Int) {
-        guard let schema, hasCapacity, !bounded || depth <= 64 else { return }
+        guard let schema, hasCapacity, depth <= 64 else { return }
         nodes += 1
         if let ref = schema.string("$ref"), let (identity, target) = root?.resolve(ref),
            seen.insert(identity).inserted {
@@ -139,20 +133,24 @@ private struct SearchText {
         }
         collect(schema.child("items"), depth: depth + 1)
         for key in ["anyOf", "oneOf", "allOf"] {
-            schema.forEachVariant(key) { collect($0, depth: depth + 1) }
+            schema.forEachVariant(key) { variant in
+                guard hasCapacity else { return false }
+                collect(variant, depth: depth + 1)
+                return true
+            }
         }
     }
 }
 
 func toolSearchText(_ tool: DiscoveryTool) -> String {
-    SearchText(description: tool.description, root: tool.input.map(SearchSchema.ordered), bounded: false)
-        .parts.joined(separator: " ")
+    SearchText(description: tool.description, root: tool.input.map(SearchSchema.ordered))
+        .parts.filter { !jsTrim($0).isEmpty }.joined(separator: " ")
 }
 
 /// Preserve the Swift coding agent's original bounds across both text fields.
 package func legacySearchDocument(name: String, description: String, parameters: [String: Any]?,
                                   namespaceText: String?) -> SearchDocument {
-    var builder = SearchText(description: description, root: parameters.map(SearchSchema.dictionary), bounded: true)
+    var builder = SearchText(description: description, root: parameters.map(SearchSchema.dictionary))
     let text = builder.parts.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: " ")
     builder.parts.removeAll()
     if let namespaceText { builder.append(namespaceText) }

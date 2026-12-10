@@ -24,7 +24,12 @@ private let ultraCredential = AuthCredential.oauth(OAuthCredential(
         let login = try #require(registry.getLoginProvider(ultraID))
         #expect(login.apiKey == nil)
         let oauth = try #require(login.oauth)
-        #expect(oauth.id == .googleAIUltra && oauth.isSubscription && oauth.available)
+        #expect(oauth.id == .googleAIUltra && oauth.isSubscription)
+        #if os(macOS)
+        #expect(oauth.available)
+        #else
+        #expect(!oauth.available)
+        #endif
         #expect(login.name == "Google AI Ultra plan")
         #expect(oauth.loginLabel == "Sign in with Google (AI Ultra)")
         #expect(oauth.signedInLabel == "Google AI Ultra plan connected")

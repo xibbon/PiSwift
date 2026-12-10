@@ -2,7 +2,7 @@ import Foundation
 
 extension GoogleAIUltraToken {
     func login(_ interaction: ProviderAuthInteraction) async throws -> OAuthCredentials {
-        #if canImport(Network)
+        #if os(macOS)
         try throwIfOAuthCancelled(interaction.signal)
         let pkce = try generatePKCE()
         let state = randomToken(32)
@@ -66,7 +66,7 @@ extension GoogleAIUltraToken {
             throw error
         }
         #else
-        throw OAuthError.unsupportedPlatform("Network framework not available")
+        throw OAuthError.unsupportedPlatform("Google AI Ultra sign-in requires macOS")
         #endif
     }
 }

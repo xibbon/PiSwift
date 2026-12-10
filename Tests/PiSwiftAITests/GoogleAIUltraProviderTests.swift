@@ -14,12 +14,21 @@ private let ultraTestClient = GoogleAIUltraClient(
         #expect(provider.api.api == .googleInteractions)
         #expect(provider.baseUrl == "https://generativelanguage.googleapis.com/v1beta")
         #expect(provider.auth.apiKey == nil)
-        #expect(oauth.id == .googleAIUltra && oauth.name == provider.name && oauth.available)
+        #expect(oauth.id == .googleAIUltra && oauth.name == provider.name)
         #expect(oauth.isSubscription && oauth.loginLabel == "Sign in with Google (AI Ultra)")
         #expect(oauth.signedInLabel == "Google AI Ultra plan connected")
         let defaults = getOAuthProviders()
         #expect(defaults.count == 8 && !defaults.contains { $0.id == .googleAIUltra })
         #expect(getBuiltinProviderAuth(provider.id) == nil)
+    }
+
+    @Test func loginAvailabilityMatchesPlatform() throws {
+        let oauth = try #require(googleAIUltraProvider(client: ultraTestClient).auth.oauth)
+        #if os(macOS)
+        #expect(oauth.available)
+        #else
+        #expect(!oauth.available)
+        #endif
     }
 
     @Test(arguments: [nil, "", "Connected"] as [String?])

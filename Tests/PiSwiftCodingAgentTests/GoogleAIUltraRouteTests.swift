@@ -51,7 +51,8 @@ private struct UltraRouteFixture {
             to: agents.appendingPathComponent("worker.md"), atomically: true, encoding: .utf8)
         let json = """
         {"providers":{"google-ai-ultra":{"baseUrl":"\(ultraRouteURL)",
-        "modelOverrides":{"gemini-4-hydrogen":{"promptCache":{"short":11}}}}}}
+        "modelOverrides":{"gemini-4-hydrogen":{"promptCache":{"short":11}}}},
+        "github-copilot":{"baseUrl":"https://example.invalid"}}}
         """
         try Data(json.utf8).write(to: directory.appendingPathComponent("models.json"))
         auth = .inMemory()
@@ -159,6 +160,72 @@ struct GoogleAIUltraRouteTests {
             })
             try checkUltraRequests()
         }
+    }
+
+    @Test(arguments: [nil, "Bearer static-header", "Bearer test-plan-access"] as [String?])
+    func staticHeaderOverrideReplacesCredentialHeader(replacement: String?) async throws {
+        let f = try UltraRouteFixture()
+        defer { f.remove() }
+        f.registry.registerProvider(HookProviderConfig(provider: f.model.provider, api: f.model.api,
+            baseUrl: f.model.baseUrl, headers: ["aUtHoRiZaTiOn": replacement],
+            models: [HookProviderModel(id: f.model.id)]), sourceId: "test-headers")
+
+        let auth = await f.registry.getApiKeyAndHeaders(f.model)
+        #expect(auth.ok && auth.hasResolvedAuth && auth.apiKey == nil)
+        #expect(providerHeaderValue(auth.headers, name: "Authorization") == replacement)
+        #expect(!auth.canAuthenticateRequest)
+    }
+
+    @Test(.enabled(if: getEnvApiKey(provider: "github-copilot") == nil))
+    func copilotStaticHeadersDoNotSupplyCredentialsForSummaries() async throws {
+        try await observeUltraRoute {
+            let f = try UltraRouteFixture()
+            defer { f.remove() }
+            let session = try await f.session()
+            defer { session.dispose() }
+            try await session.prompt("First user message")
+            let target = try #require(session.sessionManager.getBranch().first { entry in
+                if case .message(let message) = entry { return message.message.role == "user" }
+                return false
+            })
+            try await session.prompt("Second user message")
+            try checkUltraRequests()
+
+            let copilot = try #require(f.registry.find("github-copilot", "gpt-6.1-sol"))
+            let auth = await f.registry.getApiKeyAndHeaders(copilot)
+            #expect(auth.ok && auth.apiKey == nil)
+            #expect(providerHeadersToRecord(auth.headers) != nil)
+            #expect(!auth.canAuthenticateRequest)
+            session.agent.model = copilot
+            session.agent.streamFn = { _, _, _ in
+                Issue.record("A summary request started without a Copilot credential")
+                throw CancellationError()
+            }
+            do {
+                _ = try await session.compact()
+                Issue.record("Expected compaction to fail")
+            } catch AgentSessionError.missingApiKey(let provider) {
+                #expect(provider == copilot.provider)
+            }
+            let result = try await session.navigateTreeChecked(target.id, summarize: true)
+            #expect(!result.cancelled && result.summaryEntry == nil)
+        }
+    }
+
+    @Test(.enabled(if: getEnvApiKey(provider: "github-copilot") == nil))
+    func copilotStaticHeadersDoNotSupplyCredentialsForSubagent() async throws {
+        let f = try UltraRouteFixture()
+        defer { f.remove() }
+        let copilot = try #require(f.registry.find("github-copilot", "gpt-6.1-sol"))
+        let context = SubagentToolContext()
+        context.update(SubagentToolDependencies(cwd: f.directory.path, agentDir: f.directory.path,
+            modelRegistry: f.registry, settingsManager: f.settings, defaultModel: copilot, defaultThinkingLevel: .off))
+        let result = try await createSubagentTool(context).execute("call",
+            ["agent": AnyCodable("worker"), "task": AnyCodable("reply")], nil, nil)
+        #expect(result.content.contains { block in
+            if case .text(let content) = block { return content.text.contains("No API key found for github-copilot.") }
+            return false
+        })
     }
 
     @Test func cacheReplayUsesCurrentPlanCredential() async throws {

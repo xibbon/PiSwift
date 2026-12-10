@@ -22,8 +22,13 @@ public struct GoogleAIUltraProvider: Sendable {
     init(token: GoogleAIUltraToken) {
         self.token = token
         let name = "Google AI Ultra plan"
+        #if os(macOS)
+        let loginAvailable = true
+        #else
+        let loginAvailable = false
+        #endif
         let oauth = OAuthProviderInfo(
-            id: .googleAIUltra, name: name, available: true, loginLabel: "Sign in with Google (AI Ultra)",
+            id: .googleAIUltra, name: name, available: loginAvailable, loginLabel: "Sign in with Google (AI Ultra)",
             isSubscription: true, signedInLabel: "Google AI Ultra plan connected"
         )
         self.auth = ProviderAuthDescriptor(id: oauth.id.rawValue, name: name, oauth: oauth)

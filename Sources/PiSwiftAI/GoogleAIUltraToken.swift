@@ -1,6 +1,11 @@
 import CryptoKit
 import Foundation
 
+package struct GoogleAIUltraRefreshFailure: LocalizedError {
+    package let message: String
+    package var errorDescription: String? { message }
+}
+
 /// URLSearchParams uses the HTML form encoding rules for both the query and the POST body.
 func googleAIUltraForm(_ fields: [(String, String)]) -> String {
     let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*-._")
@@ -87,12 +92,15 @@ extension GoogleAIUltraToken {
         let body: [String: AnyCodable]
         let nonce: String?
         let serverTime: Int?
+        let isJSON: Bool
 
         init(_ response: OAuthNetworkResponse) {
             status = response.status
             if let json = try? JSONSerialization.jsonObject(with: response.data, options: .fragmentsAllowed) {
+                isJSON = true
                 body = (json as? [String: Any] ?? [:]).mapValues(AnyCodable.init)
             } else {
+                isJSON = false
                 body = ["error": "HTTP \(response.status)", "error_description": String(decoding: response.data, as: UTF8.self)]
                     .mapValues(AnyCodable.init)
             }
@@ -107,8 +115,13 @@ extension GoogleAIUltraToken {
         var access: String? { body["access_token"]?.value as? String }
         var lifetime: Double { (body["expires_in"]?.value as? NSNumber)?.doubleValue ?? 3599 }
 
-        func failure(_ prefix: String) -> OAuthCallbackFailure {
-            let description = body["error_description"]?.value as? String ?? ""
+        var sensitiveValues: [String] {
+            ["access_token", "refresh_token", "id_token", "client_secret"].compactMap { body[$0]?.value as? String }
+                + [nonce].compactMap { $0 }
+        }
+
+        func failure(_ prefix: String, includeUnparsedBody: Bool = true) -> OAuthCallbackFailure {
+            let description = isJSON || includeUnparsedBody ? body["error_description"]?.value as? String ?? "" : ""
             let message = "\(prefix): \(status) \(error ?? "") \(description)"
             return OAuthCallbackFailure(message: message.trimmingCharacters(in: .whitespacesAndNewlines))
         }
@@ -168,33 +181,63 @@ extension GoogleAIUltraToken {
 
 extension GoogleAIUltraToken {
     func refresh(_ credential: OAuthCredentials, signal: CancellationToken?) async throws -> OAuthCredentials {
-        guard let key = credential.dpopKey else { throw Self.signInAgain }
+        var sensitiveValues = [credential.access, credential.refresh, client.clientId, client.clientSecret]
+        sensitiveValues += [credential.dpopNonce, credential.dpopKey?["d"]?.value as? String].compactMap { $0 }
         let fields = [("grant_type", "refresh_token"), ("refresh_token", credential.refresh)]
         var nonce = credential.dpopNonce
         var iat: Int?
         func attempt(nonce: String?, iat: Int?) async throws -> TokenResponse {
+            guard let key = credential.dpopKey else { throw Self.signInAgain }
             let signed = try proof(key: key, jti: randomToken(24), nonce: nonce, iat: iat)
-            return try await post(fields, proof: signed, signal: signal)
+            sensitiveValues.append(signed)
+            let result = try await post(fields, proof: signed, signal: signal)
+            sensitiveValues += result.sensitiveValues
+            return result
         }
-        var result = try await attempt(nonce: nonce, iat: iat)
-        for _ in 0..<2 {
-            if result.error == "use_dpop_nonce", let next = result.nonce, !next.isEmpty, next != nonce {
-                nonce = next
-            } else if result.error == "invalid_dpop_proof", iat == nil, let time = result.serverTime, time != 0 {
-                iat = time
-            } else {
-                break
+        do {
+            var result = try await attempt(nonce: nonce, iat: iat)
+            for _ in 0..<2 {
+                if result.error == "use_dpop_nonce", let next = result.nonce, !next.isEmpty, next != nonce {
+                    nonce = next
+                } else if result.error == "invalid_dpop_proof", iat == nil, let time = result.serverTime, time != 0 {
+                    iat = time
+                } else {
+                    break
+                }
+                result = try await attempt(nonce: nonce, iat: iat)
             }
-            result = try await attempt(nonce: nonce, iat: iat)
+            guard result.status == 200, let access = result.access, !access.isEmpty else {
+                if result.error == "invalid_grant" || result.error == "unauthorized_client" { throw Self.signInAgain }
+                throw result.failure("Google token refresh failed", includeUnparsedBody: false)
+            }
+            var next = credential
+            next.access = access
+            next.expires = now() + result.lifetime * 1000
+            if let latest = result.nonce ?? nonce, !latest.isEmpty { next.dpopNonce = latest }
+            return next
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch OAuthError.cancelled {
+            throw OAuthError.cancelled
+        } catch let error as URLError where error.code == .cancelled {
+            throw error
+        } catch {
+            throw GoogleAIUltraRefreshFailure(message: redactUltraRefreshMessage(error.localizedDescription, values: sensitiveValues))
         }
-        guard result.status == 200, let access = result.access, !access.isEmpty else {
-            if result.error == "invalid_grant" || result.error == "unauthorized_client" { throw Self.signInAgain }
-            throw result.failure("Google token refresh failed")
-        }
-        var next = credential
-        next.access = access
-        next.expires = now() + result.lifetime * 1000
-        if let latest = result.nonce ?? nonce, !latest.isEmpty { next.dpopNonce = latest }
-        return next
     }
+}
+
+private func redactUltraRefreshMessage(_ message: String, values: [String]) -> String {
+    let spellings = Set(values.filter { !$0.isEmpty }.flatMap { value in
+        [value, String(googleAIUltraForm([("", value)]).dropFirst())]
+    })
+    let secrets = spellings.sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:))
+    var redacted = message
+    if !secrets.isEmpty {
+        redacted = redacted.replacingOccurrences(of: secrets.joined(separator: "|"), with: "[redacted]",
+                                                 options: [.regularExpression, .caseInsensitive])
+    }
+    let credentialField = #"(?i)(\b(?:access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|api[_-]?key|dpop)\b["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^&,;\s]+)"#
+    redacted = redacted.replacingOccurrences(of: credentialField, with: "$1[redacted]", options: .regularExpression)
+    return redacted.replacingOccurrences(of: #"(?i)(\bBearer\s+)[\w.~+/=-]+"#, with: "$1[redacted]", options: .regularExpression)
 }

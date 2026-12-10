@@ -25,13 +25,6 @@ private func validIdentifier(_ name: String) -> Bool {
     return name.utf8.dropFirst().allSatisfy { letter($0) || (48...57).contains($0) }
 }
 
-private func union(_ parts: [String]) -> String {
-    if parts.contains("unknown") { return "unknown" }
-    var seen = Set<[UInt8]>()
-    let unique = parts.filter { seen.insert(Array($0.utf8)).inserted }
-    return unique.isEmpty ? "never" : unique.joined(separator: " | ")
-}
-
 private func compound(_ type: String) -> Bool {
     var depth = 0
     var bytes = type.utf8.makeIterator()
@@ -71,6 +64,9 @@ extension DiscoverySchema {
 /// An answer copies this value to try a namespace view. It keeps the copy only if the view fits.
 struct TypeWriter {
     private enum Notes { case whole, short, none }
+    private static let maxDepth = 64
+    private static let maxNodes = 10_000
+    private static let maxChars = 1_000_000
 
     private struct Context {
         let root: DiscoverySchema
@@ -80,6 +76,19 @@ struct TypeWriter {
         let tags: Bool
         var resolving = Set<[UInt8]>()
         var expansions = 0
+        var depth = 0
+        var nodes = 0
+        var chars = 0
+        var exceededLimit = false
+
+        mutating func record(_ text: String) {
+            let length = text.utf16.count
+            guard length <= TypeWriter.maxChars - chars else {
+                exceededLimit = true
+                return
+            }
+            chars += length
+        }
     }
 
     private struct Named {
@@ -97,7 +106,12 @@ struct TypeWriter {
     mutating func render(_ schema: DiscoverySchema, full: Bool, input: Bool) -> String {
         var context = Context(root: schema, notes: full ? .whole : (input ? .short : .none),
                               outlined: !input && !full, verbose: false, tags: false)
-        return type(schema, depth: 0, context: &context)
+        let firstNewTitle = titles.count
+        let text = type(schema, depth: 0, context: &context)
+        guard context.exceededLimit else { return text }
+        for title in titles[firstNewTitle...] { named.removeValue(forKey: title) }
+        titles.removeSubrange(firstNewTitle...)
+        return "unknown"
     }
 
     static func verbose(_ schema: DiscoverySchema?, maxChars: Int? = nil) -> String {
@@ -114,6 +128,54 @@ struct TypeWriter {
     }
 
     private mutating func type(_ schema: DiscoverySchema?, depth: Int, context: inout Context) -> String {
+        guard !context.exceededLimit, context.depth < Self.maxDepth, context.nodes < Self.maxNodes else {
+            context.exceededLimit = true
+            return "unknown"
+        }
+        context.depth += 1
+        context.nodes += 1
+        let text = typeBody(schema, depth: depth, context: &context)
+        context.depth -= 1
+        if !context.exceededLimit { context.record(text) }
+        return context.exceededLimit ? "unknown" : text
+    }
+
+    private static func parts<Element>(_ elements: [Element], context: inout Context,
+                                       render: (Element, inout Context) -> String) -> [String] {
+        var result: [String] = []
+        var chars = 0
+        for element in elements {
+            guard !context.exceededLimit else { break }
+            let text = render(element, &context)
+            chars += text.utf16.count
+            guard chars <= maxChars else {
+                context.exceededLimit = true
+                break
+            }
+            result.append(text)
+        }
+        return result
+    }
+
+    private static func union(_ parts: some Sequence<String>, context: inout Context) -> String {
+        guard !context.exceededLimit else { return "unknown" }
+        var seen = Set<[UInt8]>()
+        var unique: [String] = []
+        var chars = 0
+        for part in parts {
+            if part == "unknown" { return "unknown" }
+            guard seen.insert(Array(part.utf8)).inserted else { continue }
+            chars += part.utf16.count + (unique.isEmpty ? 0 : 3)
+            guard chars <= maxChars else {
+                context.exceededLimit = true
+                return "unknown"
+            }
+            unique.append(part)
+        }
+        return unique.isEmpty ? "never" : unique.joined(separator: " | ")
+    }
+
+    private mutating func typeBody(_ schema: DiscoverySchema?, depth: Int, context: inout Context) -> String {
         guard let schema, schema.isObject else { return schema?.flag == false ? "never" : "unknown" }
         if let ref = schema["$ref"]?.string {
             let key = Array(ref.utf8)
@@ -125,19 +187,23 @@ struct TypeWriter {
             return type(target, depth: depth, context: &context)
         }
         if let constant = schema["const"] { return jsStringify(constant.value) }
-        if let values = schema["enum"]?.arrayElements { return union(values.map { jsStringify($0.value) }) }
+        if let values = schema["enum"]?.arrayElements {
+            return Self.union(values.lazy.map { jsStringify($0.value) }, context: &context)
+        }
         if let variants = schema["anyOf"]?.arrayElements ?? schema["oneOf"]?.arrayElements {
-            return union(variants.map { type($0, depth: depth, context: &context) })
+            let parts = Self.parts(variants, context: &context) { type($0, depth: depth, context: &$1) }
+            return Self.union(parts, context: &context)
         }
         if let all = schema["allOf"]?.arrayElements {
-            let parts = all.map { type($0, depth: depth, context: &context) }.filter { $0 != "unknown" }
+            let parts = Self.parts(all, context: &context) { type($0, depth: depth, context: &$1) }.filter { $0 != "unknown" }
             return parts.isEmpty ? "unknown" : parts.map { $0.contains(" | ") ? "(\($0))" : $0 }.joined(separator: " & ")
         }
         if let types = schema["type"]?.arrayElements {
-            return union(types.map { entry in
+            let parts = Self.parts(types, context: &context) { entry, context in
                 let fields = schema.properties.map { ($0.0, $0.0 == "type" ? entry : $0.1) }
                 return type(DiscoverySchema(object: fields), depth: depth, context: &context)
-            })
+            }
+            return Self.union(parts, context: &context)
         }
         switch schema["type"]?.string {
         case "string": return "string"
@@ -167,7 +233,8 @@ struct TypeWriter {
             }
             let tuple = schema["prefixItems"]?.arrayElements ?? items?.arrayElements ?? []
             return tuple.isEmpty ? "unknown[]" :
-                "[" + tuple.map { type($0, depth: depth, context: &context) }.joined(separator: ", ") + "]"
+                "[" + Self.parts(tuple, context: &context) { type($0, depth: depth, context: &$1) }
+                    .joined(separator: ", ") + "]"
         }
         let item = type(items?.arrayElements == nil ? items : nil, depth: depth, context: &context)
         return compound(item) ? "(\(item))[]" : "\(item)[]"
@@ -187,14 +254,17 @@ struct TypeWriter {
         let declared = title.flatMap { named[$0] }
         if let declared, declared.schema === schema, declared.notes == context.notes, let title { return title }
         let required = Set(schema["required"]?.children.compactMap { $0.string.map { Array($0.utf8) } } ?? [])
-        let members = properties.map { name, field in
+        let members = Self.parts(properties, context: &context) { property, context in
+            let (name, field) = property
             let key = validIdentifier(name) ? name : jsQuote(name)
             let optional = required.contains(Array(name.utf8)) ? "" : "?"
             let member = type(field, depth: depth + 1, context: &context)
             return "\(key)\(optional): \(member)\(note(field, notes: context.notes))"
         }
         let text = "{ \(members.joined(separator: "; ")) }"
-        guard let title, declared == nil else { return text }
+        guard !context.exceededLimit, let title, declared == nil else { return text }
+        context.record(text)
+        guard !context.exceededLimit else { return "unknown" }
         if named[title] == nil { titles.append(title) }
         named[title] = Named(schema: schema, notes: context.notes, text: text)
         return title
@@ -214,7 +284,8 @@ struct TypeWriter {
     private mutating func verboseObject(_ schema: DiscoverySchema, depth: Int, context: inout Context) -> String {
         let fields = (schema["properties"]?.properties ?? []).sorted { $0.0.utf16.lexicographicallyPrecedes($1.0.utf16) }
         let required = Set(schema["required"]?.children.compactMap { $0.string.map { Array($0.utf8) } } ?? [])
-        var members = fields.map { name, field in
+        var members = Self.parts(fields, context: &context) { property, context in
+            let (name, field) = property
             let key = validIdentifier(name) ? name : jsQuote(name)
             let optional = required.contains(Array(name.utf8)) ? "" : "?"
             return "\(key)\(optional): \(type(field, depth: depth + 1, context: &context));"
@@ -224,8 +295,11 @@ struct TypeWriter {
         } else if fields.isEmpty && schema["additionalProperties"] == nil {
             members.append("[key: string]: unknown;")
         }
+        guard !context.exceededLimit else { return "unknown" }
         if members.isEmpty { return "{}" }
-        let comments = fields.map { _, field in
+        var commentChars = 0
+        var comments: [[String]] = []
+        for (_, field) in fields {
             var lines = (field["description"]?.string ?? "")
                 .components(separatedBy: CharacterSet(charactersIn: "\r\n\u{2028}\u{2029}"))
                 .map(jsTrim).filter { !$0.isEmpty }
@@ -233,7 +307,12 @@ struct TypeWriter {
                 let tags = constraintTags(field)
                 if !tags.isEmpty { lines.append(tags) }
             }
-            return lines
+            commentChars += lines.reduce(0) { $0 + $1.utf16.count + 6 }
+            guard commentChars <= Self.maxChars else {
+                context.exceededLimit = true
+                return "unknown"
+            }
+            comments.append(lines)
         }
         guard comments.contains(where: { !$0.isEmpty }) else { return "{ \(members.joined(separator: " ")) }" }
         var lines = ["{"]

@@ -193,6 +193,7 @@ private func validPaste(params: [String: String]) throws -> String {
     return "\(redirect)?state=\(state)&code=4%2F0Aabc"
 }
 
+#if os(macOS)
 @Suite("Google AI Ultra OAuth login", .timeLimit(.minutes(1)))
 @MainActor
 struct GoogleAIUltraLoginTests {
@@ -413,6 +414,8 @@ struct GoogleAIUltraLoginTests {
         #expect(await endpoint.requests.count == 1)
     }
 }
+
+#endif
 
 private func storedCredential(nonce: String? = nil) throws -> OAuthCredentials {
     let privateKey = P256.Signing.PrivateKey()

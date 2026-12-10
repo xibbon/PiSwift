@@ -9,10 +9,15 @@ Also: `console.log()`, `image(dataUrlOrImageBlock)`, `exit()`, `store(key, value
 
 private let charactersPerToken = 4
 private let namespaceLinesCharacters = 4_096
-private struct SectionEntry {
+struct SectionEntry {
     let name: String
     let text: String
     let cost: Int
+    let index: Int
+
+    static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
+        (lhs.cost, lhs.index) < (rhs.cost, rhs.index)
+    }
 }
 
 /// Build the codemode prompt section. The budget counts estimated tokens.
@@ -28,13 +33,13 @@ public func codemodeSection(_ catalog: DiscoveryCatalog, budget: Double, inline:
         positions[Data(namespace.name.utf8)] = positions.count + 1
     }
     var groups = Array(repeating: [SectionEntry](), count: positions.count + 1)
-    for tool in catalog.tools {
+    for (index, tool) in catalog.tools.enumerated() {
         let id = identifier(tool.name)
         let heading = id == tool.name ? "### `\(id)`" : "### `\(id)` (`\(tool.name)`)"
         let text = heading + "\n" + jsTrim(renderToolSample(tool))
         let group = tool.namespace.flatMap { positions[Data($0.utf8)] } ?? 0
         let cost = (text.utf16.count + charactersPerToken - 1) / charactersPerToken
-        groups[group].append(SectionEntry(name: tool.name, text: text, cost: cost))
+        groups[group].append(SectionEntry(name: tool.name, text: text, cost: cost, index: index))
     }
 
     let shown = selectDeclarations(groups, budget: budget, inline: Set(inline.map { Data($0.utf8) }))
@@ -68,7 +73,7 @@ public func codemodeSection(_ catalog: DiscoveryCatalog, budget: Double, inline:
 /// Try the cheapest remaining declaration in each group once per round.
 private func selectDeclarations(_ groups: [[SectionEntry]], budget: Double, inline: Set<Data>) -> Set<Data> {
     var queues = groups.map { entries in
-        entries.filter { !inline.contains(Data($0.name.utf8)) }.sorted { $0.cost < $1.cost }[...]
+        entries.filter { !inline.contains(Data($0.name.utf8)) }.sorted(by: SectionEntry.precedes)[...]
     }
     var active = queues.indices.filter { !queues[$0].isEmpty }
     var remaining = budget

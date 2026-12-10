@@ -1134,6 +1134,180 @@ func availabilityChecksOnlyInstalledUnpinnedPackages(trusted: Bool, offline: Boo
     ])
 }
 
+@Test(arguments: [
+    ("1.2.3", "1.2.3", true),
+    ("=v1.2.3+requested", "v1.2.3+installed", true),
+    ("^1.2.3", "1.9.0", true),
+    ("^1.2.3", "2.0.0", false),
+    ("^0.2.3", "0.3.0", false),
+    ("^0.0.3", "0.0.4", false),
+    ("^0.0", "0.0.9", true),
+    ("~1.2.3", "1.3.0", false),
+    ("~ 1.2", "1.2.9", true),
+    ("~1", "1.9.9", true),
+    ("> 1.1.0 <= 1.2.0", "1.2.0", true),
+    (">=1.2.0 <1.2.1", "1.2.1", false),
+    (">1.2", "1.2.9", false),
+    ("<=1.2", "1.2.9", true),
+    ("1.2.x", "1.2.0", true),
+    ("1.X", "1.9.0", true),
+    ("1.2", "1.3.0", false),
+    ("1.2 - 2.3", "2.3.9", true),
+    ("1.2.3 - 2.3.4", "2.3.5", false),
+    ("^1.0.0 || 3.x", "3.2.0", true),
+    ("^1.0.0 || 3.x", "2.2.0", false),
+    (">=1.2.3-beta.2 <2", "1.2.3-beta.10", true),
+    (">=1.2.3-beta.2 <2", "1.2.4-beta.1", false),
+    ("^1.2.3 || >=2.0.0-beta.1 <2.0.0", "2.0.0-beta.2", true),
+    ("^1.2.3 || >=2.0.0-beta.1 <2.0.0", "1.3.0-beta.2", false),
+    ("*", "1.2.3-beta.1", false),
+    ("", "1.2.3", true),
+    ("next", "1.2.3", nil),
+    ("1.02.3", "1.2.3", nil),
+    ("1.2.3+", "1.2.3", nil),
+    ("1.2.3-01", "1.2.3", nil),
+    ("^1.0.0 || next", "1.2.3", nil),
+] as [(String, String, Bool?)])
+func npmRangeMatchesVersion(range: String, version: String, expected: Bool?) throws {
+    let candidate = try #require(NpmVersion(version))
+    #expect(NpmVersionRange(range)?.matches(candidate) == expected)
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1)), arguments: [false, true])
+func resolvingChangedNpmRangeChecksCachedVersion(offline: Bool) async throws {
+    let fixture = try PackageManagerTestFixture()
+    let path = try fixture.writeFile(".pi/npm/node_modules/tools/package.json", content: #"{"version":"2.0.0"}"#)
+    _ = try fixture.writeFile(".pi/npm/node_modules/tools/extensions/main.ts", content: "export default function() {}")
+    fixture.settingsManager.setProjectPackages([.simple("npm:tools@^1.2.0")])
+    let manager = DefaultPackageManager(cwd: fixture.tempDir, agentDir: fixture.agentDir,
+                                        settingsManager: fixture.settingsManager, offline: offline)
+    let recorder = CommandRecorder()
+    manager.setCommandRunnerForTests { command, args, cwd in
+        recorder.append(command: command, args: args, cwd: cwd)
+        try #"{"version":"1.2.3"}"#.write(toFile: path, atomically: true, encoding: .utf8)
+        return ExecResult(stdout: "", stderr: "", code: 0, killed: false)
+    }
+
+    let result = try await manager.resolve()
+    #expect(result.extensions.contains { $0.path.hasSuffix("extensions/main.ts") } == !offline)
+    #expect(recorder.calls.map { Array($0.args.prefix(2)) } == (offline ? [] : [["install", "tools@^1.2.0"]]))
+    #expect(try String(contentsOfFile: path, encoding: .utf8).contains(offline ? "2.0.0" : "1.2.3"))
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1)), arguments: [
+    ("1.2.0", "^1.0.0", false), ("1.2.0", "^1.0.0", true), ("2.8.0", "^1.0.0", true), ("2.8.0", "next", false),
+])
+func npmUpdateChecksHighestMatchingVersion(installed: String, configured: String, hasUpdate: Bool) async throws {
+    let fixture = try PackageManagerTestFixture()
+    let path = try fixture.writeFile(".pi/npm/node_modules/tools/package.json", content: "{\"version\":\"\(installed)\"}")
+    let spec = "tools@\(configured)"
+    let source = "npm:\(spec)"
+    fixture.settingsManager.setProjectPackages([.simple(source)])
+    let recorder = CommandRecorder()
+    fixture.packageManager.setCommandRunnerForTests { command, args, cwd in
+        recorder.append(command: command, args: args, cwd: cwd)
+        if args.first == "view" {
+            let matching = hasUpdate ? "1.5.0" : "1.2.0"
+            return ExecResult(stdout: "[\"2.8.0\",\"\(matching)\",\"1.1.0\",\"1.6.0-beta.1\"]", stderr: "", code: 0, killed: false)
+        }
+        try #"{"version":"1.5.0"}"#.write(toFile: path, atomically: true, encoding: .utf8)
+        return ExecResult(stdout: "", stderr: "", code: 0, killed: false)
+    }
+
+    let updates = await fixture.packageManager.checkForAvailableUpdates()
+    #expect(updates.map(\.source) == (hasUpdate ? [source] : []))
+    let summary = try await fixture.packageManager.updateWithResult(nil)
+    #expect(summary.attempted == (hasUpdate ? 1 : 0))
+    #expect(summary.updated == (hasUpdate ? ["\(source) (project) \(installed) -> 1.5.0"] : []))
+    let view = ["view", spec, "version", "--json"]
+    #expect(recorder.calls.filter { $0.args.first == "view" }.map(\.args) == [view, view])
+    #expect(recorder.calls.filter { $0.args.first == "install" }.map { Array($0.args.prefix(2)) }
+        == (hasUpdate ? [["install", spec]] : []))
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1)))
+func resolvesPinnedNpmVersionWithPrefixAndBuildMetadata() async throws {
+    let fixture = try PackageManagerTestFixture()
+    _ = try fixture.writeFile(".pi/npm/node_modules/tools/package.json", content: #"{"version":"1.2.3+installed"}"#)
+    _ = try fixture.writeFile(".pi/npm/node_modules/tools/extensions/main.ts", content: "export default function() {}")
+    fixture.settingsManager.setProjectPackages([.simple("npm:tools@v1.2.3")])
+    fixture.packageManager.setCommandRunnerForTests { _, _, _ in
+        Issue.record("The installed version satisfies the pin")
+        throw TestCommandError.unavailable
+    }
+
+    let result = try await fixture.packageManager.resolve()
+    #expect(result.extensions.contains { $0.path.hasSuffix("extensions/main.ts") })
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1)))
+func npmRootUsesStdoutWithLargeCommandOutput() throws {
+    let fixture = try PackageManagerTestFixture()
+    let root = try fixture.createDir("legacy")
+    let package = try fixture.createDir("legacy/tools")
+    let script = try fixture.writeFile("mock-npm", content: #"""
+        /bin/dd if=/dev/zero bs=4096 count=32 2>/dev/null | /usr/bin/tr '\000' ' '
+        printf '%s\n' "$1"
+        /bin/dd if=/dev/zero bs=4096 count=32 >&2 2>/dev/null
+        printf 'npm warning\n' >&2
+        """#)
+    fixture.settingsManager.setNpmCommand(["/bin/sh", script, root])
+
+    #expect(fixture.packageManager.getInstalledPath("npm:tools", scope: "user") == package)
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1)))
+func failedNpmRootLookupIsCachedPerCommand() async throws {
+    let fixture = try PackageManagerTestFixture()
+    let calls = try fixture.writeFile("root-calls", content: "")
+    let root = try fixture.createDir("legacy")
+    _ = try fixture.createDir("legacy/tools")
+    let script = try fixture.writeFile("mock-npm", content: #"""
+        printf '%s\n' "$3" >> "$1"
+        printf '%s\n' "$2"
+        exit 1
+        """#)
+    fixture.settingsManager.setPackages([.simple("npm:tools")])
+    let manager = DefaultPackageManager(cwd: fixture.tempDir, agentDir: fixture.agentDir, settingsManager: fixture.settingsManager)
+    let secondManager = DefaultPackageManager(cwd: fixture.tempDir, agentDir: fixture.agentDir, settingsManager: fixture.settingsManager)
+    for profile in ["one", "two", "one"] {
+        fixture.settingsManager.setNpmCommand(["/bin/sh", script, calls, root, profile])
+        #expect(manager.getInstalledPath("npm:tools", scope: "user") == nil)
+        #expect(await secondManager.checkForAvailableUpdates().isEmpty)
+    }
+    #expect(try String(contentsOfFile: calls, encoding: .utf8) == "one\ntwo\n")
+}
+
+@Test(.processEnvironment, .timeLimit(.minutes(1)))
+func failedNpmRootLookupIsSharedByConcurrentChecks() async throws {
+    let fixture = try PackageManagerTestFixture()
+    fixture.settingsManager.setPackages([.simple("npm:one"), .simple("npm:two"), .simple("npm:three")])
+    let recorder = CommandRecorder()
+    fixture.packageManager.setCommandRunnerForTests { command, args, cwd in
+        recorder.append(command: command, args: args, cwd: cwd)
+        await Task.yield()
+        throw TestCommandError.unavailable
+    }
+
+    #expect(await fixture.packageManager.checkForAvailableUpdates().isEmpty)
+    #expect(await fixture.packageManager.checkForAvailableUpdates().isEmpty)
+    #expect(recorder.calls.map(\.args) == [["root", "-g"]])
+}
+
+@Test(.processEnvironment)
+func gitDependencyFlagsUseTrustedNpmCommand() throws {
+    let fixture = try PackageManagerTestFixture()
+    _ = try fixture.writeAgentFile("settings.json", content: #"{"npmCommand":["mise","exec","--","pnpm"]}"#)
+    _ = try fixture.writeFile(".pi/settings.json", content: #"{"npmCommand":["bun"]}"#)
+    let settings = SettingsManager.create(fixture.tempDir, fixture.agentDir)
+    let trusted = DefaultPackageManager(cwd: fixture.tempDir, agentDir: fixture.agentDir, settingsManager: settings)
+    let untrusted = DefaultPackageManager(cwd: fixture.tempDir, agentDir: fixture.agentDir,
+                                          settingsManager: settings, projectTrusted: false)
+
+    #expect(try trusted.gitDependencyInstallArgs() == ["install", "--omit=dev", "--omit=peer"])
+    #expect(try untrusted.gitDependencyInstallArgs().contains("--config.auto-install-peers=false"))
+}
+
 @Test(.processEnvironment, .timeLimit(.minutes(1))) func namedUpdateDistinguishesMatchedAndUnknownSources() async throws {
     let fixture = try PackageManagerTestFixture()
     _ = try fixture.createAgentDir("tools")

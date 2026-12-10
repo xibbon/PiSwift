@@ -94,9 +94,65 @@ private func configure(_ store: AuthStorage, send: @escaping @Sendable (URLReque
     let model = try #require(registry.find(account, "gemini-4-hydrogen"))
     let auth = await registry.getApiKeyAndHeaders(model)
     #expect(auth.ok && auth.apiKey == nil)
+    #expect(auth.canAuthenticateRequest)
     #expect(auth.headers == ["Authorization": "Bearer two-minute-token"])
     #expect(await registry.credential(for: model, type: .oauth, minimumOAuthValidityMs: 600_000) == nil)
     #expect(requests.withLock { $0 } == 2)
+}
+
+@Test(arguments: ["invalid_grant", "transport", "response", "unparsed", "cancelled"])
+func ultraRegistryReportsSafeRefreshErrors(failure: String) async throws {
+    let file = try tempAuthFile()
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let fixture = try #require(Bundle.module.url(forResource: "google-ai-ultra-auth", withExtension: "json", subdirectory: "fixtures"))
+    try FileManager.default.copyItem(at: fixture, to: file)
+    let store = AuthStorage(file.path)
+    guard case .oauth(let saved) = store.get(account) else {
+        Issue.record("Missing OAuth credential")
+        return
+    }
+    let refresh = try #require(saved.refresh)
+    let scalar = try #require(saved.dpopKey?["d"]?.value as? String)
+    configure(store) { request, _, _ in
+        let proof = try #require(request.value(forHTTPHeaderField: "DPoP"))
+        switch failure {
+        case "invalid_grant":
+            return OAuthNetworkResponse(data: Data(#"{"error":"invalid_grant"}"#.utf8), status: 400)
+        case "transport":
+            let message = "Network unavailable\n\(saved.access) \(refresh) \(scalar) \(desktopClient.clientSecret) \(proof)"
+            throw URLError(.notConnectedToInternet, userInfo: [NSLocalizedDescriptionKey: message])
+        case "response":
+            let body = [
+                "error": "server_error",
+                "error_description": "Service unavailable. Reply token response-token. api_key=other-test-value",
+                "access_token": "response-token",
+            ]
+            return OAuthNetworkResponse(data: try JSONSerialization.data(withJSONObject: body), status: 503)
+        case "unparsed":
+            return OAuthNetworkResponse(data: Data("unstructured-response-token".utf8), status: 503)
+        default:
+            throw OAuthError.cancelled
+        }
+    }
+    let registry = ModelRegistry(store, modelsStore: InMemoryCodingAgentModelsStore(), networkEnabled: false)
+    let model = try #require(registry.find(account, "gemini-4-hydrogen"))
+    let auth = await registry.getApiKeyAndHeaders(model)
+    #expect(!auth.ok && auth.apiKey == nil && auth.headers == nil)
+    let message = try #require(auth.error)
+    switch failure {
+    case "invalid_grant":
+        #expect(message.contains("Run /login"))
+    case "transport":
+        #expect(message == "Network unavailable [redacted] [redacted] [redacted] [redacted] [redacted]")
+    case "response":
+        #expect(message.contains("503 server_error Service unavailable"))
+        #expect(!message.contains("response-token") && !message.contains("other-test-value"))
+    case "unparsed":
+        #expect(message.contains("503") && !message.contains("unstructured-response-token"))
+    default:
+        #expect(message == "Authentication cancelled")
+    }
+    #expect(try Data(contentsOf: file) == Data(contentsOf: fixture))
 }
 
 #if os(macOS)
@@ -113,10 +169,8 @@ private final class UltraStoreInteraction {
             self.events.append("url")
         }, onPrompt: { prompt in
             self.events.append("prompt")
-            let state = try #require(self.query("state"))
-            let redirect = try #require(self.query("redirect_uri"))
-            #expect(prompt.placeholder == redirect)
-            return "\(redirect)?code=test-code&state=\(state)"
+            #expect(prompt.placeholder == self.query("redirect_uri"))
+            return try self.pastedURL()
         }, onProgress: { self.events.append($0) }, onInfo: { message, links in
             self.events.append("terms")
             #expect(message.contains("Google may log and review prompts and responses"))
@@ -128,6 +182,40 @@ private final class UltraStoreInteraction {
     func query(_ name: String) -> String? {
         authURL?.queryItems?.first { $0.name == name }?.value
     }
+
+    func pastedURL() throws -> String {
+        let state = try #require(query("state"))
+        let redirect = try #require(query("redirect_uri"))
+        return "\(redirect)?code=test-code&state=\(state)"
+    }
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+@MainActor func ultraStorePrefersManualCodeCallback(returnsCode: Bool) async {
+    let store = AuthStorage.inMemory()
+    let ui = UltraStoreInteraction()
+    var callbacks = ui.callbacks
+    callbacks.onManualCodeInput = {
+        ui.events.append("manual")
+        return try returnsCode ? ui.pastedURL() : nil
+    }
+    configure(store) { request, _, _ in
+        #expect(returnsCode)
+        #expect(request.httpBody.map { String(decoding: $0, as: UTF8.self) }?.contains("code=test-code") == true)
+        return OAuthNetworkResponse(data: Data(#"{"error":"test_rejection"}"#.utf8), status: 400)
+    }
+    do {
+        try await store.login(.googleAIUltra, callbacks: callbacks)
+        Issue.record("Expected login to fail")
+    } catch {
+        if returnsCode {
+            #expect(error.localizedDescription.contains("test_rejection"))
+        } else {
+            #expect((error as? URLError)?.code == .badURL)
+        }
+    }
+    #expect(ui.events == (returnsCode ? ["url", "terms", "manual", "Finishing sign-in..."] : ["url", "terms", "manual"]))
+    #expect(!store.has(account))
 }
 
 private let childAuthPath = "PI_TEST_ULTRA_REFRESH_PATH"

@@ -71,4 +71,64 @@ struct DeclarationTests {
         #expect(writer.render(input(shared), full: false, input: true) == "{ child?: { x?: string /* An x */ } }")
         #expect(writer.declarations == ["type Item = { x?: string /* An x */ };"])
     }
+
+    @Test func duplicateObjectTypesStopWithinOneSecond() {
+        let objectType = DiscoverySchema(.string("object"))
+        let duplicateTypes = DiscoverySchema(array: [objectType, objectType])
+        let schema = (0..<40).reduce(DiscoverySchema(.bool(false))) { child, _ in
+            DiscoverySchema(object: [
+                ("type", duplicateTypes),
+                ("properties", DiscoverySchema(object: [("child", child)]))
+            ])
+        }
+        let started = ContinuousClock.now
+        var writer = TypeWriter()
+        #expect(writer.render(schema, full: true, input: true) == "unknown")
+        #expect(started.duration(to: .now) < .seconds(1))
+    }
+
+    @Test func typeWriterBoundsDepthNodesAndUTF16Length() {
+        let string = DiscoverySchema(.object([("type", .string("string"))]))
+        func nest(_ levels: Int) -> DiscoverySchema {
+            (0..<levels).reduce(string) { child, _ in
+                DiscoverySchema(object: [("anyOf", DiscoverySchema(array: [child]))])
+            }
+        }
+        func variants(_ count: Int) -> DiscoverySchema {
+            DiscoverySchema(object: [("anyOf", DiscoverySchema(array: Array(repeating: string, count: count)))])
+        }
+        let literal = DiscoverySchema(.object([("const", .string(String(repeating: "😀", count: 500_000)))]))
+        #expect(TypeWriter.verbose(nest(63)) == "string")
+        #expect(TypeWriter.verbose(nest(64)) == "unknown")
+        #expect(TypeWriter.verbose(variants(9_999)) == "string")
+        #expect(TypeWriter.verbose(variants(10_000)) == "unknown")
+        #expect(TypeWriter.verbose(literal) == "unknown")
+    }
+
+    @Test func overLimitTypeDiscardsNewAliases() {
+        let alias = DiscoverySchema(.object([
+            ("title", .string("Item")),
+            ("properties", .object([("id", .object([("type", .string("number"))]))]))
+        ]))
+        let large = DiscoverySchema(.object([("const", .string(String(repeating: "a", count: 1_000_000)))]))
+        let root = DiscoverySchema(object: [("properties", DiscoverySchema(object: [
+            ("item", alias), ("large", large)
+        ]))])
+        var writer = TypeWriter()
+        #expect(writer.render(root, full: true, input: true) == "unknown")
+        #expect(writer.declarations.isEmpty)
+    }
+
+    @Test func orderedSearchTextBoundsNodesAndUTF8Bytes() {
+        let item = DiscoverySchema(.object([("description", .string("item"))]))
+        let tail = DiscoverySchema(.object([("description", .string("past the node limit"))]))
+        let input = DiscoverySchema(object: [
+            ("anyOf", DiscoverySchema(array: Array(repeating: item, count: 4_095) + [tail]))
+        ])
+        let text = toolSearchText(DiscoveryTool(name: "many", input: input, output: nil))
+        #expect(text.split(separator: " ").count == 4_095)
+        #expect(!text.contains("past the node limit"))
+        let prefix = String(repeating: "é", count: 499_999)
+        #expect(toolSearchText(DiscoveryTool(name: "long", description: prefix + "😀")) == prefix)
+    }
 }

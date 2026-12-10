@@ -1,6 +1,6 @@
 import Foundation
 import PiSwiftAI
-import PiSwiftCodemodeDiscovery
+@testable import PiSwiftCodemodeDiscovery
 import Testing
 
 private let stringSchema = OrderedJSON.object([("type", .string("string"))])
@@ -51,6 +51,17 @@ private func sectionFixture() -> DiscoveryCatalog {
             ### `mcp__github
             """))
         #expect(codemodeSection(catalog, budget: 170) == section)
+    }
+
+    @Test func equalCostDeclarationsUseCatalogOrder() throws {
+        let first = SectionEntry(name: "z", text: "", cost: 10, index: 0)
+        let second = SectionEntry(name: "a", text: "", cost: 10, index: 1)
+        #expect([second, first].sorted(by: SectionEntry.precedes).map(\.name) == ["z", "a"])
+
+        let catalog = DiscoveryCatalog(tools: [.init(name: first.name), .init(name: second.name)], namespaces: [])
+        let text = try #require(codemodeSection(catalog, budget: 35))
+        #expect(text.contains("### `z`"))
+        #expect(text.contains("Tools scripts can call: a"))
     }
 
     @Test("shortens namespace descriptions to fit, keeping every name")
