@@ -1,6 +1,8 @@
 import Foundation
 
 public enum ProviderAuthPrompt: Sendable {
+    /// Paste the browser redirect. The host can dismiss the prompt when its task is cancelled.
+    case manualCode(message: String, placeholder: String)
     case text(message: String, placeholder: String? = nil)
     case secret(message: String, placeholder: String? = nil)
     case select(OAuthSelectPrompt)
@@ -17,6 +19,7 @@ public struct AuthInfoLink: Sendable, Equatable {
 }
 
 public enum ProviderAuthEvent: Sendable {
+    case authURL(OAuthAuthInfo)
     case info(message: String, links: [AuthInfoLink])
     case progress(String)
 }

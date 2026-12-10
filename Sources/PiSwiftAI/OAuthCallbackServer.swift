@@ -10,6 +10,16 @@ enum OAuthCallbackOrManual<Value: Sendable>: Sendable {
     case manual(String)
 }
 
+extension URLComponents {
+    /// OAuth uses HTML form query values. A raw plus is a space, but %2B is a plus.
+    func oauthQueryValue(_ name: String) -> String? {
+        var form = self
+        form.percentEncodedQuery = percentEncodedQuery?.replacingOccurrences(of: "+", with: "%20")
+        guard let item = form.queryItems?.first(where: { $0.name == name }) else { return nil }
+        return item.value ?? ""
+    }
+}
+
 #if canImport(Network)
 import Network
 
@@ -28,7 +38,7 @@ public actor OAuthCallbackServer<Value: Sendable> {
     private let state: String?
     private let redirectHost: String
     private let mode: OAuthCallbackMode
-    private let complete: @Sendable (URLComponents) async throws -> Value
+    private let complete: @Sendable (URLComponents, String) async throws -> Value
     private var claimed = false
     private var settled: Result<Value?, Error>?
     private var waiters: [UUID: CheckedContinuation<Value?, Error>] = [:]
@@ -41,7 +51,7 @@ public actor OAuthCallbackServer<Value: Sendable> {
     private init(
         listener: NWListener, providerName: String, path: String, state: String?,
         redirectHost: String, mode: OAuthCallbackMode,
-        complete: @escaping @Sendable (URLComponents) async throws -> Value
+        complete: @escaping @Sendable (URLComponents, String) async throws -> Value
     ) {
         self.listener = listener
         self.providerName = providerName
@@ -58,6 +68,19 @@ public actor OAuthCallbackServer<Value: Sendable> {
         mode: OAuthCallbackMode = .standard, signal: CancellationToken? = nil,
         timeoutMs: Int? = nil,
         complete: @escaping @Sendable (URLComponents) async throws -> Value
+    ) async throws -> OAuthCallbackServer<Value> {
+        try await start(
+            providerName: providerName, host: host, port: port, path: path, redirectHost: redirectHost,
+            state: state, mode: mode, signal: signal, timeoutMs: timeoutMs
+        ) { components, _ in try await complete(components) }
+    }
+
+    /// Pass the registered redirect URI to exchanges that require the assigned loopback port.
+    static func start(
+        providerName: String, host: String, port: UInt16, path: String,
+        redirectHost: String? = nil, state: String?, mode: OAuthCallbackMode = .standard,
+        signal: CancellationToken?, timeoutMs: Int?,
+        complete: @escaping @Sendable (URLComponents, String) async throws -> Value
     ) async throws -> OAuthCallbackServer<Value> {
         try Task.checkCancellation()
         if signal?.isCancelled == true { throw OAuthCallbackFailure(message: "Login cancelled") }
@@ -128,10 +151,12 @@ public actor OAuthCallbackServer<Value: Sendable> {
     private func listenerFailed(_ error: Error) { finish(.failure(error)) }
 
     private func setCancellationHandler(_ remove: @escaping @Sendable () -> Void) {
+        guard settled == nil else { remove(); return }
         removeCancellationHandler = remove
     }
 
     private func startTimeout(milliseconds: Int) {
+        guard settled == nil else { return }
         timeoutTask = Task {
             try? await Task.sleep(for: .milliseconds(milliseconds))
             if !Task.isCancelled { finish(.failure(OAuthCallbackFailure(message: "\(providerName) sign-in timed out"))) }
@@ -156,6 +181,9 @@ public actor OAuthCallbackServer<Value: Sendable> {
                 try Task.checkCancellation()
             } onCancel: {
                 listener.cancel()
+            }
+            guard let boundPort, boundPort != 0 else {
+                throw OAuthCallbackFailure(message: "OAuth callback server did not bind to TCP")
             }
         } catch {
             listener.cancel()
@@ -260,8 +288,8 @@ public actor OAuthCallbackServer<Value: Sendable> {
                 await send(connection, status: 409, html: OAuthPage.error("This sign-in has already been handled."))
                 return
             }
-            if let error = parameter("error"), !error.isEmpty {
-                let detail = parameter("error_description") ?? error
+            if let error = components.oauthQueryValue("error"), !error.isEmpty {
+                let detail = components.oauthQueryValue("error_description") ?? error
                 claimed = true
                 await send(connection, status: 400, html: OAuthPage.error("\(providerName) authorization failed.", details: detail))
                 finish(.failure(OAuthCallbackFailure(message: "\(providerName) authorization failed: \(detail)")))
@@ -273,7 +301,7 @@ public actor OAuthCallbackServer<Value: Sendable> {
             }
             claimed = true
             do {
-                let value = try await complete(components)
+                let value = try await complete(components, redirectUri())
                 await send(connection, status: 200, html: OAuthPage.success("Signed in to \(providerName). You may now close this page."))
                 finish(.success(value))
             } catch {
@@ -288,7 +316,7 @@ public actor OAuthCallbackServer<Value: Sendable> {
                 return
             }
             do {
-                let value = try await complete(components)
+                let value = try await complete(components, redirectUri())
                 claimed = true
                 await send(connection, status: 200, html: OAuthPage.success("ChatGPT authentication completed. You can close this window."))
                 finish(.success(value))
@@ -364,10 +392,19 @@ final class OAuthCallbackRace<Value: Sendable>: Sendable {
 func waitForCallbackOrManualInput<Value: Sendable>(
     callbacks: OAuthLoginCallbacks, callback: OAuthCallbackServer<Value>?, prompt: OAuthPrompt
 ) async throws -> OAuthCallbackOrManual<Value> {
+    try await waitForCallbackOrManualInput(callback: callback) {
+        if let manual = callbacks.onManualCodeInput { return try await manual() ?? "" }
+        return try await callbacks.onPrompt(prompt)
+    }
+}
+
+func waitForCallbackOrManualInput<Value: Sendable>(
+    callback: OAuthCallbackServer<Value>?,
+    manualInput: @escaping @Sendable () async throws -> String
+) async throws -> OAuthCallbackOrManual<Value> {
     try Task.checkCancellation()
     guard let callback else {
-        if let manual = callbacks.onManualCodeInput { return .manual(try await manual() ?? "") }
-        return .manual(try await callbacks.onPrompt(prompt))
+        return .manual(try await manualInput())
     }
     let race = OAuthCallbackRace<OAuthCallbackOrManual<Value>>()
     let manualFailure = LockedState<String?>(nil)
@@ -377,12 +414,7 @@ func waitForCallbackOrManualInput<Value: Sendable>(
             race.add(Task {
                 do {
                     try Task.checkCancellation()
-                    let input: String
-                    if let provider = callbacks.onManualCodeInput {
-                        input = try await provider() ?? ""
-                    } else {
-                        input = try await callbacks.onPrompt(prompt)
-                    }
+                    let input = try await manualInput()
                     if await callback.cancel() { race.finish(.success(.manual(input))) }
                 } catch {
                     manualFailure.withLock { $0 = error.localizedDescription }

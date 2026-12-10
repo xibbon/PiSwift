@@ -7,7 +7,7 @@ import CryptoKit
 import Network
 #endif
 
-public struct OAuthCredentials: Sendable, Codable {
+public struct OAuthCredentials: Sendable, Codable, Equatable {
     public var refresh: String
     public var access: String
     public var expires: Double
@@ -21,6 +21,10 @@ public struct OAuthCredentials: Sendable, Codable {
     public var clientId: String?
     public var scopes: [String]?
     public var env: [String: String]?
+    public var type: String?
+    /// Private signing key for a DPoP-bound refresh token, in JSON Web Key format.
+    public var dpopKey: [String: AnyCodable]?
+    public var dpopNonce: String?
 
     public init(
         refresh: String,
@@ -34,7 +38,10 @@ public struct OAuthCredentials: Sendable, Codable {
         availableClassifierModelIds: [String]? = nil,
         clientId: String? = nil,
         scopes: [String]? = nil,
-        env: [String: String]? = nil
+        env: [String: String]? = nil,
+        type: String? = nil,
+        dpopKey: [String: AnyCodable]? = nil,
+        dpopNonce: String? = nil
     ) {
         self.refresh = refresh
         self.access = access
@@ -48,6 +55,37 @@ public struct OAuthCredentials: Sendable, Codable {
         self.clientId = clientId
         self.scopes = scopes
         self.env = env
+        self.type = type
+        self.dpopKey = dpopKey
+        self.dpopNonce = dpopNonce
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            refresh: try fields.decode(String.self, forKey: .refresh),
+            access: try fields.decode(String.self, forKey: .access),
+            expires: try fields.decode(Double.self, forKey: .expires),
+            enterpriseUrl: try fields.decodeIfPresent(String.self, forKey: .enterpriseUrl),
+            projectId: try fields.decodeIfPresent(String.self, forKey: .projectId),
+            email: try fields.decodeIfPresent(String.self, forKey: .email),
+            accountId: try fields.decodeIfPresent(String.self, forKey: .accountId),
+            availableModelIds: try fields.decodeIfPresent([String].self, forKey: .availableModelIds),
+            availableClassifierModelIds: try fields.decodeIfPresent([String].self, forKey: .availableClassifierModelIds),
+            clientId: try fields.decodeIfPresent(String.self, forKey: .clientId),
+            scopes: try fields.decodeIfPresent([String].self, forKey: .scopes),
+            env: try fields.decodeIfPresent([String: String].self, forKey: .env),
+            type: try fields.decodeIfPresent(String.self, forKey: .type),
+            // Refresh reports a damaged key as an expired sign-in. Only a string nonce is usable.
+            dpopKey: try? fields.decode([String: AnyCodable].self, forKey: .dpopKey),
+            dpopNonce: try? fields.decode(String.self, forKey: .dpopNonce)
+        )
+    }
+
+    mutating func preserveProofFields(from previous: Self) {
+        type = type ?? previous.type
+        dpopKey = dpopKey ?? previous.dpopKey
+        dpopNonce = dpopNonce ?? previous.dpopNonce
     }
 }
 
@@ -58,6 +96,7 @@ public enum OAuthProvider: String, Sendable, CaseIterable {
     case anthropic = "anthropic"
     case githubCopilot = "github-copilot"
     case googleGeminiCli = "google-gemini-cli"
+    case googleAIUltra = "google-ai-ultra"
     case googleAntigravity = "google-antigravity"
     case openAICodex = "openai-codex"
     case openAI = "openai"
@@ -152,13 +191,16 @@ public struct OAuthProviderInfo: Sendable {
     public var name: String
     public var available: Bool
     public var loginLabel: String?
+    public var signedInLabel: String?
     public var isSubscription: Bool
 
-    public init(id: OAuthProvider, name: String, available: Bool, loginLabel: String? = nil, isSubscription: Bool = false) {
+    public init(id: OAuthProvider, name: String, available: Bool, loginLabel: String? = nil,
+                isSubscription: Bool = false, signedInLabel: String? = nil) {
         self.id = id
         self.name = name
         self.available = available
         self.loginLabel = loginLabel
+        self.signedInLabel = signedInLabel
         self.isSubscription = isSubscription
     }
 }
@@ -221,6 +263,7 @@ public enum OAuthError: Error, LocalizedError {
     case unknownAnthropicLoginMethod(String)
     case anthropicCopyCodeStateMismatch
     case callbackPortInUse(UInt16)
+    case googleAIUltraClientRequired
 
     public var errorDescription: String? {
         switch self {
@@ -250,6 +293,8 @@ public enum OAuthError: Error, LocalizedError {
             return "OAuth state mismatch"
         case .callbackPortInUse(let port):
             return "Port \(port) is in use, probably by an unfinished login in another pi session or by the Codex CLI. Cancel that login and try again."
+        case .googleAIUltraClientRequired:
+            return "Use googleAIUltraProvider(client:) with your app's Google Desktop client."
         }
     }
 }
@@ -280,6 +325,8 @@ public func refreshOAuthToken(
     try throwIfOAuthCancelled(signal)
     func refresh() async throws -> OAuthCredentials {
         switch provider {
+        case .googleAIUltra:
+            throw OAuthError.googleAIUltraClientRequired
         case .anthropic:
             return try await refreshAnthropicToken(credentials.refresh, signal: signal)
         case .githubCopilot:
@@ -310,6 +357,7 @@ public func refreshOAuthToken(
     }
     var result = try await refresh()
     result.env = result.env ?? credentials.env
+    result.preserveProofFields(from: credentials)
     return result
 }
 
@@ -319,7 +367,7 @@ public func getOAuthApiKey(
     minimumValidityMs: Double? = nil,
     signal: CancellationToken? = nil
 ) async throws -> (newCredentials: OAuthCredentials, apiKey: String)? {
-    guard var creds = credentials[provider.rawValue] else {
+    guard provider != .googleAIUltra, var creds = credentials[provider.rawValue] else {
         return nil
     }
 
@@ -342,6 +390,7 @@ public func oauthCredentialNeedsRefresh(
 }
 
 public func oauthApiKey(provider: OAuthProvider, accessToken: String, projectId: String?) throws -> String {
+    guard provider != .googleAIUltra else { throw OAuthError.googleAIUltraClientRequired }
     if requiresProjectId(provider) {
         guard let projectId else {
             throw OAuthError.missingProjectId(provider.rawValue)
@@ -557,14 +606,14 @@ private func sha256(_ data: Data) throws -> Data {
 #endif
 }
 
-private func base64UrlEncode(_ data: Data) -> String {
+func base64UrlEncode(_ data: Data) -> String {
     data.base64EncodedString()
         .replacingOccurrences(of: "+", with: "-")
         .replacingOccurrences(of: "/", with: "_")
         .replacingOccurrences(of: "=", with: "")
 }
 
-private func base64UrlDecode(_ input: String) -> Data? {
+func oauthBase64UrlDecode(_ input: String) -> Data? {
     var base64 = input
         .replacingOccurrences(of: "-", with: "+")
         .replacingOccurrences(of: "_", with: "/")
@@ -642,7 +691,7 @@ func oauthData(
     }
 }
 
-private func randomBytes(count: Int) -> Data {
+func randomBytes(count: Int) -> Data {
     var bytes = [UInt8](repeating: 0, count: count)
     var rng = SystemRandomNumberGenerator()
     for index in bytes.indices {
@@ -872,7 +921,7 @@ private func openAICodexAccountId(from accessToken: String) -> String? {
 private func decodeJwt(_ token: String) -> [String: Any]? {
     let parts = token.split(separator: ".")
     guard parts.count == 3 else { return nil }
-    guard let data = base64UrlDecode(String(parts[1])) else { return nil }
+    guard let data = oauthBase64UrlDecode(String(parts[1])) else { return nil }
     guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
         return nil
     }

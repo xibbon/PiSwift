@@ -776,6 +776,8 @@ public final class AuthStorage: Sendable {
     public func login(_ provider: OAuthProvider, callbacks: OAuthLoginCallbacks) async throws {
         let credentials: OAuthCredentials
         switch provider {
+        case .googleAIUltra:
+            throw OAuthError.googleAIUltraClientRequired
         case .anthropic:
             credentials = try await loginAnthropicOAuth(callbacks)
         case .openAICodex:

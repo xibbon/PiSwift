@@ -151,6 +151,16 @@ public func clearApiProviders() {
     ApiProviderRegistry.shared.clear()
 }
 
+func googleInteractionsApi() -> ApiProvider {
+    ApiProvider(
+        api: .googleInteractions,
+        stream: { model, context, options in
+            streamGoogleInteractions(model: model, context: context, options: GoogleInteractionsOptions(options ?? StreamOptions()))
+        },
+        streamSimple: streamSimpleGoogleInteractions
+    )
+}
+
 /// Register all built-in providers.
 public func registerBuiltInProviders() {
     registerApiProvider(ApiProvider(
@@ -329,15 +339,7 @@ public func registerBuiltInProviders() {
         }
     ), sourceId: "built-in")
 
-    registerApiProvider(ApiProvider(
-        api: .googleInteractions,
-        stream: { model, context, options in
-            streamGoogleInteractions(model: model, context: context, options: GoogleInteractionsOptions(options ?? StreamOptions()))
-        },
-        streamSimple: { model, context, options in
-            streamSimpleGoogleInteractions(model: model, context: context, options: options)
-        }
-    ), sourceId: "built-in")
+    registerApiProvider(googleInteractionsApi(), sourceId: "built-in")
 
     registerApiProvider(ApiProvider(
         api: .googleGenerativeAI,

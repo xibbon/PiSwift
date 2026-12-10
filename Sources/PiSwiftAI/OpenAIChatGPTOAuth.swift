@@ -185,7 +185,9 @@ func refreshOpenAIChatGPTToken(
         "grant_type": "refresh_token", "client_id": clientId,
         "refresh_token": credential.refresh, "resource": chatGPTResource
     ], signal: signal, tokenURL: tokenURL)
-    return try chatGPTCredential(token, clientId: clientId)
+    var refreshed = try chatGPTCredential(token, clientId: clientId)
+    refreshed.preserveProofFields(from: credential)
+    return refreshed
 }
 
 public func loginOpenAIChatGPT(
