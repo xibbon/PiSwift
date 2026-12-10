@@ -78,16 +78,12 @@ struct TypeWriter {
         var expansions = 0
         var depth = 0
         var nodes = 0
-        var chars = 0
         var exceededLimit = false
 
+        /// Each node checks its own text. A sum over all nodes would count nested text
+        /// once for each level and refuse a deep schema whose output is small.
         mutating func record(_ text: String) {
-            let length = text.utf16.count
-            guard length <= TypeWriter.maxChars - chars else {
-                exceededLimit = true
-                return
-            }
-            chars += length
+            if text.utf16.count > TypeWriter.maxChars { exceededLimit = true }
         }
     }
 

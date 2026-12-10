@@ -4007,7 +4007,7 @@ public final class AgentSession: Sendable {
             }
             let request = summary.request
             let apiKey = request.auth.apiKey
-            if request.auth.canAuthenticateRequest {
+            if request.auth.canStartSummaryRequest {
                 let options = GenerateBranchSummaryOptions(
                     model: request.model,
                     apiKey: apiKey ?? "",
@@ -4169,7 +4169,7 @@ public final class AgentSession: Sendable {
             let request = summary.request
             if compactionToken.isCancelled { throw AgentSessionError.compactionCancelled }
             let apiKey = request.auth.apiKey
-            if !request.auth.canAuthenticateRequest {
+            if !request.auth.canStartSummaryRequest {
                 throw AgentSessionError.missingApiKey(provider: request.model.provider)
             }
             result = try await withSummarizationRequestOptions {

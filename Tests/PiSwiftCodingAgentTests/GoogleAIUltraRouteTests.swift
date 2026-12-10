@@ -177,38 +177,36 @@ struct GoogleAIUltraRouteTests {
     }
 
     @Test(.enabled(if: getEnvApiKey(provider: "github-copilot") == nil))
-    func copilotStaticHeadersDoNotSupplyCredentialsForSummaries() async throws {
+    func staticHeadersLetSummaryRequestsStart() async throws {
         try await observeUltraRoute {
             let f = try UltraRouteFixture()
             defer { f.remove() }
             let session = try await f.session()
             defer { session.dispose() }
             try await session.prompt("First user message")
-            let target = try #require(session.sessionManager.getBranch().first { entry in
-                if case .message(let message) = entry { return message.message.role == "user" }
-                return false
-            })
             try await session.prompt("Second user message")
             try checkUltraRequests()
 
+            // Compaction and branch summaries accept any request header, as the tag does
+            // (`apiKey || headers`). Only the subagent start uses the strict rule.
             let copilot = try #require(f.registry.find("github-copilot", "gpt-6.1-sol"))
             let auth = await f.registry.getApiKeyAndHeaders(copilot)
             #expect(auth.ok && auth.apiKey == nil)
             #expect(providerHeadersToRecord(auth.headers) != nil)
+            #expect(auth.canStartSummaryRequest)
             #expect(!auth.canAuthenticateRequest)
             session.agent.model = copilot
+            let started = LockedState(false)
             session.agent.streamFn = { _, _, _ in
-                Issue.record("A summary request started without a Copilot credential")
+                started.withLock { $0 = true }
                 throw CancellationError()
             }
             do {
                 _ = try await session.compact()
-                Issue.record("Expected compaction to fail")
-            } catch AgentSessionError.missingApiKey(let provider) {
-                #expect(provider == copilot.provider)
-            }
-            let result = try await session.navigateTreeChecked(target.id, summarize: true)
-            #expect(!result.cancelled && result.summaryEntry == nil)
+            } catch AgentSessionError.missingApiKey {
+                Issue.record("Compaction must not stop on a missing key when the request has headers")
+            } catch {}
+            #expect(started.withLock { $0 })
         }
     }
 

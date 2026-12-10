@@ -105,6 +105,18 @@ struct DeclarationTests {
         #expect(TypeWriter.verbose(literal) == "unknown")
     }
 
+    @Test func deepSchemaWithSmallOutputIsNotRefused() {
+        // 50 levels around a 40,000-unit literal: the output is small, but a sum of the
+        // text of each level would pass 1,000,000 units.
+        let literal = DiscoverySchema(.object([("const", .string(String(repeating: "a", count: 40_000)))]))
+        let deep = (0..<50).reduce(literal) { child, _ in
+            DiscoverySchema(object: [("anyOf", DiscoverySchema(array: [child]))])
+        }
+        let text = TypeWriter.verbose(deep)
+        #expect(text != "unknown")
+        #expect(text.utf16.count < 50_000)
+    }
+
     @Test func overLimitTypeDiscardsNewAliases() {
         let alias = DiscoverySchema(.object([
             ("title", .string("Item")),

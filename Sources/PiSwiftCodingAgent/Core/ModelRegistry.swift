@@ -126,6 +126,16 @@ public struct ModelAuth: Sendable {
     let credentialHeaders: [String: String]
     let hasAmbientAuth: Bool
 
+    /// The rule for compaction and branch summaries, as the tag (`apiKey || headers`):
+    /// any request header is enough, because a custom provider can keep its token in
+    /// provider or model headers.
+    var canStartSummaryRequest: Bool {
+        guard ok else { return false }
+        if hasResolvedAuth || providerHeadersToRecord(headers)?.isEmpty == false { return true }
+        return apiKey?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
+    /// The strict rule for a subagent start: static model or provider headers are not a credential.
     var canAuthenticateRequest: Bool {
         guard ok else { return false }
         if credentialHeaders.contains(where: { providerHeaderValue(headers, name: $0.key) == $0.value }) { return true }
