@@ -228,6 +228,8 @@ public struct ToolRegistration: Sendable {
             if oldValue["parameters"] != orderedDeclaration["parameters"] { parametersBeforeEdit = nil }
         }
     }
+    /// The code-mode namespace for this tool. Nil uses the extension's namespace.
+    public var namespace: ToolNamespace?
     /// An optional override of the tool replay policy.
     public var replay: ToolReplay?
     /// Permitted callers. Nil permits both caller types; an empty list permits none.
@@ -296,7 +298,7 @@ public struct ToolRegistration: Sendable {
         return object
     }
     /// Creates a tool declaration and its execution callback, preserving schema member order.
-    public init(declaration: AITool, orderedDeclaration: JSONObject? = nil,
+    public init(declaration: AITool, orderedDeclaration: JSONObject? = nil, namespace: ToolNamespace? = nil,
                 replay: ToolReplay? = nil, callers: [ToolCaller]? = nil, deferred: Bool? = nil, executionMode: ToolExecutionMode? = nil,
                 prepareArguments: (@Sendable (JSONValue) throws -> JSONValue)? = nil,
                 outputLimits: OutputLimitOverrides? = nil, structuredOutputSchema: JSONObject? = nil,
@@ -306,13 +308,14 @@ public struct ToolRegistration: Sendable {
         self.orderedDeclaration = try orderedDeclaration ?? JSONObject([
             ("name", .string(declaration.name)), ("description", .string(declaration.description)),
             ("parameters", durableJSON(fromFoundation: declaration.parameters.mapValues(\.value)))])
+        self.namespace = namespace
         self.replay = replay; self.callers = callers; self.deferred = deferred
         self.executionMode = executionMode; self.prepareArguments = prepareArguments
         self.outputLimits = outputLimits; self.structuredOutputSchema = structuredOutputSchema
         self.cancel = cancel; self.executeOutcome = execute
     }
     /// Creates a tool declaration and its execution callback, preserving schema member order.
-    public init(name: String, description: String, parameters: JSONObject,
+    public init(name: String, description: String, parameters: JSONObject, namespace: ToolNamespace? = nil,
                 replay: ToolReplay? = nil, callers: [ToolCaller]? = nil, deferred: Bool? = nil, executionMode: ToolExecutionMode? = nil,
                 prepareArguments: (@Sendable (JSONValue) throws -> JSONValue)? = nil,
                 outputLimits: OutputLimitOverrides? = nil, structuredOutputSchema: JSONObject? = nil,
@@ -321,29 +324,29 @@ public struct ToolRegistration: Sendable {
         let dictionary = try foundationJSON(from: .object(parameters)) as! [String: Any]
         try self.init(declaration: AITool(name: name, description: description, parameters: dictionary.mapValues(AnyCodable.init)),
             orderedDeclaration: ["name": .string(name), "description": .string(description), "parameters": .object(parameters)],
-            replay: replay, callers: callers, deferred: deferred, executionMode: executionMode, prepareArguments: prepareArguments,
+            namespace: namespace, replay: replay, callers: callers, deferred: deferred, executionMode: executionMode, prepareArguments: prepareArguments,
             outputLimits: outputLimits, structuredOutputSchema: structuredOutputSchema, cancel: cancel, execute: execute)
     }
     /// Wraps an older result-only callback in a final outcome.
     @available(*, deprecated, message: "Return ToolExecutionOutcome from execute")
-    public init(declaration: AITool, orderedDeclaration: JSONObject? = nil,
+    public init(declaration: AITool, orderedDeclaration: JSONObject? = nil, namespace: ToolNamespace? = nil,
                 replay: ToolReplay? = nil, callers: [ToolCaller]? = nil, deferred: Bool? = nil, executionMode: ToolExecutionMode? = nil,
                 prepareArguments: (@Sendable (JSONValue) throws -> JSONValue)? = nil,
                 outputLimits: OutputLimitOverrides? = nil, structuredOutputSchema: JSONObject? = nil,
                 execute: @escaping @Sendable (JSONValue, ToolExecutionApi, ChordContext) async throws -> ToolExecutionResult) throws {
-        try self.init(declaration: declaration, orderedDeclaration: orderedDeclaration, replay: replay, callers: callers,
+        try self.init(declaration: declaration, orderedDeclaration: orderedDeclaration, namespace: namespace, replay: replay, callers: callers,
                       deferred: deferred, executionMode: executionMode, prepareArguments: prepareArguments,
                       outputLimits: outputLimits, structuredOutputSchema: structuredOutputSchema,
                       execute: { args, api, context -> ToolExecutionOutcome in .result(try await execute(args, api, context)) })
     }
     /// Wraps an older result-only callback in a final outcome.
     @available(*, deprecated, message: "Return ToolExecutionOutcome from execute")
-    public init(name: String, description: String, parameters: JSONObject,
+    public init(name: String, description: String, parameters: JSONObject, namespace: ToolNamespace? = nil,
                 replay: ToolReplay? = nil, callers: [ToolCaller]? = nil, deferred: Bool? = nil, executionMode: ToolExecutionMode? = nil,
                 prepareArguments: (@Sendable (JSONValue) throws -> JSONValue)? = nil,
                 outputLimits: OutputLimitOverrides? = nil, structuredOutputSchema: JSONObject? = nil,
                 execute: @escaping @Sendable (JSONValue, ToolExecutionApi, ChordContext) async throws -> ToolExecutionResult) throws {
-        try self.init(name: name, description: description, parameters: parameters, replay: replay, callers: callers,
+        try self.init(name: name, description: description, parameters: parameters, namespace: namespace, replay: replay, callers: callers,
                       deferred: deferred, executionMode: executionMode, prepareArguments: prepareArguments,
                       outputLimits: outputLimits, structuredOutputSchema: structuredOutputSchema,
                       execute: { args, api, context -> ToolExecutionOutcome in .result(try await execute(args, api, context)) })
@@ -405,6 +408,7 @@ public struct OutputLimitOverrides: Sendable, Equatable {
 /// Creates a tool that validates its schema arguments before decoding them for execution.
 public func defineTool<Args: Decodable & Sendable>(
     name: String, description: String, parameters: JSONObject, args: Args.Type = Args.self,
+    namespace: ToolNamespace? = nil,
     replay: ToolReplay? = nil, callers: [ToolCaller]? = nil, deferred: Bool? = nil, executionMode: ToolExecutionMode? = nil,
     prepareArguments: (@Sendable (JSONValue) throws -> JSONValue)? = nil,
     outputLimits: OutputLimitOverrides? = nil, structuredOutputSchema: JSONObject? = nil,
@@ -430,7 +434,7 @@ public func defineTool<Args: Decodable & Sendable>(
         let decoded = try JSONDecoder().decode(Args.self, from: JSONEncoder().encode(checked))
         return try await execute(decoded, api, context)
     }
-    return try ToolRegistration(name: name, description: description, parameters: parameters,
+    return try ToolRegistration(name: name, description: description, parameters: parameters, namespace: namespace,
         replay: replay, callers: callers, deferred: deferred, executionMode: executionMode, prepareArguments: prepareArguments,
         outputLimits: outputLimits, structuredOutputSchema: structuredOutputSchema,
         cancel: cancelCallback, execute: executeCallback)
@@ -440,12 +444,13 @@ public func defineTool<Args: Decodable & Sendable>(
 @available(*, deprecated, message: "Return ToolExecutionOutcome from execute")
 public func defineTool<Args: Decodable & Sendable>(
     name: String, description: String, parameters: JSONObject, args: Args.Type = Args.self,
+    namespace: ToolNamespace? = nil,
     replay: ToolReplay? = nil, callers: [ToolCaller]? = nil, deferred: Bool? = nil, executionMode: ToolExecutionMode? = nil,
     prepareArguments: (@Sendable (JSONValue) throws -> JSONValue)? = nil,
     outputLimits: OutputLimitOverrides? = nil, structuredOutputSchema: JSONObject? = nil,
     execute: @escaping @Sendable (Args, ToolExecutionApi, ChordContext) async throws -> ToolExecutionResult
 ) throws -> ToolRegistration {
-    try defineTool(name: name, description: description, parameters: parameters, args: args, replay: replay,
+    try defineTool(name: name, description: description, parameters: parameters, args: args, namespace: namespace, replay: replay,
                    callers: callers, deferred: deferred, executionMode: executionMode,
                    prepareArguments: prepareArguments, outputLimits: outputLimits, structuredOutputSchema: structuredOutputSchema,
                    execute: { args, api, context -> ToolExecutionOutcome in .result(try await execute(args, api, context)) })

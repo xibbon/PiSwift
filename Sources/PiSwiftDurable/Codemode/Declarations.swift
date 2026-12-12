@@ -408,13 +408,13 @@ private func namespacesOf<Key: Hashable>(_ extensions: [Extension], keyedBy keyO
     for item in extensions {
         for tool in item.tools {
             let key = keyOf(tool.name)
-            if seen.insert(key).inserted, let namespace = item.namespace { result[key] = namespace }
+            if seen.insert(key).inserted, let namespace = tool.namespace ?? item.namespace { result[key] = namespace }
         }
     }
     return result
 }
 
-/// The first extension naming a tool owns its namespace, including when it has none.
+/// Use the tool namespace or its extension's namespace from the first registration for each tool name.
 public func namespacesOf(_ extensions: [Extension]) -> [String: ToolNamespace] {
     namespacesOf(extensions, keyedBy: { $0 })
 }
@@ -422,7 +422,16 @@ public func namespacesOf(_ extensions: [Extension]) -> [String: ToolNamespace] {
 /// Return the first declaration for each name in locale order.
 public func declaredNamespaces(_ extensions: [Extension]) -> [ToolNamespace] {
     var seen = Set<Data>()
-    let namespaces = extensions.compactMap(\.namespace).filter { seen.insert(Data($0.name.utf8)).inserted }
+    var namespaces: [ToolNamespace] = []
+    func declare(_ namespace: ToolNamespace?) {
+        if let namespace, seen.insert(Data(namespace.name.utf8)).inserted {
+            namespaces.append(namespace)
+        }
+    }
+    for item in extensions {
+        declare(item.namespace)
+        for tool in item.tools { declare(tool.namespace) }
+    }
     return namespaces.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
 }
 

@@ -128,6 +128,83 @@ struct CodemodeDescribeTests {
         let second = namespacesOf([Extension(name: "github", namespace: github, tools: [issues, shared]), Extension(name: "coding", tools: [shared])])
         #expect(second["read"] == github)
     }
+
+    private func namespacedTool(_ name: String, description: String, namespace: ToolNamespace,
+                                deferred: Bool? = nil) throws -> ToolRegistration {
+        try defineTool(name: name, description: description,
+                       parameters: ["type": "object", "properties": ["path": ["type": "string", "description": "File path"]]],
+                       args: JSONValue.self, namespace: namespace, deferred: deferred) { _, _, _ -> ToolExecutionOutcome in
+            .result(.init(output: []))
+        }
+    }
+
+    // v1.9.1 codemode-describe.test.ts:62
+    @Test func toolNamespacesOverrideTheExtensionNamespace() throws {
+        let slack = ToolNamespace(name: "mcp__slack", description: "Slack MCP server")
+        let mcp = ToolNamespace(name: "mcp", description: "MCP")
+        let issues = try namespacedTool("list_issues", description: "List issues.", namespace: github)
+        let channels = try namespacedTool("list_channels", description: "List channels.", namespace: slack)
+        let other = try e10Tool("other", description: "Another tool.")
+        let tools = [issues, channels, other]
+        let extensions = [Extension(name: "mcp", namespace: mcp, tools: tools)]
+
+        #expect(namespacesOf(extensions) == ["list_issues": github, "list_channels": slack, "other": mcp])
+        let section = try #require(try codemodeSection(tools: tools, extensions: extensions, inlineBudget: 0, offered: []))
+        #expect(section.contains("- mcp__github: GitHub MCP server"))
+        #expect(section.contains("- mcp__slack: Slack MCP server"))
+
+        let catalog = try discoveryCatalog(Agent(extensions: extensions, callable: tools))
+        #expect(catalog.tools.map(\.namespace) == [github.name, slack.name, mcp.name])
+        let api = try #require(discover(catalog, global: .api, args: [.string(github.name)])?.stringValue)
+        #expect(api.contains("tools.list_issues("))
+        #expect(!api.contains("tools.list_channels("))
+        let described = try #require(try discover(catalog, global: .describeNamespace, args: [.string(github.name)]))
+        #expect(described["description"]?.stringValue == github.description)
+        #expect(described["instructions"]?.stringValue == github.instructions)
+        #expect(described["tools"]?.serialized() == #"["list_issues"]"#)
+    }
+
+    @Test func duplicateToolUsesTheFirstRegistrationsNamespace() throws {
+        let slack = ToolNamespace(name: "mcp__slack", description: "Slack MCP server")
+        let first = try namespacedTool("lookup", description: "First lookup.", namespace: github)
+        let second = try namespacedTool("lookup", description: "Second lookup.", namespace: slack)
+        let later = Extension(name: "second", tools: [second])
+        let grouped = Extension(name: "first", tools: [first])
+        let ungrouped = Extension(name: "first", tools: [try e10Tool("lookup")])
+
+        #expect(namespacesOf([grouped, later])["lookup"] == github)
+        #expect(namespacesOf([ungrouped, later])["lookup"] == nil)
+        #expect(declaredNamespaces([grouped, later]) == [github, slack])
+    }
+
+    @Test func firstNamespaceDeclarationSuppliesTheMetadata() throws {
+        let shadowed = ToolNamespace(name: github.name, description: "Later description.", instructions: "Later instructions.")
+        let first = try namespacedTool("issues", description: "List issues.", namespace: github)
+        let second = try namespacedTool("lookup", description: "Look up an issue.", namespace: shadowed)
+
+        #expect(declaredNamespaces([Extension(name: "mcp", namespace: github, tools: [second])]) == [github])
+        #expect(declaredNamespaces([Extension(name: "mcp", tools: [first, second])]) == [github])
+        #expect(declaredNamespaces([Extension(name: "mcp", tools: [first]), Extension(name: "other", namespace: shadowed)]) == [github])
+    }
+
+    @Test func removingTheLastToolRegistrationRemovesItsNamespace() async throws {
+        let empty = ToolNamespace(name: "empty", description: "No tools yet.")
+        let issues = try namespacedTool("list_issues", description: "List issues.", namespace: github, deferred: true)
+        let emptyExtension = Extension(name: "empty", namespace: empty)
+        let before = Agent(extensions: [Extension(name: "mcp", tools: [issues]), emptyExtension], callable: [issues], deferred: [issues])
+        let after = Agent(extensions: [Extension(name: "mcp"), emptyExtension])
+        let ext = try createCodemodeExtension(options: .init(sandbox: DeterministicCodemodeSandbox()))
+        let section = try #require(ext.sections.first)
+
+        #expect(try discoveryCatalog(before).namespaces.map(\.name) == [empty.name, github.name])
+        #expect(try discoveryCatalog(after).namespaces.map(\.name) == [empty.name])
+        let beforeText = try #require(await section.render(.init(conversationId: rootConversationID, agent: before), .background))
+        let afterText = try #require(await section.render(.init(conversationId: rootConversationID, agent: after), .background))
+        #expect(beforeText.contains("- mcp__github: GitHub MCP server"))
+        #expect(!afterText.contains("mcp__github"))
+        #expect(afterText.contains("- empty: No tools yet."))
+    }
+
     @Test func resolvedCatalogRetainsCallableOrderAndFirstNamespace() throws {
         let loose = try e10Tool("read")
         let deferred = try e10Tool("issues", deferred: true)
