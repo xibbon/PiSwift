@@ -12,7 +12,7 @@ import Testing
         "pi.codemode.models.classify", "pi.codemode.models.generateImages",
     ])
     #expect(snapshot.sections().map { $0.section.key } == [
-        "preamble", "tools", "rules", "docs", "project_context", "skills", "cwd", "codemode",
+        "preamble", "tools", "rules", "docs", "project_context", "skills", "model", "cwd", "codemode",
     ])
     #expect(snapshot.installed().allSatisfy { $0.hooks.isEmpty && $0.wraps.isEmpty && $0.tasks.isEmpty })
 }

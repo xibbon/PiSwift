@@ -18,18 +18,20 @@ public enum CodingRegistryError: Error, Sendable, Equatable, CustomStringConvert
 /// Unknown deferred names are reported once per registry through `onReport`.
 public func createCodingRegistry(settingsManager: SettingsManager, cwd: String,
                                  sandbox: JSCCodemodeSandbox = JSCCodemodeSandbox(),
+                                 modelName: @escaping @Sendable (ModelRef) -> String? = builtinPiPromptModelName,
                                  onReport: @Sendable (any Error, ReportInfo) -> Void = { _, _ in }) throws -> Registry {
     try codingRegistry(settingsManager: settingsManager, sandbox: sandbox, onReport: onReport,
-        prompt: createPiPrompt(settingsManager: settingsManager, fallbackCwd: cwd), fitToolImages: false)
+        prompt: createPiPrompt(settingsManager: settingsManager, fallbackCwd: cwd, modelName: modelName), fitToolImages: false)
 }
 
 internal func createCodingRegistry(settingsManager: SettingsManager, cwd: String,
                                    agentDirectory: String,
                                    sandbox: JSCCodemodeSandbox = JSCCodemodeSandbox(),
+                                   modelName: @escaping @Sendable (ModelRef) -> String? = builtinPiPromptModelName,
                                    onReport: @Sendable (any Error, ReportInfo) -> Void = { _, _ in }) throws -> Registry {
     try codingRegistry(settingsManager: settingsManager, sandbox: sandbox, onReport: onReport,
         prompt: createPiPrompt(settingsManager: settingsManager, fallbackCwd: cwd,
-                               agentDirectory: agentDirectory),
+                               agentDirectory: agentDirectory, modelName: modelName),
         additional: [try subagentExtension()], fitToolImages: true)
 }
 
@@ -62,15 +64,17 @@ private func codingRegistry(settingsManager: SettingsManager, sandbox: JSCCodemo
 /// Creates a registry with a callback that accepts only the error.
 public func createCodingRegistry(settingsManager: SettingsManager, cwd: String,
                                  sandbox: JSCCodemodeSandbox = JSCCodemodeSandbox(),
+                                 modelName: @escaping @Sendable (ModelRef) -> String? = builtinPiPromptModelName,
                                  onReport: @escaping @Sendable (any Error) -> Void) throws -> Registry {
-    try createCodingRegistry(settingsManager: settingsManager, cwd: cwd, sandbox: sandbox,
+    try createCodingRegistry(settingsManager: settingsManager, cwd: cwd, sandbox: sandbox, modelName: modelName,
                              onReport: { error, _ in onReport(error) })
 }
 
 internal func createCodingRegistry(settingsManager: SettingsManager, cwd: String,
                                    agentDirectory: String,
                                    sandbox: JSCCodemodeSandbox = JSCCodemodeSandbox(),
+                                   modelName: @escaping @Sendable (ModelRef) -> String? = builtinPiPromptModelName,
                                    onReport: @escaping @Sendable (any Error) -> Void) throws -> Registry {
     try createCodingRegistry(settingsManager: settingsManager, cwd: cwd, agentDirectory: agentDirectory,
-                             sandbox: sandbox, onReport: { error, _ in onReport(error) })
+                             sandbox: sandbox, modelName: modelName, onReport: { error, _ in onReport(error) })
 }

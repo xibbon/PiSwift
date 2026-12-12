@@ -82,7 +82,7 @@ A submitted turn with no answer shows a notice. A recovered turn does not get th
 | `InitialAgentModel.swift` | Select the model for a new conversation. |
 | `ExecutionEnvs.swift` | Share local environments by working directory. |
 | `CodingRegistry.swift` | Install coding tools, codemode, the pi prompt, and optional tool search. |
-| `PiPrompt.swift` | Build tools, rules, docs, AGENTS.md, skills, and cwd sections. |
+| `PiPrompt.swift` | Build tools, rules, docs, AGENTS.md, skills, model, and cwd sections. |
 | `Subagent.swift` | Install the foreground subagent tool. |
 | PiSwiftTui `DurableSubcommand.swift` | Parse arguments, open, run, and close. |
 | PiSwiftTui `Modes/Durable/` | Render the view and send commands. |
@@ -146,6 +146,8 @@ For a remote `ExecutionEnv`, build a Harness with the public settings, model, pr
 Set `HarnessOptions.env` to your remote factory.
 To leave `bash` out, install `createReadTool()`, `createWriteTool()`, and `createEditTool()` in your registry.
 Use `createPiPrompt` for that registry. `createCodingRegistry` includes `bash`.
+The `model` section shows the conversation's model after `skills` and before `cwd` in a new prompt.
+`createPiPrompt` and `createCodingRegistry` accept a `modelName` function that defaults to a built-in catalog lookup, with the model ID as the fallback for a nil result.
 
 The stock host installs `createCodingTools(images: NativeImageProcessor())`.
 Image reads can convert and resize files for the selected model. The native processor uses

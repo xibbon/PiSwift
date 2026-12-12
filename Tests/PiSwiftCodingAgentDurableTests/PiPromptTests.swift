@@ -34,7 +34,7 @@ private func promptInput(cwd: String? = nil, names: [String] = [], env: (any Exe
     let prompt = createPiPrompt(settingsManager: .inMemory(), fallbackCwd: cwd.path)
     #expect(prompt.name == "pi-prompt")
     #expect(prompt.tools.isEmpty && prompt.hooks.isEmpty && prompt.wraps.isEmpty && prompt.tasks.isEmpty)
-    #expect(prompt.sections.map(\.key) == ["preamble", "tools", "rules", "docs", "project_context", "skills", "cwd"])
+    #expect(prompt.sections.map(\.key) == ["preamble", "tools", "rules", "docs", "project_context", "skills", "model", "cwd"])
     #expect(prompt.sections.allSatisfy { $0.tag == false })
     let input = try promptInput(names: ["write", "edit", "read", "bash", "custom"])
     let snippets = ["read": readToolSystemPromptContribution, "bash": bashToolSystemPromptContribution,
@@ -185,4 +185,143 @@ private func promptInput(cwd: String? = nil, names: [String] = [], env: (any Exe
     _ = try cache.build(promptInput(cwd: composed, names: ["caf\u{00E9}"]))
     _ = try cache.build(promptInput(cwd: composed, names: ["cafe\u{0301}"]))
     #expect(count.withLock { $0 } == 4)
+}
+
+@Test func piPromptRendersCustomModelNameLikeClassic() async throws {
+    let cwd = try promptDirectory()
+    defer { try? FileManager.default.removeItem(at: cwd) }
+    let ref = ModelRef(provider: "custom", modelId: "model-1")
+    let lookup: @Sendable (ModelRef) -> String? = { $0 == ref ? "Custom Model" : nil }
+    let prompt = createPiPrompt(settingsManager: .inMemory(), fallbackCwd: cwd.path, modelName: lookup)
+    let publicRegistry = try createCodingRegistry(settingsManager: .inMemory(), cwd: cwd.path,
+                                                  modelName: lookup, onReport: { _ in })
+    let hostRegistry = try createCodingRegistry(settingsManager: .inMemory(), cwd: cwd.path,
+                                                agentDirectory: cwd.path, modelName: lookup)
+    var input = try promptInput()
+    input.agent.model = ref
+    let classic = try buildSystemPromptSections(.init(model: .init(id: ref.modelId, name: "Custom Model", provider: ref.provider)))
+    for sections in [prompt.sections, publicRegistry.snapshot().sections().map(\.section), hostRegistry.snapshot().sections().map(\.section)] {
+        let section = try #require(sections.first { $0.key == "model" })
+        let rendered = try await section.render(input, .background)
+        #expect(rendered == classic["model"])
+        #expect(rendered == "<model>\nYou are powered by the model Custom Model (id: model-1, provider: custom).\n</model>")
+    }
+}
+
+@Test(arguments: ["model-1", nil] as [String?])
+func piPromptOmitsIDDetailWhenNameMatchesOrIsMissing(name: String?) async throws {
+    let cwd = try promptDirectory()
+    defer { try? FileManager.default.removeItem(at: cwd) }
+    let prompt = createPiPrompt(settingsManager: .inMemory(), fallbackCwd: cwd.path,
+                                agentDirectory: cwd.path, modelName: { _ in name })
+    let section = try #require(prompt.sections.first { $0.key == "model" })
+    var input = try promptInput()
+    input.agent.model = ModelRef(provider: "custom", modelId: "model-1")
+    #expect(try await section.render(input, .background) == "<model>\nYou are powered by the model model-1 (provider: custom).\n</model>")
+}
+
+@Test func piPromptDefaultsToBuiltInModelName() async throws {
+    let cwd = try promptDirectory()
+    defer { try? FileManager.default.removeItem(at: cwd) }
+    let prompt = createPiPrompt(settingsManager: .inMemory(), fallbackCwd: cwd.path)
+    let section = try #require(prompt.sections.first { $0.key == "model" })
+    var input = try promptInput()
+    input.agent.model = ModelRef(provider: "openai", modelId: "gpt-4o-mini")
+    #expect(try await section.render(input, .background) == "<model>\nYou are powered by the model GPT-4o mini (id: gpt-4o-mini, provider: openai).\n</model>")
+}
+
+@Test func piPromptCacheReusesBuildWhenSwitchingBackToModel() throws {
+    let cwd = try promptDirectory()
+    defer { try? FileManager.default.removeItem(at: cwd) }
+    let count = Mutex(0)
+    let cache = PiPromptCache(settings: .inMemory(), fallbackCwd: cwd.path, agentDirectory: { cwd.path },
+                              modelName: { "Model \($0.modelId)" }, buildSections: {
+        count.withLock { $0 += 1 }
+        return try buildSystemPromptSections($0)
+    })
+    var input = try promptInput(names: ["read"])
+    let a = ModelRef(provider: "custom", modelId: "A")
+    input.agent.model = a
+    let first = try cache.build(input)
+    #expect(count.withLock { $0 } == 1)
+    input.agent.model = ModelRef(provider: "custom", modelId: "B")
+    var second = try cache.build(input)
+    #expect(count.withLock { $0 } == 2)
+    #expect(second["model"] != first["model"])
+    second["model"] = first["model"]
+    #expect(second == first)
+    input.agent.model = a
+    #expect(try cache.build(input) == first)
+    #expect(count.withLock { $0 } == 2)
+}
+
+@Test func piPromptCacheKeepsLiteralUTF16ModelFieldsDistinct() throws {
+    let cwd = try promptDirectory()
+    defer { try? FileManager.default.removeItem(at: cwd) }
+    let composed = "caf\u{00E9}"
+    let decomposed = "cafe\u{0301}"
+    let name = Mutex(composed)
+    let cache = PiPromptCache(settings: .inMemory(), fallbackCwd: cwd.path, agentDirectory: { cwd.path },
+                              modelName: { _ in name.withLock { $0 } })
+    var input = try promptInput()
+    input.agent.model = ModelRef(provider: composed, modelId: composed)
+    let first = try #require(cache.build(input)["model"])
+    #expect(Array(first.utf16) == Array("<model>\nYou are powered by the model \(composed) (provider: \(composed)).\n</model>".utf16))
+    input.agent.model?.provider = decomposed
+    let changedProvider = try #require(cache.build(input)["model"])
+    #expect(Array(changedProvider.utf16) == Array("<model>\nYou are powered by the model \(composed) (provider: \(decomposed)).\n</model>".utf16))
+    input.agent.model?.modelId = decomposed
+    let changedID = try #require(cache.build(input)["model"])
+    #expect(Array(changedID.utf16) == Array("<model>\nYou are powered by the model \(composed) (id: \(decomposed), provider: \(decomposed)).\n</model>".utf16))
+    name.withLock { $0 = decomposed }
+    let changedName = try #require(cache.build(input)["model"])
+    #expect(Array(changedName.utf16) == Array("<model>\nYou are powered by the model \(decomposed) (provider: \(decomposed)).\n</model>".utf16))
+}
+
+@Test(.timeLimit(.minutes(1)))
+func piPromptAddsModelToStoredSectionsAndPatchesItAfterSwitch() async throws {
+    let cwd = try promptDirectory()
+    defer { try? FileManager.default.removeItem(at: cwd) }
+    try "Project instructions".write(to: cwd.appendingPathComponent("AGENTS.md"), atomically: true, encoding: .utf8)
+    let skill = cwd.appendingPathComponent("test-skill.md")
+    try "---\nname: test-skill\ndescription: Test skill.\n---\nTest body\n".write(to: skill, atomically: true, encoding: .utf8)
+    let settings = SettingsManager.inMemory()
+    settings.setSkillPaths([skill.path])
+    let setup = HarnessChatSetup(options: .init(models: [.init(id: "faux-1"), .init(id: "faux-2")]))
+    let prompt = createPiPrompt(settingsManager: settings, fallbackCwd: cwd.path, agentDirectory: cwd.path)
+    try setup.registry.install(prompt)
+    try setup.registry.install(Extension(name: "read-tool", tools: [try createReadTool()]))
+    setup.models.setResponses([.message(chatAssistant("First")), .message(chatAssistant("Second"))])
+    let opened = try await openChat(setup: setup)
+    let root = opened.root
+    let agent = try await root.agent(context: .background)
+    var input = PromptInput(conversationId: root.id, agent: agent)
+    let desired = try await renderSections(agent.sections, input: input, shown: [:], context: .background)
+    #expect(Array(desired.keys.suffix(3)) == ["skills", "model", "cwd"])
+    input.agent.model = nil
+    let old = try await renderSections(agent.sections, input: input, shown: [:], context: .background)
+    #expect(old.keys.count == 7)
+    #expect(old.keys == desired.keys.filter { $0 != "model" })
+    #expect(old.keys.allSatisfy { old[$0] == desired[$0] })
+    let baseline = try #require(try planSystemEntry(view: ContextView(), desired: old, registrations: agent.tools, timestamp: 1))
+    _ = try await root.commit({ tx in try await tx.appendEntry(root.id, value: baseline) }, context: .background)
+
+    let first = try await root.submit(.input(content: .text("First turn")), context: .background)
+    #expect(try await first.wait(context: .background).status == "done")
+    let afterAddition = try await root.context(context: .background)
+    let shown = replaySections(afterAddition.messages)
+    #expect(shown == desired)
+    #expect(shown.keys == old.keys + ["model"])
+
+    try await root.configure(change: .init(model: .set(ModelRef(provider: "faux", modelId: "faux-2"))), context: .background)
+    let second = try await root.submit(.input(content: .text("Second turn")), context: .background)
+    #expect(try await second.wait(context: .background).status == "done")
+    let entries = try await allEntries(root).filter { $0.kind == systemEntry.kind }
+    let patches = entries.dropFirst().compactMap { $0.model?.first?["sections"]?.objectValue }
+    #expect(entries.count == 3)
+    #expect(patches.map(\.keys) == [["model"], ["model"]])
+    #expect(patches.first?["model"] == desired["model"])
+    #expect(patches.last?["model"] == .string("<model>\nYou are powered by the model faux-2 (provider: faux).\n</model>"))
+    #expect(setup.taggedReports.withLock { $0 }.isEmpty)
+    try await opened.harness.close(context: .background)
 }

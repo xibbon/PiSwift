@@ -3,7 +3,7 @@ import PiSwiftDurable
 import PiSwiftAI
 import Synchronization
 
-private let piPromptKeys = ["preamble", "tools", "rules", "docs", "project_context", "skills", "cwd"]
+private let piPromptKeys = ["preamble", "tools", "rules", "docs", "project_context", "skills", "model", "cwd"]
 private let piPromptContributions = [
     "read": readToolSystemPromptContribution,
     "bash": bashToolSystemPromptContribution,
@@ -11,16 +11,24 @@ private let piPromptContributions = [
     "write": writeToolSystemPromptContribution,
 ]
 
-/// Creates pi's prompt sections for the selected tools and working directory.
+@usableFromInline
+internal func builtinPiPromptModelName(_ model: ModelRef) -> String? {
+    PiSwiftAI.getModel(provider: model.provider, modelId: model.modelId)?.name
+}
+
+/// Creates pi's prompt sections for the selected tools, model, and working directory.
 /// Context files and skills load once per directory. The build cache holds 128 entries.
-public func createPiPrompt(settingsManager: SettingsManager, fallbackCwd: String) -> PiSwiftDurable.Extension {
-    piPromptExtension(cache: PiPromptCache(settings: settingsManager, fallbackCwd: fallbackCwd))
+/// The default `modelName` uses the built-in catalog. A nil result uses the model ID.
+public func createPiPrompt(settingsManager: SettingsManager, fallbackCwd: String,
+                           modelName: @escaping @Sendable (ModelRef) -> String? = builtinPiPromptModelName) -> PiSwiftDurable.Extension {
+    piPromptExtension(cache: PiPromptCache(settings: settingsManager, fallbackCwd: fallbackCwd, modelName: modelName))
 }
 
 internal func createPiPrompt(settingsManager: SettingsManager, fallbackCwd: String,
-                             agentDirectory: String) -> PiSwiftDurable.Extension {
+                             agentDirectory: String,
+                             modelName: @escaping @Sendable (ModelRef) -> String? = builtinPiPromptModelName) -> PiSwiftDurable.Extension {
     let cache = PiPromptCache(settings: settingsManager, fallbackCwd: fallbackCwd,
-                              agentDirectory: { agentDirectory })
+                              agentDirectory: { agentDirectory }, modelName: modelName)
     return piPromptExtension(cache: cache)
 }
 
@@ -37,6 +45,7 @@ internal final class PiPromptCache: Sendable {
     private struct Key: Hashable, Sendable {
         let cwd: String
         let selectedNames: [String]
+        let model: ModelKey?
 
         static func == (lhs: Key, rhs: Key) -> Bool {
             lhs.cwd.utf16.elementsEqual(rhs.cwd.utf16)
@@ -44,11 +53,24 @@ internal final class PiPromptCache: Sendable {
                 && zip(lhs.selectedNames, rhs.selectedNames).allSatisfy { pair in
                     pair.0.utf16.elementsEqual(pair.1.utf16)
                 }
+                && lhs.model == rhs.model
         }
 
         func hash(into hasher: inout Hasher) {
             hasher.combine(Array(cwd.utf16))
             hasher.combine(selectedNames.map { Array($0.utf16) })
+            hasher.combine(model)
+        }
+    }
+    private struct ModelKey: Hashable, Sendable {
+        let provider: [UInt16]
+        let id: [UInt16]
+        let name: [UInt16]
+
+        init(_ model: SystemPromptModel) {
+            provider = Array(model.provider.utf16)
+            id = Array(model.id.utf16)
+            name = Array(model.name.utf16)
         }
     }
     private struct Resources: Sendable {
@@ -64,23 +86,29 @@ internal final class PiPromptCache: Sendable {
     private let settings: SettingsManager
     private let fallbackCwd: String
     private let agentDirectory: @Sendable () -> String
+    private let modelName: @Sendable (ModelRef) -> String?
     private let buildSections: @Sendable (BuildSystemPromptOptions) throws -> SystemPromptSections
     private let state = Mutex(State())
 
     internal init(settings: SettingsManager, fallbackCwd: String,
                   agentDirectory: @escaping @Sendable () -> String = { getAgentDir() },
+                  modelName: @escaping @Sendable (ModelRef) -> String? = builtinPiPromptModelName,
                   buildSections: @escaping @Sendable (BuildSystemPromptOptions) throws -> SystemPromptSections = {
                       try buildSystemPromptSections($0)
                   }) {
         self.settings = settings
         self.fallbackCwd = fallbackCwd
         self.agentDirectory = agentDirectory
+        self.modelName = modelName
         self.buildSections = buildSections
     }
 
     internal func build(_ input: PromptInput) throws -> SystemPromptSections {
+        let model = input.agent.model.map { ref in
+            SystemPromptModel(id: ref.modelId, name: modelName(ref) ?? ref.modelId, provider: ref.provider)
+        }
         let key = Key(cwd: input.env?.cwd ?? input.agent.cwd ?? fallbackCwd,
-                      selectedNames: input.agent.tools.map(\.name))
+                      selectedNames: input.agent.tools.map(\.name), model: model.map(ModelKey.init))
         return try state.withLock { state in
             if let found = state.builds[key] { return found }
             let directoryKey = Array(key.cwd.utf16)
@@ -106,7 +134,7 @@ internal final class PiPromptCache: Sendable {
             let sections = try buildSections(BuildSystemPromptOptions(
                 selectedToolNames: key.selectedNames, cwd: key.cwd,
                 contextFiles: resources.contextFiles, skills: resources.skills,
-                toolSnippets: snippets, toolGuidelines: guidelines
+                toolSnippets: snippets, toolGuidelines: guidelines, model: model
             ))
             if state.order.count == Self.buildLimit {
                 state.builds.removeValue(forKey: state.order.removeFirst())
