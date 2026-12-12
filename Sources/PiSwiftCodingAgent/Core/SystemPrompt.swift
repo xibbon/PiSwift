@@ -174,6 +174,19 @@ public func loadProjectContextFiles(_ options: LoadContextFilesOptions = LoadCon
     return contextFiles
 }
 
+/// The identity of the model that receives the system prompt.
+public struct SystemPromptModel: Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var provider: String
+
+    public init(id: String, name: String, provider: String) {
+        self.id = id
+        self.name = name
+        self.provider = provider
+    }
+}
+
 public struct BuildSystemPromptOptions: Sendable {
     public var customPrompt: String?
     public var forceSystemPrompt: String?
@@ -191,6 +204,7 @@ public struct BuildSystemPromptOptions: Sendable {
     public var skills: [Skill]?
     /// Selected tools whose declarations, rules, and named skills hint are hidden.
     public var hiddenTools: [String]?
+    public var model: SystemPromptModel?
 
     public init(
         customPrompt: String? = nil,
@@ -207,7 +221,8 @@ public struct BuildSystemPromptOptions: Sendable {
         toolGuidelines: [String: [String]]? = nil,
         promptGuidelines: [String]? = nil,
         sections: SystemPromptSections? = nil,
-        hiddenTools: [String]? = nil
+        hiddenTools: [String]? = nil,
+        model: SystemPromptModel? = nil
     ) {
         self.customPrompt = customPrompt
         self.forceSystemPrompt = forceSystemPrompt
@@ -224,6 +239,7 @@ public struct BuildSystemPromptOptions: Sendable {
         self.contextFiles = contextFiles
         self.skills = skills
         self.hiddenTools = hiddenTools?.sorted()
+        self.model = model
     }
 }
 
@@ -330,6 +346,11 @@ public func buildSystemPromptSections(_ options: BuildSystemPromptOptions = Buil
         let value = trimSystemPromptText(formatSkillsForPrompt(skills, fileReadTool: reader))
         if !value.isEmpty { add("skills", value) }
     }
+    if let model = options.model {
+        let provider = "provider: \(model.provider)"
+        let details = model.name.utf16.elementsEqual(model.id.utf16) ? provider : "id: \(model.id), \(provider)"
+        add("model", "You are powered by the model \(model.name) (\(details)).")
+    }
     add("cwd", cwd.replacingOccurrences(of: "\\", with: "/"))
     for entry in options.sections?.entries ?? [] {
         if let value = entry.value, !value.isEmpty { add(entry.name, value) }
@@ -348,7 +369,16 @@ public func buildSystemPrompt(_ options: BuildSystemPromptOptions = BuildSystemP
 
 public func diffSystemPromptSections(_ previous: SystemPromptSections?, _ current: SystemPromptSections) -> SystemPromptSections? {
     var changes: [(name: String, value: String?)] = []
-    for entry in current.entries where previous?[entry.name] != entry.value { changes.append((entry.name, entry.value)) }
+    for entry in current.entries {
+        let oldValue = previous?[entry.name]
+        if let value = entry.value {
+            if oldValue?.utf16.elementsEqual(value.utf16) != true {
+                changes.append((entry.name, value))
+            }
+        } else if oldValue != nil {
+            changes.append((entry.name, nil))
+        }
+    }
     for entry in previous?.entries ?? [] where current.entries.allSatisfy({ $0.name != entry.name }) { changes.append((entry.name, nil)) }
     return changes.isEmpty ? nil : SystemPromptSections(changes)
 }

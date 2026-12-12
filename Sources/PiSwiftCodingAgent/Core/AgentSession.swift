@@ -885,27 +885,14 @@ public final class AgentSession: Sendable {
     }
 
     private func preparePromptPatch(messages: [AgentMessage]? = nil) throws -> SystemMessage? {
-        var options = state.withLock { $0.systemPromptOptions }
-        if let append = state.withLock({ $0.runSystemPromptAppend }) {
-            options.appendSystemPrompt = [options.appendSystemPrompt, append].compactMap { $0 }.joined(separator: "\n\n")
-        }
-        let names = getActiveToolNames()
-        options.selectedTools = names.compactMap(ToolName.init(rawValue:))
-        options.selectedToolNames = names
-        var snippets = options.toolSnippets ?? [:]
-        for name in names {
-            if let contribution = toolPromptSnippets[name] ?? toolDefinitions[name]?.promptSnippet ?? builtInToolPrompt[name]?.snippet {
-                snippets[name] = contribution
-            }
-        }
-        options.toolSnippets = snippets
-        options.hiddenTools = hiddenDeclarations.sorted()
-        var guidelines = builtInToolPrompt.mapValues(\.guidelines).merging(options.toolGuidelines ?? [:]) { _, supplied in supplied }
-        guidelines.merge(state.withLock { $0.toolPromptGuidelines }) { _, extensionRules in extensionRules }
-        options.toolGuidelines = guidelines
+        let options = getCurrentSystemPromptOptions()
         let prior = getCurrentSystemMessage(messages ?? sessionManager.buildSessionProjection().messages)
         guard let sections = diffSystemPromptSections(prior?.sections, try buildSystemPromptSections(options)) else { return nil }
         return SystemMessage(content: .text(""), sections: sections)
+    }
+
+    private static func promptModel(_ model: Model) -> SystemPromptModel {
+        SystemPromptModel(id: model.id, name: model.name, provider: model.provider)
     }
 
     private var toolRegistry: [String: AgentTool] {
@@ -1011,6 +998,8 @@ public final class AgentSession: Sendable {
         self.bashOperations = config.bashOperations
         self.configuredCreationDiagnostics = config.diagnostics
         self.agent.sessionId = config.sessionManager.getSessionId()
+        var promptOptions = config.systemPromptOptions ?? BuildSystemPromptOptions(cwd: config.sessionManager.getCwd())
+        promptOptions.model = Self.promptModel(config.agent.state.model)
         self.state = LockedState(State(
             hookRunner: config.hookRunner,
             customToolsInternal: config.customTools ?? [],
@@ -1042,7 +1031,7 @@ public final class AgentSession: Sendable {
             baseSystemPrompt: config.agent.state.systemPrompt,
             forcedRequestPrompt: nil,
             runSystemPromptAppend: nil,
-            systemPromptOptions: config.systemPromptOptions ?? BuildSystemPromptOptions(cwd: config.sessionManager.getCwd()),
+            systemPromptOptions: promptOptions,
             usesDefaultTools: config.usesDefaultTools,
             defaultToolModifiers: config.defaultToolModifiers,
             excludedTools: ToolNameMatcher(Array(config.excludedToolNames)),
@@ -1215,7 +1204,7 @@ public final class AgentSession: Sendable {
             getModel: { [weak agent] in agent?.state.model },
             getScopedModels: { [weak self] in self?.scopedModels ?? [] },
             getSystemPrompt: { [weak self] in
-                self.map { getCurrentSystemPrompt($0.sessionManager.buildSessionProjection().messages) }
+                try? self?.systemPrompt
             },
             getSystemPromptOptions: { [weak self] in
                 self?.getCurrentSystemPromptOptions() ?? BuildSystemPromptOptions(cwd: config.sessionManager.getCwd())
@@ -1414,10 +1403,43 @@ public final class AgentSession: Sendable {
         set { _hookRunner = newValue }
     }
 
+    /// The effective prompt, including changes that the model has yet to receive.
+    public var systemPrompt: String {
+        get throws { try buildSystemPrompt(promptOptions(useBaseWhenIdle: true)) }
+    }
+
     public func getCurrentSystemPromptOptions() -> BuildSystemPromptOptions {
-        var options = state.withLock { $0.systemPromptOptions }
-        options.selectedTools = getActiveToolNames().compactMap { ToolName(rawValue: $0) }
+        promptOptions(useBaseWhenIdle: false)
+    }
+
+    private func promptOptions(useBaseWhenIdle: Bool) -> BuildSystemPromptOptions {
+        var options = state.withLock { current in
+            var options = current.systemPromptOptions
+            if useBaseWhenIdle && !current.isRunActive {
+                options.sections = basePromptSections
+                return options
+            }
+            options.forceSystemPrompt = current.forcedRequestPrompt ?? options.forceSystemPrompt
+            if let append = current.runSystemPromptAppend {
+                options.appendSystemPrompt = [options.appendSystemPrompt, append].compactMap { $0 }.joined(separator: "\n\n")
+            }
+            return options
+        }
+        let names = getActiveToolNames()
+        options.selectedTools = names.compactMap(ToolName.init(rawValue:))
+        options.selectedToolNames = names
+        var snippets = options.toolSnippets ?? [:]
+        for name in names {
+            if let contribution = toolPromptSnippets[name] ?? toolDefinitions[name]?.promptSnippet ?? builtInToolPrompt[name]?.snippet {
+                snippets[name] = contribution
+            }
+        }
+        options.toolSnippets = snippets
         options.hiddenTools = hiddenDeclarations.sorted()
+        var guidelines = builtInToolPrompt.mapValues(\.guidelines).merging(options.toolGuidelines ?? [:]) { _, supplied in supplied }
+        guidelines.merge(state.withLock { $0.toolPromptGuidelines }) { _, extensionRules in extensionRules }
+        options.toolGuidelines = guidelines
+        options.model = Self.promptModel(agent.state.model)
         return options
     }
 
@@ -1726,6 +1748,9 @@ public final class AgentSession: Sendable {
         current.isRunActive = true
         current.isRunPreparing = true
         current.agentRunAbortRequested = false
+        current.forcedRequestPrompt = nil
+        current.runSystemPromptAppend = nil
+        current.systemPromptOptions.sections = basePromptSections
         idleWaiter.beginRun()
     }
 
@@ -2503,12 +2528,14 @@ public final class AgentSession: Sendable {
 
     private func refreshPromptResources() {
         let loader = resourceLoader
+        let model = Self.promptModel(agent.state.model)
         state.withLock { state in
             state.systemPromptOptions.customPrompt = loader.getSystemPrompt()
             let appends = loader.getAppendSystemPrompt()
             state.systemPromptOptions.appendSystemPrompt = appends.isEmpty ? nil : appends.joined(separator: "\n\n")
             state.systemPromptOptions.contextFiles = loader.getAgentsFiles()
             state.systemPromptOptions.skills = loader.getSkills().skills
+            state.systemPromptOptions.model = model
         }
     }
 
@@ -2619,7 +2646,11 @@ public final class AgentSession: Sendable {
             return declared
         }
         hiddenDeclarations = hidden
-        state.withLock { $0.systemPromptOptions.selectedTools = tools.map(\.name).compactMap(ToolName.init(rawValue:)) }
+        let model = Self.promptModel(agent.state.model)
+        state.withLock {
+            $0.systemPromptOptions.selectedTools = tools.map(\.name).compactMap(ToolName.init(rawValue:))
+            $0.systemPromptOptions.model = model
+        }
     }
 
     /// Apply a tool registered after session creation. This is used by MCP
@@ -2909,8 +2940,6 @@ public final class AgentSession: Sendable {
         var handlerMessages: [AgentMessage] = []
         state.withLock { current in
             current.forcedRequestPrompt = current.systemPromptOptions.forceSystemPrompt
-            current.runSystemPromptAppend = nil
-            current.systemPromptOptions.sections = basePromptSections
         }
         var systemPromptAppend: String?
         if let hookRunner = _hookRunner, hookRunner.hasHandlers("before_agent_start") {
@@ -3132,9 +3161,7 @@ public final class AgentSession: Sendable {
         if isStreaming {
             throw AgentSessionError.alreadyProcessingContinue
         }
-        forcedRequestPrompt = nil
         failedResponse = nil
-        state.withLock { $0.runSystemPromptAppend = nil }
         try await runUntilSettled { [agent] in
             try await agent.continue()
         }

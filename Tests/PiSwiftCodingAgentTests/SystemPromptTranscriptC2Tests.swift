@@ -4,12 +4,15 @@ import PiSwiftAI
 import PiSwiftAgent
 @testable import PiSwiftCodingAgent
 
-private func c2Response(_ model: Model) -> AssistantMessageEventStream {
+private func c2Response(_ model: Model, tool: String? = nil) -> AssistantMessageEventStream {
     let stream = AssistantMessageEventStream()
-    let message = AssistantMessage(content: [.text(TextContent(text: "ok"))], api: model.api,
+    let content: [ContentBlock] = tool.map { [.toolCall(ToolCall(id: "call", name: $0, arguments: [:]))] }
+        ?? [.text(TextContent(text: "ok"))]
+    let reason: StopReason = tool == nil ? .stop : .toolUse
+    let message = AssistantMessage(content: content, api: model.api,
         provider: model.provider, model: model.id,
-        usage: Usage(input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2), stopReason: .stop)
-    stream.push(.done(reason: .stop, message: message))
+        usage: Usage(input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2), stopReason: reason)
+    stream.push(.done(reason: reason, message: message))
     stream.end(message)
     return stream
 }
@@ -18,18 +21,24 @@ private func c2Session(_ manager: SessionManager, requests: LockedState<[Transcr
                        tools: [AgentTool] = [], hooks: [LoadedHook] = [],
                        model: Model = getModel(provider: .openai, modelId: "gpt-4o-mini"),
                        settings: Settings = Settings(),
-                       loader: ResourceLoader = TestResourceLoader()) -> AgentSession {
+                       loader: ResourceLoader = TestResourceLoader(),
+                       sections: SystemPromptSections? = nil,
+                       firstToolCall: String? = nil) -> AgentSession {
     let auth = AuthStorage(":memory:")
     auth.setRuntimeApiKey(model.provider, "test")
     let runner = hooks.isEmpty ? nil : HookRunner(hooks, manager.getCwd(), manager, ModelRegistry(auth))
     let agent = Agent(AgentOptions(initialState: AgentState(systemPrompt: "old", model: model, tools: tools),
         streamFn: { model, context, _ in
-            requests.withLock { $0.append(context) }
-            return c2Response(model)
+            let isFirst = requests.withLock { contexts in
+                contexts.append(context)
+                return contexts.count == 1
+            }
+            return c2Response(model, tool: isFirst ? firstToolCall : nil)
         }, getApiKey: { _ in "test" }))
     return AgentSession(config: AgentSessionConfig(agent: agent, sessionManager: manager,
         settingsManager: SettingsManager.inMemory(settings), resourceLoader: loader,
-        systemPromptOptions: BuildSystemPromptOptions(cwd: manager.getCwd(), contextFiles: [], skills: []), hookRunner: runner,
+        systemPromptOptions: BuildSystemPromptOptions(cwd: manager.getCwd(), contextFiles: [], skills: [], sections: sections),
+        hookRunner: runner,
         modelRegistry: ModelRegistry(auth), toolRegistry: Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })))
 }
 
@@ -53,11 +62,167 @@ private func c2Tool() -> AgentTool {
     guard case .message(let first) = try #require(entries.first), case .system(let system) = first.message else {
         Issue.record("Missing leading persisted system message"); return
     }
-    #expect(system.sections?.entries.map(\.name) == ["preamble", "tools", "rules", "docs", "cwd"])
+    #expect(system.sections?.entries.map(\.name) == ["preamble", "tools", "rules", "docs", "model", "cwd"])
     #expect(system.toolsAdded?.map(\.name) == ["read"])
     #expect(requests.withLock { $0.first?.messages.first?.role } == "system")
     let reopened = try SessionManager.open(file)
     #expect(getCurrentSystemPrompt(reopened.buildSessionProjection().messages) == getSystemMessageText(system))
+}
+
+private func cc1Model(_ id: String, name: String) -> Model {
+    Model(id: id, name: name, api: .openAIResponses, provider: "openai", baseUrl: "https://example.invalid",
+        reasoning: false, input: [.text], cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 100_000, maxTokens: 4096)
+}
+
+@Test func cc1NamesModelBeforeWorkingDirectory() throws {
+    let model = SystemPromptModel(id: "qwen/qwen4-35b-a3b", name: "Qwen4 35B A3B", provider: "openrouter")
+    let prompt = try buildSystemPrompt(BuildSystemPromptOptions(selectedTools: [], cwd: "/tmp", model: model))
+    #expect(prompt.contains("<model>\nYou are powered by the model Qwen4 35B A3B (id: qwen/qwen4-35b-a3b, provider: openrouter).\n</model>\n\n<cwd>"))
+
+    var custom = BuildSystemPromptOptions(customPrompt: "You are Exact.", cwd: "/tmp", model: model)
+    custom.model?.name = model.id
+    #expect(try buildSystemPrompt(custom) ==
+        "You are Exact.\n\n<model>\nYou are powered by the model qwen/qwen4-35b-a3b (provider: openrouter).\n</model>\n\n<cwd>\n/tmp\n</cwd>")
+    let skill = Skill(name: "test", description: "Test skill", filePath: "/tmp/test/SKILL.md", baseDir: "/tmp/test", source: "test")
+    custom.skills = [skill]
+    #expect(try buildSystemPromptSections(custom).entries.map(\.name) == ["preamble", "skills", "model", "cwd"])
+    custom.forceSystemPrompt = "Exact forced prompt"
+    #expect(try buildSystemPrompt(custom) == "Exact forced prompt")
+    #expect(try buildSystemPromptSections(BuildSystemPromptOptions(cwd: "/tmp"))["model"] == nil)
+}
+
+@Test func cc1ModelUsesUTF16ForRenderingAndDiff() throws {
+    var options = BuildSystemPromptOptions(cwd: "/tmp", model: SystemPromptModel(id: "e\u{301}", name: "é", provider: "test"))
+    let original = try buildSystemPromptSections(options)
+    #expect(original["model"]?.contains("(id: e\u{301}, provider: test)") == true)
+    options.model?.provider = "te\u{301}st"
+    let previous = try buildSystemPromptSections(options)
+    options.model?.provider = "tést"
+    let current = try buildSystemPromptSections(options)
+    let patch = try #require(diffSystemPromptSections(previous, current))
+    #expect(patch.entries.map(\.name) == ["model"])
+    #expect(patch["model"]?.utf16.elementsEqual(try #require(current["model"]).utf16) == true)
+}
+
+@Test(.timeLimit(.minutes(1))) func cc1SetModelUpdatesAccessorsAndPatchesOnlyModel() async throws {
+    let manager = SessionManager.inMemory()
+    let requests = LockedState<[TranscriptContext]>([])
+    let first = cc1Model("faux-1", name: "One")
+    let second = cc1Model("faux-2", name: "Two")
+    let session = c2Session(manager, requests: requests, model: first)
+    defer { session.dispose() }
+    let initial = "<model>\nYou are powered by the model One (id: faux-1, provider: openai).\n</model>"
+    let changed = "<model>\nYou are powered by the model Two (id: faux-2, provider: openai).\n</model>"
+    try await session.prompt("one")
+    #expect(requests.withLock { $0.first?.messages.first?.transcriptSystemMessage?.sections?["model"] } == initial)
+
+    try await session.setModel(second)
+    #expect(try session.systemPrompt.contains(changed))
+    #expect(session.getCurrentSystemPromptOptions().model == SystemPromptModel(id: second.id, name: second.name, provider: second.provider))
+    #expect(getCurrentSystemPrompt(manager.buildSessionProjection().messages).contains(initial))
+    try await session.prompt("two")
+    try await session.prompt("three")
+
+    let captured = requests.withLock { $0 }
+    #expect(captured.count == 3)
+    let updates = captured.map { $0.messages.compactMap(\.transcriptSystemMessage) }
+    #expect(updates.map(\.count) == [1, 2, 2])
+    #expect(updates.dropFirst().first?.last?.sections == SystemPromptSections([("model", changed)]))
+    #expect(try getCurrentSystemPrompt(manager.buildSessionProjection().messages) == session.systemPrompt)
+}
+
+@Test(.timeLimit(.minutes(1))) func cc1CycleModelPatchesOnlyModel() async throws {
+    let requests = LockedState<[TranscriptContext]>([])
+    let first = cc1Model("faux-1", name: "One")
+    let second = cc1Model("faux-2", name: "Two")
+    let session = c2Session(.inMemory(), requests: requests, model: first)
+    defer { session.dispose() }
+    session.setScopedModels([ScopedModel(model: first), ScopedModel(model: second)])
+    try await session.prompt("one")
+    #expect(try await session.cycleModel()?.model.id == second.id)
+    try await session.prompt("two")
+    let patch = requests.withLock { $0.last?.messages.compactMap(\.transcriptSystemMessage).last?.sections }
+    #expect(patch == SystemPromptSections([("model", "<model>\nYou are powered by the model Two (id: faux-2, provider: openai).\n</model>")]))
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: ["before_agent_start", "turn_end"]) func cc1ExtensionSwitchPatchesNextRequest(
+    _ switchEvent: String
+) async throws {
+    let requests = LockedState<[TranscriptContext]>([])
+    let first = cc1Model("faux-1", name: "One")
+    let second = cc1Model("faux-2", name: "Two")
+    let api = HookAPI()
+    let changes = LockedState(0)
+    let handler: HookHandler = { _, ctx in
+        let count = changes.withLock { count in
+            count += 1
+            return count
+        }
+        guard count == (switchEvent == "before_agent_start" ? 2 : 1) else { return nil }
+        #expect(await api.setModel(second))
+        #expect(ctx.getSystemPromptOptions().model?.id == second.id)
+        #expect(ctx.getSystemPrompt()?.contains("model Two (id: faux-2, provider: openai).") == true)
+        return nil
+    }
+    let hook = LoadedHook(path: "cc1", resolvedPath: "cc1", handlers: [switchEvent: [handler]],
+        setSetModelHandler: api.setSetModelHandler)
+    let session = c2Session(.inMemory(), requests: requests, tools: [c2Tool()], hooks: [hook], model: first,
+        firstToolCall: switchEvent == "turn_end" ? "read" : nil)
+    defer { session.dispose() }
+    try await session.prompt("one")
+    if switchEvent == "before_agent_start" { try await session.prompt("two") }
+    let captured = requests.withLock { $0 }
+    #expect(captured.count == 2)
+    #expect(captured.last?.messages.compactMap(\.transcriptSystemMessage).last?.sections ==
+        SystemPromptSections([("model", "<model>\nYou are powered by the model Two (id: faux-2, provider: openai).\n</model>")]))
+}
+
+@Test(.timeLimit(.minutes(1))) func cc1HostModelSectionOverridesGeneratedIdentity() async throws {
+    let manager = SessionManager.inMemory()
+    let requests = LockedState<[TranscriptContext]>([])
+    let session = c2Session(manager, requests: requests, model: cc1Model("faux-1", name: "One"),
+        sections: SystemPromptSections([("model", "Host identity.")]))
+    defer { session.dispose() }
+    try await session.prompt("one")
+    try await session.setModel(cc1Model("faux-2", name: "Two"))
+    try await session.prompt("two")
+    let systems = manager.buildSessionProjection().messages.compactMap(\.transcriptSystemMessage)
+    #expect(systems.count == 1)
+    #expect(systems.first?.sections?.entries.map(\.name) == ["preamble", "tools", "rules", "docs", "model", "cwd"])
+    #expect(systems.first?.sections?["model"] == "<model>\nHost identity.\n</model>")
+}
+
+@Test(.timeLimit(.minutes(1))) func cc1ResumeAddsModelWithoutRewritingOldHead() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("cc1-old-head-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let manager = SessionManager.create(directory.path, directory.path)
+    let file = try #require(manager.newSession(NewSessionOptions(id: "cc1-old-head")))
+    let options = BuildSystemPromptOptions(selectedToolNames: [], cwd: directory.path)
+    let head = AgentMessage.system(try buildSystemPromptState(options))
+    manager.appendMessage(head)
+    manager.appendMessage(.user(UserMessage(content: .text("old request"))))
+
+    let reopened = try SessionManager.open(file)
+    let requests = LockedState<[TranscriptContext]>([])
+    let session = c2Session(reopened, requests: requests, model: cc1Model("faux-1", name: "One"))
+    defer { session.dispose() }
+    #expect(reopened.buildSessionProjection().messages.compactMap(\.transcriptSystemMessage).count == 1)
+    try await session.prompt("next request")
+
+    let replay = reopened.buildSessionProjection().messages
+    let systems = replay.compactMap(\.transcriptSystemMessage)
+    #expect(systems.count == 2)
+    let savedHead = try #require(systems.first)
+    #expect(encodeAgentMessageJSON(.system(savedHead)).serialized() == encodeAgentMessageJSON(head).serialized())
+    #expect(systems.last?.sections == SystemPromptSections([("model",
+        "<model>\nYou are powered by the model One (id: faux-1, provider: openai).\n</model>")]))
+    #expect(getCurrentSystemMessage(replay)?.sections?.entries.suffix(2).map(\.name) == ["cwd", "model"])
+    let reloaded = try SessionManager.open(file)
+    #expect(getCurrentSystemPrompt(reloaded.buildSessionProjection().messages) == getCurrentSystemPrompt(replay))
+    let request = try #require(requests.withLock { $0.first })
+    #expect(getCurrentSystemPrompt(request.messages) == getCurrentSystemPrompt(replay))
 }
 
 @Test(.timeLimit(.minutes(1))) func c2ProviderUsesCanonicalProjectionAfterDirectAgentMutation() async throws {

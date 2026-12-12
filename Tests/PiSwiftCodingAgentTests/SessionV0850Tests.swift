@@ -183,7 +183,7 @@ private actor PortLatch {
     var settings = Settings()
     settings.compaction = CompactionSettingsOverrides(enabled: false, reserveTokens: 100, keepRecentTokens: 1)
     let session = portSession(settings: settings, api: api) { model, context, _ in
-        sessionPortStream(model, [.text(TextContent(text: "text"))], reason: getCurrentSystemPrompt(context.messages) == "test" ? .stop : .length)
+        sessionPortStream(model, [.text(TextContent(text: "text"))], reason: getCurrentSystemPrompt(context.messages) == SUMMARIZATION_SYSTEM_PROMPT ? .length : .stop)
     }
     defer { session.dispose() }
     try await session.prompt("one")
