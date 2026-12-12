@@ -545,6 +545,7 @@ public final class AgentSession: Sendable {
         var promptPreflightCount = 0
         var isRunActive = false
         var isRunPreparing = false
+        var needsContinuationPromptPatch = false
         var agentRunAbortRequested = false
         var isBeforeSettle = false
         var abortDuringBeforeSettle = false
@@ -885,7 +886,7 @@ public final class AgentSession: Sendable {
     }
 
     private func preparePromptPatch(messages: [AgentMessage]? = nil) throws -> SystemMessage? {
-        let options = getCurrentSystemPromptOptions()
+        let options = promptOptions(.patch)
         let prior = getCurrentSystemMessage(messages ?? sessionManager.buildSessionProjection().messages)
         guard let sections = diffSystemPromptSections(prior?.sections, try buildSystemPromptSections(options)) else { return nil }
         return SystemMessage(content: .text(""), sections: sections)
@@ -1081,6 +1082,19 @@ public final class AgentSession: Sendable {
         self.agent.prepareRequest = { [weak self] request, signal in
             guard let self else { return nil }
             if signal?.isCancelled == true { throw CancellationError() }
+            let needsPromptPatch = self.state.withLock { current in
+                let needsPatch = current.needsContinuationPromptPatch
+                current.needsContinuationPromptPatch = false
+                return needsPatch
+            }
+            // Continue has validated history and admitted queued messages by this point.
+            // Persist the patch before reading the canonical context for the request.
+            if needsPromptPatch, let patch = try self.preparePromptPatch() {
+                let message = AgentMessage.system(patch)
+                self.handleAgentEvent(.messageStart(message: message))
+                self.agent.appendMessage(message)
+                self.handleAgentEvent(.messageEnd(message: message))
+            }
             let failed = self.failedResponse
             self.failedResponse = nil
             func prepare() async throws -> (AgentRequestUpdate?, AgentContext, SessionProjection) {
@@ -1405,22 +1419,28 @@ public final class AgentSession: Sendable {
 
     /// The effective prompt, including changes that the model has yet to receive.
     public var systemPrompt: String {
-        get throws { try buildSystemPrompt(promptOptions(useBaseWhenIdle: true)) }
+        get throws { try buildSystemPrompt(promptOptions(.effective)) }
     }
 
     public func getCurrentSystemPromptOptions() -> BuildSystemPromptOptions {
-        promptOptions(useBaseWhenIdle: false)
+        promptOptions(.accessor)
     }
 
-    private func promptOptions(useBaseWhenIdle: Bool) -> BuildSystemPromptOptions {
+    private enum PromptOptionsScope {
+        case accessor, patch, effective
+    }
+
+    private func promptOptions(_ scope: PromptOptionsScope) -> BuildSystemPromptOptions {
         var options = state.withLock { current in
             var options = current.systemPromptOptions
-            if useBaseWhenIdle && !current.isRunActive {
+            if scope == .effective && !current.isRunActive {
                 options.sections = basePromptSections
                 return options
             }
-            options.forceSystemPrompt = current.forcedRequestPrompt ?? options.forceSystemPrompt
-            if let append = current.runSystemPromptAppend {
+            if scope == .effective {
+                options.forceSystemPrompt = current.forcedRequestPrompt
+            }
+            if scope != .accessor, let append = current.runSystemPromptAppend {
                 options.appendSystemPrompt = [options.appendSystemPrompt, append].compactMap { $0 }.joined(separator: "\n\n")
             }
             return options
@@ -1730,12 +1750,16 @@ public final class AgentSession: Sendable {
         }
     }
 
+    private enum RunStart {
+        case prompt, continuation
+    }
+
     /// Reserve the session and its idle waiters in one synchronous operation.
-    private func reserveRun() -> Bool {
+    private func reserveRun(_ start: RunStart) -> Bool {
         state.withLock { current in
             guard !hasActiveRun(current), !current.isCompactingInternal,
                   !current.isBranchSummarizing, !current.isEmittingAgentSettled else { return false }
-            beginRun(&current)
+            beginRun(&current, start)
             return true
         }
     }
@@ -1744,13 +1768,20 @@ public final class AgentSession: Sendable {
         current.isRunActive || current.pendingPostRunTasks > 0 || agent.state.isStreaming
     }
 
-    private func beginRun(_ current: inout State) {
+    private func beginRun(_ current: inout State, _ start: RunStart) {
+        current.runSystemPromptAppend = nil
+        switch start {
+        case .prompt:
+            current.forcedRequestPrompt = current.systemPromptOptions.forceSystemPrompt
+            current.systemPromptOptions.sections = basePromptSections
+        case .continuation:
+            current.forcedRequestPrompt = nil
+            current.failedResponse = nil
+        }
+        current.needsContinuationPromptPatch = start == .continuation
         current.isRunActive = true
         current.isRunPreparing = true
         current.agentRunAbortRequested = false
-        current.forcedRequestPrompt = nil
-        current.runSystemPromptAppend = nil
-        current.systemPromptOptions.sections = basePromptSections
         idleWaiter.beginRun()
     }
 
@@ -1761,23 +1792,6 @@ public final class AgentSession: Sendable {
             if let generation = idleWaiter.settleRun() { idleWaiter.resolveWaiters(generation) }
             current.isRunActive = false
             current.isRunPreparing = false
-        }
-    }
-
-    private func runUntilSettled<T: Sendable>(
-        _ operation: @escaping @Sendable () async throws -> T
-    ) async throws -> T {
-        guard reserveRun() else { throw AgentSessionError.alreadyProcessingContinue }
-        defer {
-            Task { [weak self] in
-                await self?.emitAgentSettledIfNeeded()
-            }
-        }
-        do {
-            return try await operation()
-        } catch {
-            state.withLock { $0.isRunActive = false; $0.isRunPreparing = false }
-            throw error
         }
     }
 
@@ -1865,6 +1879,7 @@ public final class AgentSession: Sendable {
         }
 
         if case .agentEnd = event {
+            state.withLock { $0.needsContinuationPromptPatch = false }
             flushPendingBashMessages()
         }
 
@@ -2938,9 +2953,6 @@ public final class AgentSession: Sendable {
         }
         var messages: [AgentMessage] = []
         var handlerMessages: [AgentMessage] = []
-        state.withLock { current in
-            current.forcedRequestPrompt = current.systemPromptOptions.forceSystemPrompt
-        }
         var systemPromptAppend: String?
         if let hookRunner = _hookRunner, hookRunner.hasHandlers("before_agent_start") {
             var sections = basePromptSections ?? SystemPromptSections([])
@@ -3147,7 +3159,7 @@ public final class AgentSession: Sendable {
                 throw AgentSessionError.promptDuringCompaction
             }
             guard validated else { return .validate }
-            beginRun(&current)
+            beginRun(&current, .prompt)
             return .start
         }
     }
@@ -3158,12 +3170,23 @@ public final class AgentSession: Sendable {
     }
 
     public func `continue`() async throws {
-        if isStreaming {
+        guard reserveRun(.continuation) else {
             throw AgentSessionError.alreadyProcessingContinue
         }
-        failedResponse = nil
-        try await runUntilSettled { [agent] in
+        defer {
+            Task { [weak self] in
+                await self?.emitAgentSettledIfNeeded()
+            }
+        }
+        do {
             try await agent.continue()
+        } catch {
+            state.withLock { current in
+                current.isRunActive = false
+                current.isRunPreparing = false
+                current.needsContinuationPromptPatch = false
+            }
+            throw error
         }
     }
 
@@ -3246,7 +3269,7 @@ public final class AgentSession: Sendable {
             return true
         }
         if deferred { return }
-        guard reserveRun() else {
+        guard reserveRun(.prompt) else {
             let deferred = state.withLock { current in
                 guard current.isEmittingAgentSettled else { return false }
                 current.deferredSettledActions.append { [weak self] in
