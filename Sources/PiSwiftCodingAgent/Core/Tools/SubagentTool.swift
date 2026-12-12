@@ -411,7 +411,8 @@ private func runSingleAgent(
         cwd: effectiveCwd,
         agentDir: dependencies.agentDir,
         contextFiles: contextFiles,
-        skills: skills
+        skills: skills,
+        model: SystemPromptModel(id: resolved.model.id, name: resolved.model.name, provider: resolved.model.provider)
     ))
 
     let blockImages = dependencies.settingsManager.getBlockImages()

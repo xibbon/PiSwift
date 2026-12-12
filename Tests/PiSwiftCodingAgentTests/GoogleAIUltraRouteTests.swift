@@ -86,6 +86,21 @@ private struct UltraRouteFixture {
     }
 }
 
+private func ultraRequestBody(_ request: URLRequest) -> String {
+    if let data = request.httpBody { return String(decoding: data, as: UTF8.self) }
+    guard let stream = request.httpBodyStream else { return "" }
+    stream.open()
+    defer { stream.close() }
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 65_536)
+    while true {
+        let count = stream.read(&buffer, maxLength: buffer.count)
+        if count <= 0 { break }
+        data.append(buffer, count: count)
+    }
+    return String(decoding: data, as: UTF8.self)
+}
+
 private func observeUltraRoute(_ operation: () async throws -> Void) async throws {
     ultraRouteRequests.withLock { $0.removeAll() }
     try #require(URLProtocol.registerClass(UltraRouteProtocol.self))
@@ -158,6 +173,12 @@ struct GoogleAIUltraRouteTests {
                 if case .text(let content) = block { return content.text.contains("Test summary") }
                 return false
             })
+            // v1.9.1 W6: the child prompt names the child's model.
+            let bodies = ultraRouteRequests.withLock { $0 }.map(ultraRequestBody)
+            let expected = f.model.name == f.model.id
+                ? "You are powered by the model \(f.model.id) (provider: \(f.model.provider))."
+                : "You are powered by the model \(f.model.name) (id: \(f.model.id), provider: \(f.model.provider))."
+            #expect(!bodies.isEmpty && bodies.allSatisfy { $0.contains(expected) })
             try checkUltraRequests()
         }
     }
