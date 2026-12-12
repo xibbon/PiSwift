@@ -312,8 +312,8 @@ struct D5bReverseFixtureTests {
             cases["\(scenario)-\(backend)"] = try await generate(scenario, backend: backend, directory: directory)
         } }
         // v1.6.0 D1: tool.ts:155-167 and generation.ts:184-194 raise the versions in Swift-written files.
-        // v1.9.0 live.ts:207 writes version 4. The tagged reader compares the fresh Swift continuation.
-        let manifest: JSONValue = ["tag": "v1.9.0", "clock": .number(Double(clock)), "resumeClock": .number(Double(clock + 1_000)),
+        // The v1.10.0 reader can resume version 5 tool tasks in fresh Swift files.
+        let manifest: JSONValue = ["tag": "v1.10.0", "clock": .number(Double(clock)), "resumeClock": .number(Double(clock + 1_000)),
             "normalization": "Provider session UUID; faux assistant API; absent tool result details", "cases": .object(cases)]
         try JSONEncoder().encode(manifest).write(to: directory.appendingPathComponent("manifest.json"))
         if export == nil {
@@ -324,7 +324,7 @@ struct D5bReverseFixtureTests {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
             process.arguments = ["node", fixtures.deletingLastPathComponent().appendingPathComponent("generate-d5b-reverse-v152.mjs").path,
-                "--v190", "--verify-swift", directory.path]
+                "--v1100", "--verify-swift", directory.path]
             process.standardOutput = handle; process.standardError = handle
             try process.run()
             // Bound the child separately: Swift Testing time limits do not stop Process.waitUntilExit.

@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
-import { schema3, schema3Tag, schema3Version, schema3Mirror, v190 } from './continuation-tag.mjs';
-import { mirrorV190 } from './mirror-v190.mjs';
+import { schema3, schema3Tag, schema3Version, schema3Mirror, v1100 } from './continuation-tag.mjs';
+import { mirrorV1100 } from './mirror-v1100.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -158,9 +158,9 @@ try {
     if (swift.status !== 0) throw new Error(`Swift atomic cross-open exited ${swift.status}`);
     // v1.6.0 D1: Swift's continuation installs the current built-ins even
     // when this generator is checking a frozen v1.5.2 read-only export.
-    const currentScripts = v190 ? scripts
-      : JSON.parse(await readFile(fileURLToPath(new URL('./d6-conversations-v190.json', import.meta.url)), 'utf8')).scripts;
-    const reader = await mirrorV190();
+    const currentScripts = v1100 ? scripts
+      : JSON.parse(await readFile(fileURLToPath(new URL('./d6-conversations-v1100.json', import.meta.url)), 'utf8')).scripts;
+    const reader = await mirrorV1100();
     const { openNodeSqliteStorage: readSqlite } = await reader.import('packages/durable/src/storage/sqlite/node.ts');
     const { openNodeJsonlStorage: readJsonl } = await reader.import('packages/durable/src/storage/jsonl/node.ts');
     for (const backend of ['sqlite', 'jsonl']) {
@@ -176,7 +176,8 @@ try {
     }
     await reader.close();
   }
-  const serialized = JSON.stringify({ tag: (v160 || schema3) ? continuationTag : upstreamTag, clock, scripts }) + '\n';
+  const serialized = v1100 ? JSON.stringify({ tag: continuationTag, clock, scripts: [] }).slice(0, -2) + '\n' +
+    scripts.map(item => JSON.stringify(item)).join(',\n') + '\n]}\n' : JSON.stringify({ tag: (v160 || schema3) ? continuationTag : upstreamTag, clock, scripts }) + '\n';
   if (check) {
     if (await readFile(output, 'utf8') !== serialized) throw new Error('D6 conversations differ');
   } else await writeFile(output, serialized);

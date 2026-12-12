@@ -15,6 +15,8 @@ const run = (label, executable, args, options = {}) => {
   console.log(`Checked ${label}: pass in ${((performance.now() - started) / 1000).toFixed(3)} s`);
 };
 const names = (await readdir(directory)).filter(name => name.startsWith('generate-') && name.endsWith('.mjs')).sort();
+// Check the v5 records before the historical continuations.
+names.sort((a, b) => Number(b.startsWith('generate-v1100-')) - Number(a.startsWith('generate-v1100-')));
 names.push('run-w5-examples.mjs');
 for (const name of names) {
   const path = fileURLToPath(new URL(name, import.meta.url));
@@ -60,6 +62,19 @@ for (const driver of ['v160-signals', 'v160-tool-parks', 'v160-d3b-children',
   run(`${name} --v190`, process.execPath, ['--experimental-strip-types',
     fileURLToPath(new URL(name, import.meta.url)), '--v190', '--check']);
 }
+// The v5 writer and reader use the same release for fresh records.
+for (const driver of ['d12-migration-chains', 'd5b-conversations', 'd5b-restart-round1', 'd5b-reverse',
+  'd6-resume', 'd6-conversations']) {
+  const name = 'generate-' + driver + '-v152.mjs';
+  const args = ['--experimental-strip-types', fileURLToPath(new URL(name, import.meta.url)), '--v1100', '--check'];
+  run(name + ' --v1100', process.execPath, args);
+  if (restartDrivers.includes(driver)) run(name + ' --v1100 (prefixed)', process.execPath, args, prefixEnvironment);
+}
+for (const driver of ['tool-parks', 'd3b-children', 'd4-gate', 'd4-input', 'd5-hooks']) {
+  const name = 'generate-v160-' + driver + '.mjs';
+  run(name + ' --v1100', process.execPath, ['--experimental-strip-types',
+    fileURLToPath(new URL(name, import.meta.url)), '--v1100', '--check']);
+}
 for (const name of ['retrySleep', 'pollSleep', 'legacyRunningRetry']) {
   run(`generate-v152-resume-oracle.mjs --v160 --case ${name}`, process.execPath,
     ['--experimental-strip-types', fileURLToPath(new URL('generate-v152-resume-oracle.mjs', import.meta.url)),
@@ -85,6 +100,7 @@ for (const name of chordNames) {
 // cross-language fixture in the same result. The full durable suite is still
 // run separately by the release proof command.
 const suites = [
+  'HarnessPendingNamespaceTests', 'PendingNamespaceFileTests',
   'LiveRetryFileTests', 'D1SqliteMigrationTests', 'DU2SqliteMigrationTests', 'Schema3CrossLanguageTests', 'CodemodeWarningFileTests',
   'D3aBaselineProbeTests.sequentialBytes', 'SqliteStorageTests', 'SqliteFacadeTests',
   'D2SignalFixtureTests', 'D3aToolParkFixtureTests', 'D3bCrossLanguageFixtureTests', 'D5HookFixtureTests',
@@ -113,6 +129,8 @@ const prefixSuites = ['D5aRestartFixtureTests', 'D5bEndingFixtureTests', 'D5bTag
   'D5bRestartMatrixTests', 'D5bReverseFixtureTests', 'D6ConversationFixtureTests', 'D6ResumeFixtureTests'];
 run('prefixed Swift continuations', 'swift', ['test', '--skip-build', '--filter', prefixSuites.join('|')], prefixEnvironment);
 const rows = [
+  ['v1.10.0 pending namespaces, rename, timeout, result and v4 migration', 'FILE',
+    'DU1a reopen', 'DU1a continue', 'DU1a reopen pi_', 'DU1a continue pi_', 'DU1a reopen', 'DU1a continue'],
   ['B1–B3 record reads', 'FILE', 'D1', 'D12', 'D12', 'D12', 'D1', 'D12'],
   ['v1.8.0 schema 3 indexed identities, rollback and older readers', 'FILE',
     'DU2 TS v2 migration and TS v3 reads', 'DU2 Swift v2 migration and Swift v3 reads',

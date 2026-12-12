@@ -304,7 +304,7 @@ internal actor DurableCodemodeCall {
     func earlier(_ call: CodemodeHostCall) async throws -> String? {
         guard let id = try await api.snapshot(NestedCallDoc, taskId: api.taskId, key: "c\(call.id)", context: context)?.taskId,
               let record = try await api.getTask(id: id, context: context),
-              case .nested(_, _, _, let made, _) = try record.input.decode(ToolTaskInput.self) else { return nil }
+              case .nested(_, _, _, let made, _, _) = try record.input.decode(ToolTaskInput.self) else { return nil }
         let arguments = try durableJSON(fromFoundation: made.arguments.mapValues(\.value))
         if call.target == .tool && harnessNamesEqual(made.name, call.name) && sameJSON(arguments, codemodeToolArguments(call)) { return nil }
         return "tools.\(made.name)(\(try arguments.jsonText()))"

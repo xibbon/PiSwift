@@ -200,10 +200,20 @@ struct D1V152FixtureTests {
             let record = try raw.decode(TaskRecord.self)
             #expect(record.id == id)
             let definition = try #require(createRegistry().snapshot().task(name: kind))
-            let expected = try #require(migrations.first { $0["recordId"] == item["recordId"] })
+            let historical = try #require(migrations.first { $0["recordId"] == item["recordId"] })
+            let checkpoint = try #require(raw["state"]?["checkpoint"])
+            let expected: JSONValue
+            if item["kind"] == "pi.tool" {
+                expected = try currentToolMigration(["fromVersion": try #require(item["fromVersion"]),
+                    "input": record.input, "checkpoint": checkpoint])
+                #expect(expected["recordId"] == rawID)
+                #expect(historical["toVersion"] == 4)
+                #expect(expected["result"] == historical["result"])
+            } else {
+                expected = historical
+            }
             #expect(definition.version == expected["toVersion"]?.numberValue)
             let migrate = try #require(definition.migrate)
-            let checkpoint = try #require(raw["state"]?["checkpoint"])
             let result = try migrate(record.input, checkpoint, try #require(item["fromVersion"]?.numberValue))
             #expect(result.input == expected["result"]?["input"])
             #expect(result.checkpoint == expected["result"]?["checkpoint"])

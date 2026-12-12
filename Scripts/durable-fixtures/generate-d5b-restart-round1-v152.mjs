@@ -1,5 +1,6 @@
 // Tagged v1.5.2 restart states and canonical continuation records.
 import { openContinuationSqlite } from './prefix-continuation.mjs';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
-import { fixFixtureTiming, schema3, schema3Tag, schema3Version, schema3Mirror } from './continuation-tag.mjs';
+import { fixFixtureTiming, schema3, schema3Tag, schema3Version, schema3Mirror, v1100 } from './continuation-tag.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath, ['--experimental-strip-types', fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit' });
@@ -19,7 +20,7 @@ const v160 = process.argv.includes('--v160');
 const continuationTag = schema3 ? schema3Tag : 'v1.6.0';
 const continuationVersion = schema3 ? schema3Version : 'v160';
 const output = fileURLToPath(new URL('./d5b-restart-round1-v152/', import.meta.url));
-const oracleOutput = fileURLToPath(new URL(`./d5b-restart-round1-${continuationVersion}/manifest.json.gz`, import.meta.url));
+const oracleOutput = fileURLToPath(new URL(`./d5b-restart-round1-${continuationVersion}/manifest.json.${v1100 ? 'sha256' : 'gz'}`, import.meta.url));
 const temporary = await mkdtemp(join(tmpdir(), 'piswift-d5b-restart-round1-'));
 const swiftSeeds = join(temporary, 'swift-seeds');
 const source = await (schema3 ? schema3Mirror : v160 ? mirrorV160 : mirrorV152)({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
@@ -229,13 +230,16 @@ try {
         swiftContinuation };
     }
     const text = JSON.stringify(manifest) + '\n';
+    // The v1.10.0 snapshot exceeds 400 KB. Verify its bytes and keep the full records for the file checks.
+    const expected = v1100 ? createHash('sha256').update(text).digest('hex') + '\n' : text;
     if (check) {
-      if (gunzipSync(await readFile(oracleOutput)).toString('utf8') !== text)
+      const saved = await readFile(oracleOutput);
+      if ((v1100 ? saved : gunzipSync(saved)).toString('utf8') !== expected)
         throw new Error(`${continuationTag} restart continuation differs`);
       if (schema3) await checkSwiftExport(manifest);
     } else {
       await mkdir(join(output, '..', `d5b-restart-round1-${continuationVersion}`), { recursive: true });
-      await writeFile(oracleOutput, gzipSync(text));
+      await writeFile(oracleOutput, v1100 ? expected : gzipSync(text));
     }
     console.log(`D5b ${continuationTag} frozen restart continuations ${check ? 'match' : 'written'}: ${Object.keys(manifest.cases).length} cases.`);
   } else {

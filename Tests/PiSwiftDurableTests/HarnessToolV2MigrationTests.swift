@@ -80,8 +80,8 @@ private func storeToolV1(_ path: String, setup: HarnessChatSetup, checkpoint: To
         let slot = try #require(try await generationLive(first)?.tools?.first)
         let toolID = try #require(slot.taskId)
         let produced = try #require(try await first.harness.getTask(id: toolID, context: .background))
-        // v1.6.0 D1: tool.ts:155-167 registers newly written pi.tool tasks at version 4.
-        #expect(produced.version == 4)
+        // v1.10.0 tool.ts:171–174 registers pi.tool version 5.
+        #expect(produced.version == 5)
         #expect(produced.input["kind"] == "model")
         let entryID = try await first.root.commit({ tx in
             let message = ToolResultMessage(toolCallId: "c1", toolName: "echo", content: [],
@@ -143,8 +143,8 @@ private func storeToolV1(_ path: String, setup: HarnessChatSetup, checkpoint: To
         #expect(try await opened.harness.getTask(id: id, context: .background)?.version == 1)
         try opened.harness.resume()
         let settled = try await opened.harness.waitForTask(id: id, context: .background)
-        // v1.6.0 D1: tool.ts:155-167 and scheduler.ts:2161-2166 write the migrated version 4.
-        #expect(settled.record.version == 4)
+        // v1.10.0 scheduler.ts:2174 writes the current version on migration.
+        #expect(settled.record.version == 5)
         #expect(settled.record.input.objectValue?["kind"] == "model")
         #expect(settled.outcome.status == (interrupted ? "failed" : "completed"))
         #expect(runs.withLock { $0 } == (interrupted ? 0 : 1))

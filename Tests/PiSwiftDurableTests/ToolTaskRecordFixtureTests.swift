@@ -59,8 +59,8 @@ struct ToolTaskRecordFixtureTests {
     @Test func modelInputsAndCheckpointsMatchUpstreamMigration() throws {
         let value = try fixture()
         #expect(value["tag"] == "v1.3.0")
-        // v1.6.0 D1: tool.ts:159 registers pi.tool version 4.
-        #expect(toolTask.version == 4)
+        // v1.10.0 tool.ts:171–174 registers pi.tool version 5.
+        #expect(toolTask.version == 5)
         let migrate = try #require(toolTask.eraseToAnyTaskDefinition().migrate)
         let migrations = try #require(value["migrations"]?.arrayValue)
         #expect(migrations.count == 2)

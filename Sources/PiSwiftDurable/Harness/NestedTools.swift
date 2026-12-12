@@ -7,6 +7,8 @@ import Synchronization
 public struct NestedToolExecutionResult: Sendable, Codable, Equatable {
     public var taskId: TaskID
     public var structuredOutput: JSONValue?
+    /// Present only when the tool ran with a structured output schema.
+    public var structured: Bool?
     public var isError: Bool
     public var details: JSONValue?
     public var diagnostics: [ToolDiagnostic]
@@ -14,14 +16,16 @@ public struct NestedToolExecutionResult: Sendable, Codable, Equatable {
     /// The time from the call's first run to settlement, in milliseconds.
     /// For older records without a start time, uses the last execution attempt's time, if available.
     public var durationMs: Int?
-    public init(taskId: TaskID, structuredOutput: JSONValue? = nil, isError: Bool = false,
+    public init(taskId: TaskID, structuredOutput: JSONValue? = nil, structured: Bool? = nil, isError: Bool = false,
                 details: JSONValue? = nil, diagnostics: [ToolDiagnostic] = [], usage: Usage? = nil, durationMs: Int? = nil) {
+        self.structured = structured == true ? true : nil
         self.taskId = taskId; self.structuredOutput = structuredOutput; self.isError = isError
         self.details = details; self.diagnostics = diagnostics; self.usage = usage; self.durationMs = durationMs
     }
     public init(from decoder: any Decoder) throws {
         let o = try recordObject(decoder)
         taskId = try recordRequired(o, "taskId"); structuredOutput = o["structuredOutput"]
+        structured = try recordOptional(o, "structured")
         isError = try recordRequired(o, "isError"); details = o["details"]
         diagnostics = try recordRequired(o, "diagnostics"); durationMs = try recordOptional(o, "durationMs")
         usage = try o["usage"].map(durableUsage)
@@ -29,12 +33,13 @@ public struct NestedToolExecutionResult: Sendable, Codable, Equatable {
     public func encode(to encoder: any Encoder) throws {
         var o: JSONObject = ["taskId": try JSONValue(encoding: taskId), "isError": .bool(isError),
                              "diagnostics": try JSONValue(encoding: diagnostics)]
+        if structured == true { o["structured"] = true }
         o["structuredOutput"] = structuredOutput; o["details"] = details; o["usage"] = usage.map(usageValue)
         try recordSetOptional(&o, "durationMs", durationMs)
         try o.encode(to: encoder)
     }
     public static func == (a: Self, b: Self) -> Bool {
-        a.taskId == b.taskId && a.structuredOutput == b.structuredOutput && a.isError == b.isError &&
+        a.taskId == b.taskId && a.structuredOutput == b.structuredOutput && a.structured == b.structured && a.isError == b.isError &&
         a.details == b.details && a.diagnostics == b.diagnostics && a.usage.map(usageValue) == b.usage.map(usageValue) && a.durationMs == b.durationMs
     }
 }
@@ -55,7 +60,11 @@ public let NestedCallDoc = try! TaskDocFamilyToken<NestedCallState, JSONValue?>(
 public struct NestedToolOptions: Sendable {
     public var key: String?
     public var progress: Bool?
-    public init(key: String? = nil, progress: Bool? = nil) { self.key = key; self.progress = progress }
+    /// Resolve the full name under this prefix and wait if its tools can still arrive.
+    public var namespace: String?
+    public init(key: String? = nil, progress: Bool? = nil, namespace: String? = nil) {
+        self.key = key; self.progress = progress; self.namespace = namespace
+    }
 }
 
 /// Options for a nested call that returns a handle before completion.
@@ -63,8 +72,10 @@ public struct NestedToolStartOptions: Sendable {
     public let wait: Bool
     public let key: String?
     public let progress: Bool?
-    public init(wait: Bool, key: String? = nil, progress: Bool? = nil) {
-        self.wait = wait; self.key = key; self.progress = progress
+    /// Resolve the nested tool under this namespace, including tools that arrive later.
+    public let namespace: String?
+    public init(wait: Bool, key: String? = nil, progress: Bool? = nil, namespace: String? = nil) {
+        self.wait = wait; self.key = key; self.progress = progress; self.namespace = namespace
     }
 }
 
@@ -155,7 +166,8 @@ internal final class NestedToolCalls: Sendable {
                     throw error
                 }
                 return try await startNestedCall(runtime, parentCallId: callId, name: name, args: arguments,
-                    key: key, progress: options.progress, abandonOnRestart: !resumes, context: context)
+                    key: key, progress: options.progress, namespace: options.namespace,
+                    abandonOnRestart: !resumes, context: context)
             }
             state.admissions.append(admission)
             return (key, admission)
@@ -195,7 +207,8 @@ internal func checkNestedKey(_ key: String) throws {
     }
 }
 private func startNestedCall(_ runtime: TaskRuntime, parentCallId: String, name: String, args: JSONObject,
-                             key: String, progress: Bool?, abandonOnRestart: Bool, context: ChordContext) async throws -> TaskID {
+                             key: String, progress: Bool?, namespace: String?,
+                             abandonOnRestart: Bool, context: ChordContext) async throws -> TaskID {
     let call = try nestedCallFromValue(["id": .string(parentCallId + "/" + key), "name": .string(name), "arguments": .object(args)])
     let chosen = Mutex<TaskID?>(nil)
     try await runtime.commit({ tx, _ in
@@ -205,7 +218,7 @@ private func startNestedCall(_ runtime: TaskRuntime, parentCallId: String, name:
                 throw TaskDefinitionError("Nested call \(call.id) was already made with another tool or other arguments")
             }
             guard let record = try await tx.task(existing),
-                  case .nested(_, _, _, let old, _) = try record.input.decode(ToolTaskInput.self),
+                  case .nested(_, _, _, let old, _, _) = try record.input.decode(ToolTaskInput.self),
                   harnessNamesEqual(old.name, name),
                   try nestedJSONEqual(durableJSON(fromFoundation: old.arguments.mapValues(\.value)), .object(args)) else {
                 throw TaskDefinitionError("Nested call \(call.id) was already made with another tool or other arguments")
@@ -213,7 +226,7 @@ private func startNestedCall(_ runtime: TaskRuntime, parentCallId: String, name:
             chosen.withLock { $0 = existing }; return nil
         }
         let id = try await tx.createTask(toolTask, input: .nested(parent: runtime.taskId, parentCallId: parentCallId,
-            key: key, call: call, progress: progress == false ? false : nil),
+            key: key, call: call, progress: progress == false ? false : nil, namespace: namespace),
             options: .init(ownership: .task(taskId: runtime.taskId), abandonOnRestart: abandonOnRestart))
         try member.set("taskId", JSONValue(encoding: id))
         try member.set("kind", .string("nested"))

@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV160, upstreamTag } from './mirror-v160.mjs';
-import { schema3, schema3Mirror, schema3Tag } from './continuation-tag.mjs';
-import { mirrorV190 } from './mirror-v190.mjs';
+import { checkHistoricalTools, schema3, schema3Mirror, schema3Tag } from './continuation-tag.mjs';
+import { mirrorV1100 } from './mirror-v1100.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -193,8 +193,8 @@ async function runtime(source, modern) {
   return { run, snapshot, copyFiles };
 }
 
-const reader = await (schema3 ? schema3Mirror() : mirrorV190());
-const reference = schema3 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const reader = await mirrorV1100();
+const reference = schema3 ? await schema3Mirror() : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 try {
   const { run, snapshot, copyFiles } = await runtime(reference, schema3);
   const current = await runtime(reader, true);
@@ -211,8 +211,17 @@ try {
         const seed = { ...oracle, path: oracle.workPath ?? oracle.path };
         await run(seed, 'seed');
         await copyFiles(seed.path, swiftPark.workPath ?? swiftPark.path, backend);
+        // Run the current writer on a copy of the same seed that Swift receives.
+        const fresh = item('current');
+        if (mode === 'running') fresh.workPath = item('current-live').path;
+        await copyFiles(seed.path, fresh.workPath ?? fresh.path, backend);
+        await current.run(fresh, 'park');
+        const currentPark = await current.snapshot(fresh);
+        await current.run(fresh, 'finish');
+        const currentEnd = await current.snapshot(fresh);
         await run(oracle, 'park');
         const parked = await snapshot(oracle);
+        checkHistoricalTools(parked, currentPark);
         assert.equal(parked.submissions[0].status, 'placed');
         if (phase === 'yield') {
           const review = parked.documents['pi.live'].run.yield;
@@ -223,8 +232,13 @@ try {
           });
         }
         await copyFiles(oracle.path, swiftFinish.path, backend);
+        const resumed = item('resumed');
+        await copyFiles(oracle.path, resumed.path, backend);
+        await current.run(resumed, 'finish');
+        const resumedEnd = await current.snapshot(resumed);
         await run(oracle, 'finish');
         const finished = await snapshot(oracle);
+        checkHistoricalTools(finished, currentEnd);
         assert.equal(finished.documents['pi.live'].run, undefined);
         if (phase === 'yield') {
           const continued = finished.entries.find(entry => entry.model?.[0]?.content === 'fixture revision');
@@ -233,7 +247,7 @@ try {
           assert.equal(answer?.model?.[0]?.content[0]?.text, 'fixture final');
         }
         plan.push({ ...swiftPark, step: 'park' }, { ...swiftFinish, step: 'finish' });
-        checks.push({ swiftPark, swiftFinish, parked, finished });
+        checks.push({ swiftPark, swiftFinish, parked: currentPark, finished: currentEnd, resumedEnd });
       }
     }
   }
@@ -259,15 +273,15 @@ try {
     const mismatch = difference(actual, expected, '$');
     if (mismatch) throw new Error(`${label}: ${mismatch}`);
   }
-  for (const { swiftPark, swiftFinish, parked, finished } of checks) {
+  for (const { swiftPark, swiftFinish, parked, finished, resumedEnd } of checks) {
     const cell = `${swiftPark.backend} ${swiftPark.phase} ${swiftPark.mode} child`;
     equal(await current.snapshot(swiftPark), parked, `${cell}: Swift hook checkpoint`);
     await current.run(swiftPark, 'finish');
     equal(await current.snapshot(swiftPark), finished, `${cell}: Swift to TypeScript`);
-    equal(await current.snapshot(swiftFinish), finished, `${cell}: TypeScript to Swift`);
+    equal(await current.snapshot(swiftFinish), resumedEnd, `${cell}: TypeScript to Swift`);
     console.log(`D5 ${cell}: both directions passed`);
   }
-  console.log(`D5 hooks passed: ${schema3 ? schema3Tag : upstreamTag} seed and ${schema3 ? schema3Tag : 'v1.9.0'} reader with Swift, both phases and directions on SQLite and JSONL.`);
+  console.log(`D5 hooks passed: ${schema3 ? schema3Tag : upstreamTag} seed and v1.10.0 reader with Swift, both phases and directions on SQLite and JSONL.`);
 } finally {
   await reference.close();
   await reader.close();

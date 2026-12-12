@@ -101,7 +101,14 @@ struct D1V160FixtureTests {
         for item in try #require(source["migrations"]?.arrayValue) {
             let kind = try #require(item["kind"]?.stringValue)
             let definition = try #require(createRegistry().snapshot().task(name: kind))
-            #expect(definition.version == item["toVersion"]?.numberValue)
+            if item["kind"] == "pi.tool" {
+                #expect(item["toVersion"] == 4) // The frozen v1.6.0 definition.
+                let current = try currentToolMigration(item)
+                #expect(definition.version == current["toVersion"]?.numberValue)
+                #expect(current["result"] == item["result"])
+            } else {
+                #expect(definition.version == item["toVersion"]?.numberValue)
+            }
             let migrate = try #require(definition.migrate)
             let input = try #require(item["input"])
             let checkpoint = try #require(item["checkpoint"])

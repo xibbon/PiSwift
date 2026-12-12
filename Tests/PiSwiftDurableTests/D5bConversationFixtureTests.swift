@@ -10,8 +10,8 @@ struct D5bConversationFixtureTests {
     private var fixture: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-            // v1.9.0 live.ts:207 stores the live records in this comparison at version 4.
-            .appendingPathComponent("Scripts/durable-fixtures/d5b-conversations-v190.json")
+            // v1.10.0 tool.ts:171–184 creates version 5 tasks for these scripts.
+            .appendingPathComponent("Scripts/durable-fixtures/d5b-conversations-v1100.json")
     }
 
     private func snapshot(_ storage: any DurableStorage, root: ConversationID) async throws -> JSONValue {

@@ -29,7 +29,7 @@ struct NestedToolRecordFixtureTests {
         var write = try #require(raw.objectValue)
         var task = try #require(raw["value"]?.objectValue)
         let input = try #require(task["input"]).decode(ToolTaskInput.self)
-        guard case let .nested(parent, parentCallId, key, call, progress) = input else {
+        guard case let .nested(parent, parentCallId, key, call, progress, _) = input else {
             throw TaskDefinitionError("Expected a nested tool input")
         }
         task["input"] = try JSONValue(encoding: ToolTaskInput.nested(
@@ -73,7 +73,7 @@ struct NestedToolRecordFixtureTests {
             guard record["input"]?["kind"] == "nested" else { continue }
             let input = try #require(record["input"]).decode(ToolTaskInput.self)
             #expect(try JSONValue(encoding: input) == record["input"])
-            guard case let .nested(parent, parentCallId, key, call, progress) = input else { continue }
+            guard case let .nested(parent, parentCallId, key, call, progress, _) = input else { continue }
             #expect(try JSONValue(encoding: parent) == record["owner"])
             #expect(call.id == "\(parentCallId)/\(key)")
             keys.insert(key)

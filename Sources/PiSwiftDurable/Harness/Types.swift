@@ -126,7 +126,10 @@ public struct ToolNamespace: Sendable, Equatable, Codable {
     public var name: String
     public var description: String
     public var instructions: String?
-    public init(name: String, description: String, instructions: String? = nil) {
+    /// A missing tool can still arrive while this declaration is pending.
+    public var pending: Bool?
+    public init(name: String, description: String, instructions: String? = nil, pending: Bool? = nil) {
+        self.pending = pending
         self.name = name; self.description = description; self.instructions = instructions
     }
 }
@@ -136,6 +139,8 @@ public struct Extension: Sendable {
     public var name: String
     /// Code-mode namespace of tools first brought by this extension.
     public var namespace: ToolNamespace?
+    /// Other declared groups, including groups that have no tools yet.
+    public var namespaces: [ToolNamespace]
     /// The tool registrations or live tool slots in this value.
     public var tools: [ToolRegistration]
     /// The ordered prompt sections selected for the agent.
@@ -147,9 +152,11 @@ public struct Extension: Sendable {
     /// The task definitions or records included in this value.
     public var tasks: [AnyTaskDefinition]
     /// Groups named tools, sections, hooks, wrappers, and task definitions for registry installation.
-    public init(name: String, namespace: ToolNamespace? = nil, tools: [ToolRegistration] = [], sections: [PromptSection] = [],
+    public init(name: String, namespace: ToolNamespace? = nil, namespaces: [ToolNamespace] = [],
+                tools: [ToolRegistration] = [], sections: [PromptSection] = [],
                 hooks: [HookRegistration] = [], wraps: [Wrap] = [], tasks: [AnyTaskDefinition] = []) {
-        self.name = name; self.namespace = namespace; self.tools = tools; self.sections = sections; self.hooks = hooks; self.wraps = wraps
+        self.name = name; self.namespace = namespace; self.namespaces = namespaces
+        self.tools = tools; self.sections = sections; self.hooks = hooks; self.wraps = wraps
         self.tasks = tasks
     }
 }

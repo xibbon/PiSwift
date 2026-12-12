@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { mirrorV160, upstreamTag } from './mirror-v160.mjs';
-import { schema3, schema3Mirror, schema3Tag } from './continuation-tag.mjs';
-import { mirrorV190 } from './mirror-v190.mjs';
+import { checkHistoricalTools, schema3, schema3Mirror, schema3Tag } from './continuation-tag.mjs';
+import { mirrorV1100 } from './mirror-v1100.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
   const child = spawnSync(process.execPath,
@@ -202,8 +202,8 @@ async function runtime(source, modern) {
   return { taggedStep, snapshot };
 }
 
-const reader = await (schema3 ? schema3Mirror() : mirrorV190());
-const reference = schema3 ? reader : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
+const reader = await mirrorV1100();
+const reference = schema3 ? await schema3Mirror() : await mirrorV160({ dependencies: ['typebox@1.3.27', 'partial-json@0.1.7', 'diff@8.0.4'] });
 try {
   const { taggedStep, snapshot } = await runtime(reference, schema3);
   const current = await runtime(reader, true);
@@ -216,13 +216,26 @@ try {
       const copy = { recursive: backend === 'jsonl' };
       await taggedStep(oracle, 'prepare');
       await cp(oracle.path, swiftPark.path, copy);
+      // Run the current writer on a copy of the same seed that Swift receives.
+      const fresh = item('current');
+      await cp(oracle.path, fresh.path, copy);
+      await current.taggedStep(fresh, 'park');
+      const currentPark = await current.snapshot(fresh);
+      await current.taggedStep(fresh, 'finish');
+      const currentEnd = await current.snapshot(fresh);
       await taggedStep(oracle, 'park');
       const parked = await snapshot(oracle);
+      checkHistoricalTools(parked, currentPark);
       await cp(oracle.path, tagPark.path, copy);
+      const resumed = item('resumed');
+      await cp(oracle.path, resumed.path, copy);
+      await current.taggedStep(resumed, 'finish');
+      const resumedEnd = await current.snapshot(resumed);
       await taggedStep(oracle, 'finish');
       const settled = await snapshot(oracle);
+      checkHistoricalTools(settled, currentEnd);
       plan.push({ ...swiftPark, step: 'park' }, { ...tagPark, step: 'finish' });
-      checks.push({ swiftPark, tagPark, parked, settled });
+      checks.push({ swiftPark, tagPark, parked: currentPark, settled: currentEnd, resumedEnd });
     }
   }
 
@@ -233,14 +246,14 @@ try {
   });
   if (swift.error) throw swift.error;
   if (swift.status !== 0) throw new Error(`Swift tool park fixture checks exited ${swift.status}`);
-  for (const { swiftPark, tagPark, parked, settled } of checks) {
+  for (const { swiftPark, tagPark, parked, settled, resumedEnd } of checks) {
     const label = `${swiftPark.backend}/${swiftPark.scenario}`;
     assert.deepEqual(await current.snapshot(swiftPark), parked, `${label}: park made by Swift`);
     await current.taggedStep(swiftPark, 'finish');
     assert.deepEqual(await current.snapshot(swiftPark), settled, `${label}: Swift to tag continuation`);
-    assert.deepEqual(await current.snapshot(tagPark), settled, `${label}: tag to Swift continuation`);
+    assert.deepEqual(await current.snapshot(tagPark), resumedEnd, `${label}: tag to Swift continuation`);
   }
-  console.log(`Tool park fixtures passed: ${schema3 ? schema3Tag : upstreamTag} seed and ${schema3 ? schema3Tag : 'v1.9.0'} reader with Swift, four cases in each direction on SQLite and JSONL.`);
+  console.log(`Tool park fixtures passed: ${schema3 ? schema3Tag : upstreamTag} seed and v1.10.0 reader with Swift, four cases in each direction on SQLite and JSONL.`);
 } finally {
   await reference.close();
   await reader.close();

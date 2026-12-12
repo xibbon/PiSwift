@@ -16,9 +16,8 @@ struct D6ConversationFixtureTests {
     private var fixture: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-            // v1.9.0 live.ts:207: generate-d6-conversations-v152.mjs --v190 runs the
-            // same scripts with tool.ts:159 and generation.ts:188 versions.
-            .appendingPathComponent("Scripts/durable-fixtures/d6-conversations-v190.json")
+            // v1.10.0 tool.ts:171–184 creates version 5 tasks for these scripts.
+            .appendingPathComponent("Scripts/durable-fixtures/d6-conversations-v1100.json")
     }
 
     private var taggedAtomicFixture: URL {
@@ -27,6 +26,7 @@ struct D6ConversationFixtureTests {
         case "v1.5.2": return directory.appendingPathComponent("d6-conversations-v152.json")
         case "v1.8.0": return directory.appendingPathComponent("d6-conversations-v180.json")
         case "v1.6.0": return directory.appendingPathComponent("d6-conversations-v160.json")
+        case "v1.9.0": return directory.appendingPathComponent("d6-conversations-v190.json")
         default: return fixture
         }
     }

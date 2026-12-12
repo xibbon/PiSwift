@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mirrorV152 } from './mirror-v152.mjs';
-import { schema3, schema3Tag, schema3Mirror, v190 } from './continuation-tag.mjs';
+import { checkHistoricalTools, schema3, schema3Tag, schema3Mirror, v190, v1100 } from './continuation-tag.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -53,13 +53,16 @@ function equal(actual, expected, description) {
   if (mismatch) throw new Error(`${description}: ${mismatch}`);
 }
 try {
-  const recordContinuation = v190 && !check && verifyIndex < 0;
-  if (schema3 && !v190 && !check && verifyIndex < 0) throw new Error('Use --v180 with --check or --verify-swift');
+  const hasContinuation = v190 || v1100;
+  // Historical readers check the saved files. Only the v1.10.0 reader resumes new Swift files.
+  const historical = check && !v1100 && verifyIndex < 0;
+  const recordContinuation = hasContinuation && !check && verifyIndex < 0;
+  if (schema3 && !hasContinuation && !check && verifyIndex < 0) throw new Error('Use --v180 with --check or --verify-swift');
   let generated;
   if (verifyIndex >= 0) {
     generated = process.argv[verifyIndex + 1];
     if (!generated) throw new Error('--verify-swift needs a fixture directory');
-  } else if (recordContinuation || (check && !v190)) {
+  } else if (recordContinuation || historical) {
     // Check frozen inputs with the tag that produced their expectations.
     generated = output;
   } else {
@@ -74,7 +77,7 @@ try {
   const manifest = JSON.parse(await readFile(join(generated, 'manifest.json'), 'utf8'));
   const expectedNames = ['continue', 'turn-limit', 'model-error-retry', 'host-death-request', 'interrupted-poll', 'handoff']
     .flatMap(scenario => ['sqlite', 'jsonl'].map(backend => `${scenario}-${backend}`)).sort();
-  const freshTag = v190 && !recordContinuation ? schema3Tag : tag;
+  const freshTag = hasContinuation && !recordContinuation && !historical ? schema3Tag : tag;
   if (manifest.tag !== freshTag || !isDeepStrictEqual(Object.keys(manifest.cases).sort(), expectedNames)) {
     throw new Error('Expected six scenarios on two backends');
   }
@@ -148,6 +151,18 @@ try {
       equal(await snapshot(store, item.rootId), pre, `${item.scenario} tagged pre records`);
     } finally { await store.close(context); }
   }
+  function toolsFor(scenario) {
+    const faux = fauxProvider(), models = createModels(), registry = createRegistry();
+    models.setProvider(faux.provider);
+    if (['turn-limit', 'handoff'].includes(scenario)) {
+      registry.install({ name: 'reverse-tools', tools: [defineTool({ name: 'echo', description: 'Echo',
+        parameters: { type: 'object', properties: {} }, execute: async () => ({
+          output: [{ type: 'text', text: 'tool output' }],
+          ...(scenario === 'handoff' ? { control: { handoff: 'fresh-16' } } : {}),
+        }) })] });
+    }
+    return { faux, models, registry };
+  }
   async function verify(directory, name, item, suffix, record = false) {
     const file = item.backend === 'sqlite' ? 'pre.sqlite' : 'pre';
     const path = join(temporary, `${name}-${suffix}${item.backend === 'sqlite' ? '.sqlite' : ''}`);
@@ -162,15 +177,7 @@ try {
     } else { await cp(join(directory, name, file), path, { recursive: true }); }
     const store = await storage(item.backend, path);
     equal(await snapshot(store, item.rootId), item.pre, `${name} Swift pre records`);
-    const faux = fauxProvider(), models = createModels(), registry = createRegistry();
-    models.setProvider(faux.provider);
-    if (['turn-limit', 'handoff'].includes(item.scenario)) {
-      registry.install({ name: 'reverse-tools', tools: [defineTool({ name: 'echo', description: 'Echo',
-        parameters: { type: 'object', properties: {} }, execute: async () => ({
-          output: [{ type: 'text', text: 'tool output' }],
-          ...(item.scenario === 'handoff' ? { control: { handoff: 'fresh-16' } } : {}),
-        }) })] });
-    }
+    const { faux, models, registry } = toolsFor(item.scenario);
     const answer = fauxAssistantMessage([fauxText('answer')]);
     faux.setResponses(item.scenario === 'handoff'
       ? [fauxAssistantMessage([fauxToolCall('echo', {}, { id: 'call-reverse' })], { stopReason: 'toolUse' }), answer] : [answer]);
@@ -198,15 +205,49 @@ try {
       return post;
     } finally { await harness.close(context); }
   }
-  const currentOracle = fileURLToPath(new URL('./d5b-reverse-v190.json', import.meta.url));
+  // The frozen turn-limit file already has a terminal v4 task. Recreate the same first
+  // turn with this tag to get the v5 preimage and continuation for a fresh Swift writer.
+  const taggedPre = join(temporary, 'tagged-pre');
+  async function freshTurnLimit(name, item, clock) {
+    const directory = taggedPre;
+    await mkdir(join(directory, name), { recursive: true });
+    const path = join(directory, name, item.backend === 'sqlite' ? 'pre.sqlite' : 'pre');
+    const store = await storage(item.backend, path);
+    const { faux, models, registry } = toolsFor(item.scenario);
+    const harness = await Harness.open(store, { models, registry, now: () => clock,
+      settings: { retry: { enabled: false } } }, context);
+    const resumeTime = Date.now;
+    Date.now = () => clock;
+    try {
+      const root = await harness.root(context, { agent: { model: { provider: 'faux', modelId: 'faux-1' } } });
+      await root.configure({ maxTurns: 1 }, context);
+      faux.setResponses([fauxAssistantMessage([fauxToolCall('echo', {}, { id: 'call-reverse' })], { stopReason: 'toolUse' })]);
+      await (await root.submit({ type: 'input', content: 'question' }, context)).wait(context);
+      await root.waitForIdle(context);
+      const pre = await snapshot(store, root.id);
+      checkHistoricalTools(item.pre, pre);
+      item.pre = pre;
+    } finally {
+      Date.now = resumeTime;
+      await harness.close(context);
+    }
+    const post = await verify(directory, name, item, 'turn-limit', true);
+    checkHistoricalTools(item.post, post);
+    item.post = post;
+  }
+  const currentOracle = fileURLToPath(new URL(v1100 ? './d5b-reverse-v1100.json' : './d5b-reverse-v190.json', import.meta.url));
   if (recordContinuation) {
     const cases = {};
     for (const [name, item] of Object.entries(manifest.cases)) {
       cases[name] = await verify(output, name, item, 'saved', true);
     }
-    await writeFile(currentOracle, JSON.stringify({ sourceTag: tag, tag: schema3Tag, cases }) + '\n');
-  } else {
-    if (v190) {
+    const text = v1100 ? JSON.stringify({ sourceTag: tag, tag: schema3Tag }).slice(0, -1) +
+      ',"cases":{\n' + Object.entries(cases).map(([key, item]) =>
+        JSON.stringify(key) + ':' + JSON.stringify(item)).join(',\n') + '\n}}\n'
+      : JSON.stringify({ sourceTag: tag, tag: schema3Tag, cases }) + '\n';
+    await writeFile(currentOracle, text);
+  } else if (!historical) {
+    if (hasContinuation) {
       const expected = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
       const { LiveDoc } = await source.import('packages/durable/src/harness/live.ts');
       const continuations = JSON.parse(await readFile(currentOracle, 'utf8')).cases;
@@ -218,6 +259,7 @@ try {
         live.version = LiveDoc.definition.version;
         if (item.scenario === 'model-error-retry') live.value.generation.retry.from = expected.clock;
         item.post = continuations[name];
+        if (v1100 && item.scenario === 'turn-limit') await freshTurnLimit(name, item, expected.clock);
       }
       equal(manifest, expected, 'Fresh Swift records vs frozen preimages and tagged continuations');
     }
@@ -225,21 +267,23 @@ try {
   }
   if (check) {
     const saved = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
-    if (!v190) equal(manifest, saved, 'Fresh Swift records vs saved fixture records');
-    const continuations = v190 ? JSON.parse(await readFile(currentOracle, 'utf8')).cases : {};
+    if (!hasContinuation) equal(manifest, saved, 'Fresh Swift records vs saved fixture records');
+    const continuations = hasContinuation ? JSON.parse(await readFile(currentOracle, 'utf8')).cases : {};
     for (const [name, item] of Object.entries(saved.cases)) {
-      await verify(output, name, v190 ? { ...item, post: continuations[name] } : item, 'saved');
+      await verify(output, name, hasContinuation ? { ...item, post: continuations[name] } : item, 'saved');
     }
-    const taggedPre = join(temporary, 'tagged-pre');
-    await mkdir(taggedPre);
-    for (const scenario of ['continue', 'turn-limit', 'handoff']) {
+    await mkdir(taggedPre, { recursive: true });
+    // For a fresh v5 run Swift reopens the tag's first turn directly. The archived
+    // journal includes an inline terminal v4 task and belongs to the historical checks.
+    const scenarios = v1100 ? ['continue', 'handoff'] : ['continue', 'turn-limit', 'handoff'];
+    for (const scenario of scenarios) {
       for (const backend of ['sqlite', 'jsonl']) {
         const name = `${scenario}-${backend}`, directory = join(taggedPre, name);
         await mkdir(directory);
         await writeTaggedPre(manifest.cases[name], join(directory, backend === 'sqlite' ? 'pre.sqlite' : 'pre'));
       }
     }
-    if (v190) {
+    if (v1100) {
       await writeFile(join(taggedPre, 'manifest.json'), JSON.stringify(manifest));
       const resumed = spawnSync('swift', ['test', '--skip-build', '--filter',
         'D5bReverseFixtureTests.swiftContinuesTagWrittenPreEvents'], {
@@ -260,7 +304,7 @@ try {
     }
     await writeFile(join(output, 'manifest.json'), JSON.stringify(manifest) + '\n');
   }
-  console.log(`D5b ${tag} reverse fixtures, reader ${schema3 ? schema3Tag : tag}, ${check || verifyIndex >= 0 ? 'match' : 'written'}: six Swift scenarios, SQLite and JSONL${v190 && check ? ', plus three tag-written pre-events resumed by Swift in check mode' : ''}.`);
+  console.log(`D5b ${tag} reverse fixtures, reader ${schema3 ? schema3Tag : tag}, ${check || verifyIndex >= 0 ? 'match' : 'written'}: six Swift scenarios, SQLite and JSONL${v1100 && check ? ', plus three tag-written pre-events resumed by Swift in check mode' : ''}.`);
 } finally {
   Date.now = oldDateNow; Math.random = oldMathRandom; crypto.getRandomValues = oldGetRandomValues;
   if (oldPerformanceNow) Object.defineProperty(performance, 'now', oldPerformanceNow);

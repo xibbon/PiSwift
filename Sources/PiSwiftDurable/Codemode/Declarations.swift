@@ -430,6 +430,7 @@ public func declaredNamespaces(_ extensions: [Extension]) -> [ToolNamespace] {
     }
     for item in extensions {
         declare(item.namespace)
+        for namespace in item.namespaces { declare(namespace) }
         for tool in item.tools { declare(tool.namespace) }
     }
     return namespaces.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }

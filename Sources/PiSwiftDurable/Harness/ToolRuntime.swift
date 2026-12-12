@@ -73,20 +73,21 @@ extension ToolExecutionApi {
     }
     /// Starts a nested call and returns its handle before the child finishes.
     public func executeTool(_ name: String, arguments: JSONObject, context: ChordContext,
-                            wait: Bool, key: String? = nil, progress: Bool? = nil) async throws -> NestedToolCall {
+                            wait: Bool, key: String? = nil, progress: Bool? = nil,
+                            namespace: String? = nil) async throws -> NestedToolCall {
         try checkCancelChildren()
         guard !wait else { throw TaskDefinitionError("Use executeTool options for an awaited nested call") }
         guard let nestedCalls else { throw TaskDefinitionError("Tool execution API has no nested call service") }
         return try await withTaskCancellationContext(context) { context in
             try await nestedCalls.start(name, arguments: arguments, context: context,
-                                        options: .init(key: key, progress: progress))
+                                        options: .init(key: key, progress: progress, namespace: namespace))
         }
     }
     /// Starts or finds a nested call using the upstream-style wait option.
     public func executeTool(_ name: String, arguments: JSONObject, context: ChordContext,
                             options: NestedToolStartOptions) async throws -> NestedToolCall {
         try await executeTool(name, arguments: arguments, context: context,
-                              wait: options.wait, key: options.key, progress: options.progress)
+                              wait: options.wait, key: options.key, progress: options.progress, namespace: options.namespace)
     }
     private func checkCancelChildren() throws {
         if cancelOnly { throw TaskDefinitionError("Tool \(cancelToolName ?? callId) cannot start nested calls or tasks in cancel") }

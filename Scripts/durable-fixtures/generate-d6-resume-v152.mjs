@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { mirrorV152, upstreamTag } from './mirror-v152.mjs';
-import { schema3, schema3Tag, schema3Version, schema3Mirror } from './continuation-tag.mjs';
+import { schema3, schema3Tag, schema3Version, schema3Mirror, v1100 } from './continuation-tag.mjs';
 import { mirrorV160 } from './mirror-v160.mjs';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -220,7 +220,9 @@ try {
     const reverse = process.argv.indexOf('--resume-swift');
     if (reverse >= 0) {
       const name = process.argv[reverse + 1], path = process.argv[reverse + 2];
-      const item = JSON.parse(await readFile(oracleOutput, 'utf8')).cases[name];
+      const cases = JSON.parse(await readFile(oracleOutput, 'utf8')).cases;
+      const item = v1100 && name.endsWith('-jsonl')
+        ? { ...cases[name.replace(/-jsonl$/, '-sqlite')], backend: 'jsonl' } : cases[name];
       if (!item || !path) throw new Error('--resume-swift needs CASE and PATH');
       const copied = join(temporary, `${name}-swift${item.backend === 'sqlite' ? '.sqlite' : ''}`);
       await copy(item.backend, path, copied);
@@ -251,7 +253,19 @@ try {
         const swiftPost = await resume(backend, swiftPostPath, item.scenario, seeded.ids, seeded.rootId);
         cases[name] = { ...item, legacyPost: item.post, post, swiftPre: seeded.pre, swiftPost };
       }
-      const text = JSON.stringify({ sourceTag: 'v1.5.2', tag: continuationTag, clock, cases }) + '\n';
+      // Both backends must reproduce the same records. Store each case once.
+      if (v1100) {
+        for (const scenario of scenarios) {
+          const jsonl = scenario + '-jsonl';
+          if (!isDeepStrictEqual(cases[jsonl], { ...cases[scenario + '-sqlite'], backend: 'jsonl' }))
+            throw new Error(scenario + ' differs across stores');
+          delete cases[jsonl];
+        }
+      }
+      const text = v1100 ? JSON.stringify({ sourceTag: 'v1.5.2', tag: continuationTag, clock }).slice(0, -1) +
+        ',"cases":{\n' + Object.entries(cases).map(([key, item]) =>
+          JSON.stringify(key) + ':' + JSON.stringify(item)).join(',\n') + '\n}}\n'
+        : JSON.stringify({ sourceTag: 'v1.5.2', tag: continuationTag, clock, cases }) + '\n';
       if (check) {
         if (await readFile(oracleOutput, 'utf8') !== text) throw new Error(`${continuationTag} tool continuation differs`);
       } else {

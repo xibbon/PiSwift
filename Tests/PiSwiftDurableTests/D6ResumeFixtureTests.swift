@@ -18,11 +18,10 @@ struct D6ResumeFixtureTests {
             .appendingPathComponent("Scripts/durable-fixtures/d6-resume-v152")
     }
     private var generator: URL { directory.deletingLastPathComponent().appendingPathComponent("generate-d6-resume-v152.mjs") }
-    private func item(_ name: String) throws -> JSONValue {
-        // v1.9.0 live.ts:207: generate-d6-resume-v152.mjs --v190 resumes the same frozen
-        // pre files with tool.ts:159 v4 and generation.ts:188 v3.
-        let oracle = directory.deletingLastPathComponent().appendingPathComponent("d6-resume-v190/manifest.json")
-        return try #require(JSONValue(jsonData: Data(contentsOf: oracle))["cases"]?[name])
+    private func item(_ scenario: String) throws -> JSONValue {
+        // The v1.10.0 generator checks both backends and stores the identical records once.
+        let oracle = directory.deletingLastPathComponent().appendingPathComponent("d6-resume-v1100/manifest.json")
+        return try #require(JSONValue(jsonData: Data(contentsOf: oracle))["cases"]?["\(scenario)-sqlite"])
     }
     private func open(_ path: URL, backend: String) async throws -> any DurableStorage {
         if backend == "jsonl" { return try await JsonlStorage.open(directory: path.path, fileSystem: LocalExecutionEnv(cwd: path.path)) }
@@ -149,7 +148,7 @@ struct D6ResumeFixtureTests {
     @Test("tagged Node tool task files resume under Swift to equal records", .timeLimit(.minutes(2)),
           arguments: ["unoffered", "missing", "invalid", "blocked", "safe-replay", "unsafe-replay", "restart-limit", "afterRun-cutoff", "nested-restart"], ["sqlite", "jsonl"])
     func swiftResumesTaggedFile(scenario: String, backend: String) async throws {
-        let name = "\(scenario)-\(backend)", saved = try item(name)
+        let name = "\(scenario)-\(backend)", saved = try item(scenario)
         let root = try #require(saved["rootId"]).decode(ConversationID.self)
         let taskId = try #require(saved["ids"]?["taskId"]).decode(TaskID.self)
         let temporary = try sqliteTestDirectory()
@@ -171,7 +170,7 @@ struct D6ResumeFixtureTests {
     @Test("tagged Node resumes Swift written tool task files to equal records", .timeLimit(.minutes(2)),
           arguments: ["unoffered", "missing", "invalid", "blocked", "safe-replay", "unsafe-replay", "restart-limit", "afterRun-cutoff", "nested-restart"], ["sqlite", "jsonl"])
     func taggedNodeResumesSwiftFile(scenario: String, backend: String) async throws {
-        let name = "\(scenario)-\(backend)", saved = try item(name)
+        let name = "\(scenario)-\(backend)", saved = try item(scenario)
         let temporary = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: temporary) }
         let path = temporary.appendingPathComponent(backend == "sqlite" ? "swift.sqlite" : "swift")
@@ -259,7 +258,7 @@ struct D6ResumeFixtureTests {
         defer { try? handle.close() }
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        child.arguments = ["node", generator.path, "--v190", "--resume-swift", name, path.path]
+        child.arguments = ["node", generator.path, "--v1100", "--resume-swift", name, path.path]
         child.standardOutput = handle; child.standardError = handle
         try child.run(); child.waitUntilExit()
         let output = try String(contentsOf: log, encoding: .utf8)

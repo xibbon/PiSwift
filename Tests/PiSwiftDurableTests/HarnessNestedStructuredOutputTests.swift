@@ -100,6 +100,8 @@ private func nestedValues(_ tools: [ToolRegistration], names: [String] = ["value
         try #require(run.received.count == 2)
         #expect(run.received[0].structuredOutput == "a")
         #expect(run.received[1].structuredOutput == .null)
+        #expect(run.received[0].structured == nil)
+        #expect(run.received[1].structured == true)
         #expect(run.stored == run.received)
         for result in run.received {
             let value = try JSONValue(encoding: result)
@@ -114,6 +116,7 @@ private func nestedValues(_ tools: [ToolRegistration], names: [String] = ["value
         let run = try await nestedValues([nestedReturning(.init(output: [.text(.init(text: "3 things"))],
             structuredOutput: ["count": 3]), schema: nestedCountSchema)])
         #expect(run.received.first?.structuredOutput == ["count": 3])
+        #expect(run.received.first?.structured == true)
         #expect(run.received.first?.isError == false)
         #expect(run.entries.filter { $0.kind == "pi.tool-result" }.count == 1)
         #expect(run.entries.allSatisfy { $0.model?.allSatisfy { $0["structuredOutput"] == nil } ?? true })
@@ -128,6 +131,7 @@ private func nestedValues(_ tools: [ToolRegistration], names: [String] = ["value
         let result = try #require(run.received.first)
         #expect(result.isError)
         #expect(result.structuredOutput == (mode == "undeclared" ? .string("") : nil))
+        #expect(result.structured == (schema == nil ? nil : true))
         #expect(result.diagnostics.map(\.code) == ["invalid_structured_output"])
         let message = mode == "wrong" ? "does not match its schema: count:" :
             mode == "missing" ? "returned no structuredOutput" : "declares no structuredOutputSchema"
@@ -144,6 +148,7 @@ private func nestedValues(_ tools: [ToolRegistration], names: [String] = ["value
         #expect(run.received[1].isError)
         #expect(run.received[1].structuredOutput == nil)
         #expect(run.received[1].diagnostics.map(\.code) == ["tool_unavailable"])
+        #expect(run.received.allSatisfy { $0.structured == nil })
     }
 
     // :240, including thrown errors, an existing error diagnostic, and a supplied error value.
@@ -158,6 +163,7 @@ private func nestedValues(_ tools: [ToolRegistration], names: [String] = ["value
             nestedReturning("kept", .init(output: [.text(.init(text: "nope"))], structuredOutput: ["count": 0], isError: true), schema: nestedCountSchema)
         ], names: ["fails", "throws", "explained", "kept"])
         try #require(run.received.count == 4)
+        #expect(run.received.allSatisfy { $0.structured == true })
         #expect(run.received[0].diagnostics == [.init(severity: .error, message: "nope", code: "tool_error")])
         #expect(run.received[1].diagnostics == [.init(severity: .error, message: "permission denied", code: "tool_error")])
         #expect(run.received[2].diagnostics == [.init(severity: .error, message: "quota exceeded", code: "quota")])
@@ -181,6 +187,7 @@ private func nestedValues(_ tools: [ToolRegistration], names: [String] = ["value
         ], names: ["plain", "counter", "other"], hooks: hooks)
         try #require(run.received.count == 3)
         #expect(run.received[0].structuredOutput == "rewritten")
+        #expect(run.received.map(\.structured) == [nil, true, true])
         #expect(run.received[1].structuredOutput == ["count": 1])
         #expect(run.received[2].isError)
         #expect(run.received[2].diagnostics.map(\.code) == ["invalid_structured_output"])
@@ -210,6 +217,7 @@ private func nestedValues(_ tools: [ToolRegistration], names: [String] = ["value
         let results = received.withLock { $0 }
         try #require(results.count == 2)
         #expect(results[0].isError == false)
+        #expect(results.allSatisfy { $0.structured == true })
         #expect(results[0].structuredOutput == ["output": "ok", "truncated": false, "exitCode": 0])
         #expect(results[1].isError)
         #expect(results[1].structuredOutput == ["output": "bad", "truncated": false, "exitCode": 4])

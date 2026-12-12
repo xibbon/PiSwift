@@ -71,7 +71,8 @@ internal func executeTool(_ runtime: TaskRuntime, _ call: ToolHookCall, _ tool: 
         }
         guard case .result(let result) = returned else { throw TaskDefinitionError("Tool park was not handled") }
         let final = try await finalToolResult(runtime, call, tool, result, reporter, context)
-        try await settleTool(runtime, call, ending, result: final, durationMs: durationMs, context: context)
+        try await settleTool(runtime, call, ending, result: final,
+                             executed: (durationMs, tool.structuredOutputSchema != nil), context: context)
         for waiter in pending { waiter.resolve() }
     } catch {
         for waiter in pending { waiter.reject(error) }
@@ -98,10 +99,11 @@ private func parkTool(_ runtime: TaskRuntime, _ call: ToolHookCall, _ tool: Tool
             }
         }
     }
-    let parked = ToolTaskCheckpoint(phase: .parked, arguments: args,
-                                    replay: tool.replay ?? .unsafe, checkpoint: park.checkpoint)
     do {
-        try await runtime.commit({ tx, _ in
+        try await runtime.commit({ tx, current in
+            let input = try current.input.decode(ToolTaskInput.self)
+            let parked = ToolTaskCheckpoint(phase: .parked, arguments: args, replay: tool.replay ?? .unsafe,
+                                            checkpoint: park.checkpoint, tool: input.renamed(call))
             if let slot = try toolSlot(live: await tx.doc(LiveDoc, conversationId: runtime.conversationId), taskId: runtime.taskId) {
                 if let details = reported.details { try assignJSON(target: slot, key: "details", value: details) }
                 if !reported.diagnostics.isEmpty {

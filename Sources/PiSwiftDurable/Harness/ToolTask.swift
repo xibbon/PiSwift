@@ -1,6 +1,7 @@
 import Foundation
 import PiSwiftAI
 import PiSwiftChord
+import PiSwiftCodemodeDiscovery
 
 /// The saved call and context consumed by the built-in tool task.
 public enum ToolTaskInput: Codable, Sendable, Equatable {
@@ -9,7 +10,7 @@ public enum ToolTaskInput: Codable, Sendable, Equatable {
     /// A model call to a tool its request did not offer.
     case unofferedModel(assistant: EntryID, callId: String)
     /// A call made by a running tool, with a stable caller key.
-    case nested(parent: TaskID, parentCallId: String, key: String, call: ToolCall, progress: Bool? = nil)
+    case nested(parent: TaskID, parentCallId: String, key: String, call: ToolCall, progress: Bool? = nil, namespace: String? = nil)
 
     /// Creates a model-issued call.
     public init(assistant: EntryID, callId: String) { self = .model(assistant: assistant, callId: callId) }
@@ -27,7 +28,8 @@ public enum ToolTaskInput: Codable, Sendable, Equatable {
             let progress: Bool? = try recordOptional(object, "progress")
             guard progress != true else { throw TaskDefinitionError("Nested progress must be false or absent") }
             self = .nested(parent: try recordRequired(object, "parent"), parentCallId: try recordRequired(object, "parentCallId"),
-                key: try recordRequired(object, "key"), call: try nestedCallFromValue(recordRequired(object, "call")), progress: progress)
+                key: try recordRequired(object, "key"), call: try nestedCallFromValue(recordRequired(object, "call")), progress: progress,
+                namespace: try recordOptional(object, "namespace"))
         default: throw TaskDefinitionError("Invalid tool task input kind")
         }
     }
@@ -40,10 +42,11 @@ public enum ToolTaskInput: Codable, Sendable, Equatable {
         case .unofferedModel(let assistant, let callId):
             let object: JSONObject = ["kind": "model", "assistant": try JSONValue(encoding: assistant), "callId": .string(callId), "unoffered": true]
             try object.encode(to: encoder)
-        case .nested(let parent, let parentCallId, let key, let call, let progress):
+        case .nested(let parent, let parentCallId, let key, let call, let progress, let namespace):
             var object: JSONObject = ["kind": "nested", "parent": try JSONValue(encoding: parent),
                 "parentCallId": .string(parentCallId), "key": .string(key), "call": try nestedCallValue(call)]
             if progress == false { object["progress"] = false }
+            try recordSetOptional(&object, "namespace", namespace)
             try object.encode(to: encoder)
         }
     }
@@ -53,6 +56,16 @@ public enum ToolTaskInput: Codable, Sendable, Equatable {
     }
 }
 internal extension ToolTaskInput {
+    var pendingNamespace: String? {
+        guard case .nested(_, _, _, _, _, let namespace) = self else { return nil }
+        return namespace
+    }
+
+    func renamed(_ call: ToolHookCall) -> String? {
+        guard case .nested(_, _, _, let made, _, _) = self, !harnessNamesEqual(made.name, call.name) else { return nil }
+        return call.name
+    }
+
     var slotKind: FoundToolSlot.Kind {
         switch self {
         case .nested: return .nested
@@ -81,11 +94,24 @@ public struct ToolTaskCheckpoint: TaskCheckpoint {
     public var wake: WakeReason?
     /// Opaque tool state saved before a park or on resumed execution.
     public var checkpoint: JSONValue?
+    /// The registered name if a nested call used a different spelling.
+    public var tool: String?
     /// Selects the saved tool phase, prepared arguments, and replay policy.
     public init(phase: Phase, arguments: JSONObject? = nil, replay: ToolReplay? = nil,
-                wake: WakeReason? = nil, checkpoint: JSONValue? = nil) {
+                wake: WakeReason? = nil, checkpoint: JSONValue? = nil, tool: String? = nil) {
         self.phase = phase; self.arguments = arguments; self.replay = replay
-        self.wake = wake; self.checkpoint = checkpoint
+        self.wake = wake; self.checkpoint = checkpoint; self.tool = tool
+    }
+
+    /// A v4 tool can save JSON null as its opaque state. Keep it distinct from an absent field.
+    public init(from decoder: any Decoder) throws {
+        let object = try recordObject(decoder)
+        phase = try recordRequired(object, "phase")
+        arguments = try recordOptional(object, "arguments")
+        replay = try recordOptional(object, "replay")
+        wake = try recordOptional(object, "wake")
+        checkpoint = object["checkpoint"]
+        tool = try recordOptional(object, "tool")
     }
 }
 /// The tool result entry produced by a completed tool task.
@@ -114,8 +140,10 @@ public enum ToolTaskResult: Codable, Sendable, Equatable {
         }
     }
 }
-internal func updateNestedSlotArguments(_ found: FoundToolSlot, _ arguments: JSONObject) throws {
-    if case .nested = found.kind { try found.slot.set("arguments", .object(arguments)) }
+internal func updateNestedSlotArguments(_ found: FoundToolSlot, _ arguments: JSONObject, tool: String? = nil) throws {
+    guard case .nested = found.kind else { return }
+    try found.slot.set("arguments", .object(arguments))
+    if let tool { try found.slot.set("name", .string(tool)) }
 }
 internal func finishToolSlot(_ found: FoundToolSlot?, kind: FoundToolSlot.Kind,
                              entry: EntryID? = nil, summary: NestedToolSummary? = nil) throws {
@@ -130,13 +158,14 @@ internal func finishToolSlot(_ found: FoundToolSlot?, kind: FoundToolSlot.Kind,
 }
 /// The built-in tool definition installed in every registry.
 public let toolTask = try! TaskDefinition<ToolTaskInput, ToolTaskCheckpoint, ToolTaskResult, ToolHooks>(
-    name: "pi.tool", version: 4, initial: { _ in ToolTaskCheckpoint(phase: .call) },
+    name: "pi.tool", version: 5, initial: { _ in ToolTaskCheckpoint(phase: .call) },
     phase: { task, runtime, context in try await runToolTask(task, runtime, context) },
     abort: { task, runtime, context in
-        let call = try await readToolCall(runtime, task.input, context)
+        let made = try await readToolCall(runtime, task.input, context)
+        let call = resolvedCall(made, tool: task.checkpoint.phase == .call ? nil : task.checkpoint.tool, context: context)
         if task.checkpoint.phase == .parked ||
             (task.checkpoint.phase == .execute && task.checkpoint.wake != nil) {
-            let tool = try await resolveTool(runtime, task.input, call, context)
+            let tool = try? await resolveTool(runtime, task.input, call, context)
             if let tool, let args = task.checkpoint.arguments {
                 try await cancelTool(runtime, call, tool, args, checkpoint: task.checkpoint.checkpoint, context: context)
             } else {
@@ -154,7 +183,8 @@ public let toolTask = try! TaskDefinition<ToolTaskInput, ToolTaskCheckpoint, Too
     },
     migrate: { input, checkpoint, fromVersion in
         guard case .object(var object) = input else { throw TaskDefinitionError("Tool task input must be an object") }
-        // v1.6.0 tool.ts:161-167 tags only v1 input; v2 and v3 stay unchanged.
+        // Only v1 needs a model tag. Later additions are optional. v4 added parks,
+        // and v5 adds namespace to nested inputs and tool to saved intents and parks.
         if fromVersion == 1 { object["kind"] = "model" }
         return (try JSONValue.object(object).decode(ToolTaskInput.self), try checkpoint.decode(ToolTaskCheckpoint.self))
     }
@@ -162,7 +192,7 @@ public let toolTask = try! TaskDefinition<ToolTaskInput, ToolTaskCheckpoint, Too
 internal enum ToolEnding { case completed, failed(String), restartLimit(String), aborted }
 private func readToolCall(_ runtime: TaskRuntime, _ input: ToolTaskInput, _ context: ChordContext) async throws -> ToolHookCall {
     switch input {
-    case .nested(let parent, let parentCallId, _, let call, _):
+    case .nested(let parent, let parentCallId, _, let call, _, _):
         return ToolHookCall(call, parent: ToolHookParent(taskId: parent, callId: parentCallId))
     case .model(let assistant, let callId), .unofferedModel(let assistant, let callId):
         if let entry = try await runtime.entry(assistantEntry, id: assistant, context: context),
@@ -178,10 +208,52 @@ private func resolveTool(_ runtime: TaskRuntime, _ input: ToolTaskInput, _ call:
                          _ context: ChordContext) async throws -> ToolRegistration? {
     if case .unofferedModel = input { return nil }
     let agent = try await runtime.agent(context: context)
-    let choices: [ToolRegistration]
-    switch input { case .model, .unofferedModel: choices = agent.tools; case .nested: choices = agent.callable }
+    if let namespace = input.pendingNamespace {
+        return findToolNamed(toolsUnder(agent.callable, namespace), name: call.name, by: \.name)
+    }
+    let choices = input.slotKind == .model ? agent.tools : agent.callable
     return choices.first { harnessNamesEqual($0.name, call.name) }
 }
+
+func pendingNamespaces(_ extensions: [Extension]) -> [String] {
+    declaredNamespaces(extensions).compactMap { $0.pending == true ? $0.name : nil }
+}
+
+private func toolsUnder(_ tools: [ToolRegistration], _ namespace: String) -> [ToolRegistration] {
+    let prefix = (namespace + "__").utf16
+    return tools.filter { $0.name.utf16.starts(with: prefix) }
+}
+
+private func resolvedCall(_ made: ToolHookCall, tool: String?, context: ChordContext) -> ToolHookCall {
+    guard let tool, !harnessNamesEqual(tool, made.name) else { return made }
+    context.telemetry.setAttributes(["tool.name": .string(tool)])
+    var call = made
+    call.name = tool
+    return call
+}
+
+private enum MissingTool {
+    case wait(Double)
+    case unavailable(String)
+}
+
+private func missingTool(_ runtime: TaskRuntime, _ input: ToolTaskInput, _ name: String,
+                         _ context: ChordContext) async throws -> MissingTool {
+    let unavailable = "Tool \(name) is not available"
+    guard let namespace = input.pendingNamespace else { return .unavailable(unavailable) }
+    let agent = try await runtime.agent(context: context)
+    if pendingNamespaces(agent.extensions).contains(where: { harnessNamesEqual($0, namespace) }) {
+        let memo = try await runtime.memo("pi.tool.pendingUntil", value: .number(Double(runtime.now()) + 60_000), context: context)
+        guard let until = memo?.numberValue else { throw TaskDefinitionError("Invalid pi.tool.pendingUntil") }
+        if Double(try runtime.now()) < until { return .wait(until) }
+        return .unavailable("\(unavailable): \(namespace) is still connecting after a minute")
+    }
+    let tools = toolsUnder(agent.callable, namespace)
+    if tools.isEmpty { return .unavailable("\(unavailable): \(namespace) has no tools") }
+    let listed = tools.prefix(10).map(\.name).joined(separator: ", ") + (tools.count > 10 ? ", ..." : "")
+    return .unavailable("\(unavailable): \(namespace) has no such tool. Its tools: \(listed)")
+}
+
 private func checkedToolArguments(_ tool: ToolRegistration, _ call: ToolCall, _ value: JSONValue,
                                   preserveCallOrder: Bool = true) throws -> JSONObject {
     guard let object = try foundationJSON(from: value) as? [String: Any] else {
@@ -203,7 +275,8 @@ private func checkedToolArguments(_ tool: ToolRegistration, _ call: ToolCall, _ 
 }
 private func runToolTask(_ task: RunningTask<ToolTaskInput, ToolTaskCheckpoint>, _ runtime: TaskRuntime,
                          _ context: ChordContext) async throws {
-    let call = try await readToolCall(runtime, task.input, context)
+    let made = try await readToolCall(runtime, task.input, context)
+    let call = resolvedCall(made, tool: task.checkpoint.phase == .call ? nil : task.checkpoint.tool, context: context)
     if let restarts = task.record.storedRestarts, restarts >= runtime.settings.restartLimit {
         let count = restarts == 1 ? "once" : "\(Int(restarts)) times in a row"
         let message = "Tool \(call.name) was interrupted \(count); it is not run again"
@@ -224,10 +297,10 @@ private func runToolTask(_ task: RunningTask<ToolTaskInput, ToolTaskCheckpoint>,
             if let found = try findSlot(live: await tx.doc(LiveDoc, conversationId: runtime.conversationId), taskId: runtime.taskId) {
                 try found.slot.set("status", .string("running"))
                 for key in ["output", "droppedBytes", "droppedLines"] { try found.slot.remove(key) }
-                try updateNestedSlotArguments(found, args)
+                try updateNestedSlotArguments(found, args, tool: task.checkpoint.tool)
             }
             return .running(checkpoint: try JSONValue(encoding: ToolTaskCheckpoint(phase: .execute, arguments: args,
-                replay: tool.replay ?? .unsafe, wake: wake, checkpoint: task.checkpoint.checkpoint)))
+                replay: tool.replay ?? .unsafe, wake: wake, checkpoint: task.checkpoint.checkpoint, tool: task.checkpoint.tool)))
         }, context: context)
         return try await executeTool(runtime, call, tool, args, context, wake: wake, checkpoint: task.checkpoint.checkpoint)
     }
@@ -256,15 +329,26 @@ private func runToolTask(_ task: RunningTask<ToolTaskInput, ToolTaskCheckpoint>,
                                             hooks: true, context: context)
     }
     guard let tool else {
-        return try await rejectTool(runtime, task.input, call, tool: nil,
-            result: harnessToolError(code: "tool_unavailable", message: "Tool \(call.name) is not available"), context: context)
+        switch try await missingTool(runtime, task.input, made.name, context) {
+        case .wait(let until):
+            return try await parkAtGate(runtime, task.input, made, nil, .init(until: until),
+                                        gateEpoch: runtime.phase.registryEpoch, context: context)
+        case .unavailable(let message):
+            return try await rejectTool(runtime, task.input, made, tool: nil,
+                result: harnessToolError(code: "tool_unavailable", message: message), context: context)
+        }
     }
+    try await prepareTool(task.input, runtime, resolvedCall(made, tool: tool.name, context: context), tool, context)
+}
+
+private func prepareTool(_ input: ToolTaskInput, _ runtime: TaskRuntime, _ call: ToolHookCall,
+                         _ tool: ToolRegistration, _ context: ChordContext) async throws {
     var args: JSONObject
     do {
         let original = try durableJSON(fromFoundation: call.arguments.mapValues(\.value))
         args = try checkedToolArguments(tool, call.call, tool.prepareArguments?(original) ?? original)
     } catch {
-        return try await rejectTool(runtime, task.input, call, tool: tool,
+        return try await rejectTool(runtime, input, call, tool: tool,
             result: harnessToolError(code: "invalid_arguments", message: toolErrorText(error)), context: context)
     }
     var block: String?
@@ -287,28 +371,29 @@ private func runToolTask(_ task: RunningTask<ToolTaskInput, ToolTaskCheckpoint>,
         }
     }
     if let block {
-        return try await rejectTool(runtime, task.input, call, tool: tool,
+        return try await rejectTool(runtime, input, call, tool: tool,
             result: harnessToolError(code: "blocked", message: "Tool call blocked: \(block)"), context: context)
     }
     if let gateSleep {
-        return try await parkAtGate(runtime, task.input, call, tool, gateSleep, gateEpoch: gateEpoch, context: context)
+        return try await parkAtGate(runtime, input, call, tool, gateSleep, gateEpoch: gateEpoch, context: context)
     }
     do { args = try checkedToolArguments(tool, call.call, .object(args), preserveCallOrder: false) }
     catch {
-        return try await rejectTool(runtime, task.input, call, tool: tool,
+        return try await rejectTool(runtime, input, call, tool: tool,
             result: harnessToolError(code: "invalid_arguments", message: toolErrorText(error)), context: context)
     }
     let final = args
     try await runtime.commit({ tx, _ in
         if let found = try findSlot(live: await tx.doc(LiveDoc, conversationId: runtime.conversationId), taskId: runtime.taskId) {
             try found.slot.set("status", .string("running"))
-            try updateNestedSlotArguments(found, final)
+            try updateNestedSlotArguments(found, final, tool: input.renamed(call))
         }
         return nil
     }, context: context, persistence: .deferred()) // v1.5.2 D7 tool.ts:181-193
     // v1.5.2 D7 tool.ts:195-198 stores the execution intent before the tool runs.
     try await runtime.commit({ _, _ in
-        try toolTask.running(ToolTaskCheckpoint(phase: .execute, arguments: final, replay: tool.replay ?? .unsafe))
+        try toolTask.running(ToolTaskCheckpoint(phase: .execute, arguments: final, replay: tool.replay ?? .unsafe,
+                                                tool: input.renamed(call)))
     }, context: context)
     try await executeTool(runtime, call, tool, final, context)
 }
@@ -369,7 +454,7 @@ private func rejectTool(_ runtime: TaskRuntime, _ input: ToolTaskInput, _ call: 
 
 /// Save a gate sleep at the call phase so every wake checks the full gate chain.
 private func parkAtGate(_ runtime: TaskRuntime, _ input: ToolTaskInput, _ call: ToolHookCall,
-                        _ tool: ToolRegistration, _ gate: GateSleep, gateEpoch: UInt64,
+                        _ tool: ToolRegistration?, _ gate: GateSleep, gateEpoch: UInt64,
                         context: ChordContext) async throws {
     do {
         try await runtime.commit({ tx, _ in
@@ -403,14 +488,7 @@ private func settleToolFromSlot(_ runtime: TaskRuntime, _ input: ToolTaskInput, 
     }
     let final: ToolExecutionResult
     if hooks {
-        let tool: ToolRegistration?
-        if case .unofferedModel = input { tool = nil }
-        else {
-            let agent = try? await runtime.agent(context: context)
-            let choices: [ToolRegistration]
-            switch input { case .model, .unofferedModel: choices = agent?.tools ?? []; case .nested: choices = agent?.callable ?? [] }
-            tool = choices.first { harnessNamesEqual($0.name, call.name) }
-        }
+        let tool = try? await resolveTool(runtime, input, call, context)
         final = try await afterHarnessToolResult(runtime, input, call, tool: tool, result: result,
                                                  truncation: truncation, context: context)
     } else {
@@ -422,7 +500,8 @@ private func settleToolFromSlot(_ runtime: TaskRuntime, _ input: ToolTaskInput, 
 }
 
 internal func settleTool(_ runtime: TaskRuntime, _ call: ToolHookCall, _ ending: ToolEnding,
-                         result: ToolExecutionResult, durationMs measured: Int? = nil, context: ChordContext) async throws {
+                         result: ToolExecutionResult, executed: (measured: Int?, structured: Bool)? = nil,
+                         context: ChordContext) async throws {
     let children = try await runtime.ownedTasks(context: context).filter { $0.kind == "pi.tool" && $0.input["kind"] == "nested" }
     let madeNested = try await runtime.memo("pi.tool.madeNestedCalls", context: context) == true
     try await withThrowingTaskGroup(of: Void.self) { group in
@@ -434,15 +513,16 @@ internal func settleTool(_ runtime: TaskRuntime, _ call: ToolHookCall, _ ending:
         if let startedAt = current.startedAt {
             durationMs = Int(exactly: (Double(try runtime.now()) - startedAt).rounded())
         } else {
-            durationMs = measured
+            durationMs = executed?.measured
         }
         let live = try await tx.doc(LiveDoc, conversationId: runtime.conversationId)
         let found = try findSlot(live: live, taskId: runtime.taskId)
         let settled: ToolTaskResult
         let input = try current.input.decode(ToolTaskInput.self)
         switch input {
-        case .nested(let parent, _, let key, _, _):
+        case .nested(let parent, _, let key, _, _, _):
             let nested = NestedToolExecutionResult(taskId: runtime.taskId, structuredOutput: result.structuredOutput,
+                structured: executed?.structured == true ? true : nil,
                 isError: result.isError ?? false, details: result.details, diagnostics: result.diagnostics ?? [], usage: result.usage, durationMs: durationMs)
             if let usage = result.usage { try await recordUsage(tx: tx, conversationId: runtime.conversationId, bucket: .tools, key: call.name, usage: usage) }
             let state = try await tx.doc(NestedCallDoc, taskId: parent, key: key, seed: nil)
