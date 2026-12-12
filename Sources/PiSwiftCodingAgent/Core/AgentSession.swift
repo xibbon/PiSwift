@@ -3169,6 +3169,16 @@ public final class AgentSession: Sendable {
         try await task.value
     }
 
+    /// Continues the conversation from its current history without a new user message.
+    ///
+    /// The run keeps the prompt sections that an extension added to the run it continues. It clears
+    /// the forced prompt and the append of a `before_agent_start` hook, and that hook does not run again.
+    /// If the effective prompt changed since the last request, the first request carries a prompt patch.
+    ///
+    /// Throws `AgentSessionError.alreadyProcessingContinue` when the session cannot start a run: during
+    /// a run, a compaction, a branch summary, or the `agent_settled` event. `prompt()` waits for the
+    /// settled event; this method does not. Do not call it from an `agent_settled` handler: schedule
+    /// the call for after the handler returns.
     public func `continue`() async throws {
         guard reserveRun(.continuation) else {
             throw AgentSessionError.alreadyProcessingContinue
