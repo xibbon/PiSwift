@@ -352,6 +352,17 @@ private let providerModels_classifier_openrouter: [String: ClassifierModel] = [
         contextWindow: 65536,
         compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
     ),
+    "cloudflare/clef-2": ClassifierModel(
+        id: "cloudflare/clef-2",
+        name: "Cloudflare: Clef 2",
+        api: .typesafeSystemOne,
+        provider: "openrouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        input: [.text, .image],
+        cost: ModelCost(input: 0.24, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 65536,
+        compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
+    ),
     "cloudflare/clef-flash": ClassifierModel(
         id: "cloudflare/clef-flash",
         name: "Cloudflare: Clef Flash",
@@ -437,17 +448,6 @@ private let providerModels_classifier_openrouter: [String: ClassifierModel] = [
         baseUrl: "https://openrouter.ai/api/v1",
         input: [.text, .image],
         cost: ModelCost(input: 0.02, output: 0, cacheRead: 0, cacheWrite: 0),
-        contextWindow: 65536,
-        compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
-    ),
-    "liquid/d1.2-ultra": ClassifierModel(
-        id: "liquid/d1.2-ultra",
-        name: "LiquidAI: d1.2-ultra",
-        api: .typesafeSystemOne,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        input: [.text, .image],
-        cost: ModelCost(input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 65536,
         compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
     ),

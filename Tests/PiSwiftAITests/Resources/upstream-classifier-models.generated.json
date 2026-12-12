@@ -869,6 +869,29 @@
       "provider": "openrouter",
       "type": "classifier"
     },
+    "cloudflare/clef-2": {
+      "api": "typesafe-system-one",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "compat": {
+        "imageInput": "state-image-urls",
+        "sendImageOptInHeader": false
+      },
+      "contextWindow": 65536,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.24,
+        "output": 0
+      },
+      "id": "cloudflare/clef-2",
+      "input": [
+        "text",
+        "image"
+      ],
+      "name": "Cloudflare: Clef 2",
+      "provider": "openrouter",
+      "type": "classifier"
+    },
     "cloudflare/clef-flash": {
       "api": "typesafe-system-one",
       "baseUrl": "https://openrouter.ai/api/v1",
@@ -1049,29 +1072,6 @@
         "image"
       ],
       "name": "LiquidAI: d1.2",
-      "provider": "openrouter",
-      "type": "classifier"
-    },
-    "liquid/d1.2-ultra": {
-      "api": "typesafe-system-one",
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "compat": {
-        "imageInput": "state-image-urls",
-        "sendImageOptInHeader": false
-      },
-      "contextWindow": 65536,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 0.042,
-        "output": 0
-      },
-      "id": "liquid/d1.2-ultra",
-      "input": [
-        "text",
-        "image"
-      ],
-      "name": "LiquidAI: d1.2-ultra",
       "provider": "openrouter",
       "type": "classifier"
     },

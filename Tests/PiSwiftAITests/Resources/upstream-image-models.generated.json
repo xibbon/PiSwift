@@ -1066,39 +1066,6 @@
       "provider": "openrouter",
       "type": "image"
     },
-    "openai/gpt-5-image": {
-      "api": "openrouter-chat-images",
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "cost": {
-        "cacheRead": 1.25,
-        "cacheWrite": 0,
-        "imageOutput": 40,
-        "input": 10,
-        "output": 10
-      },
-      "id": "openai/gpt-5-image",
-      "input": [
-        "image",
-        "text"
-      ],
-      "inputLimits": {
-        "images": {
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        }
-      },
-      "name": "OpenAI: GPT-5 Image",
-      "output": [
-        "image",
-        "text"
-      ],
-      "provider": "openrouter",
-      "type": "image"
-    },
     "openai/gpt-5.4-image-2": {
       "api": "openrouter-chat-images",
       "baseUrl": "https://openrouter.ai/api/v1",

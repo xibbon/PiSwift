@@ -87,10 +87,14 @@ func catalog085Qwen38SendsXhighEffort(_ provider: String, _ id: String) async th
 
 // openai-completions-tool-choice.test.ts: Copilot completions with effort options send reasoning_effort.
 @Test("sends reasoning_effort for GitHub Copilot completions models with effort levels",
-      arguments: ["gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "kimi-k3"])
+      arguments: ["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"])
 func copilotCompletionsEffort(_ id: String) async throws {
     let model = try #require(getModel(provider: "github-copilot", modelId: id))
     #expect(model.compat?.supportsReasoningEffort == true)
+    if id == "gemini-4-carbon" {
+        let payload = try await catalog085Request(model, effort: .low)
+        #expect(payload["reasoning_effort"] as? String == "low")
+    }
     let payload = try await catalog085Request(model, effort: .high)
     #expect(payload["reasoning_effort"] as? String == "high")
 }

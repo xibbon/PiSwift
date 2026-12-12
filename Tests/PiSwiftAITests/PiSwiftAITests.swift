@@ -6513,8 +6513,8 @@ struct ApiRegistryTests {
     #expect(getProviders().count == 42)
     #expect(!getProviders().contains(.typesafe))
     #expect(getBuiltinProviders().contains(.typesafe))
-    #expect(allModels.count == 1663) // v1.9.0 hydration, excluding Radius
-    #expect(compared == 1663) // v1.9.0 hydration, excluding Radius
+    #expect(allModels.count == 1657) // v1.9.1 hydration, excluding Radius
+    #expect(compared == 1657) // v1.9.1 hydration, excluding Radius
     #expect(getProviders().contains(.googleAIUltra))
     #expect(getProviders().contains(.antLing))
     #expect(getProviders().contains(.nvidia))
@@ -6579,10 +6579,10 @@ struct ApiRegistryTests {
     let providers = getImageProviders()
     let models = getImageModels(provider: .openrouter)
     #expect(providers == [.openrouter])
-    #expect(models.count == 78) // 2026-12-09 hydration
-    #expect(compared == 78) // 2026-12-09 hydration
+    #expect(models.count == 77) // 2026-12-12 UTC hydration
+    #expect(compared == 77) // 2026-12-12 UTC hydration
     #expect(models.filter { $0.api == .openrouterImages }.count == 58)
-    #expect(models.filter { $0.api == .openrouterChatImages }.count == 20)
+    #expect(models.filter { $0.api == .openrouterChatImages }.count == 19)
 
     let model = getImageModel(provider: .openrouter, modelId: "google/gemini-3-pro-image-preview")
     #expect(model.api == .openrouterChatImages)
@@ -6636,7 +6636,7 @@ struct ApiRegistryTests {
             compared += 1
         }
     }
-    #expect(compared == 97) // 2026-12-09 hydration
+    #expect(compared == 97) // 2026-12-12 UTC hydration
     #expect(getClassifierModel(provider: "typesafe", modelId: "jev-latest")?.api == .typesafeSystemOne)
     #expect(getClassifierModel(provider: "cloudflare-workers-ai", modelId: "typesafe/jev")?.contextWindow == 32000)
 }

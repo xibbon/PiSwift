@@ -1,5 +1,5 @@
 {
-  "tag": "v1.9.0",
+  "tag": "v1.9.1",
   "source": "packages/coding-agent/src/core/model-resolver.ts",
   "entries": [
     [
@@ -28,7 +28,7 @@
     ],
     [
       "radius",
-      "balanced"
+      "deepseek-v4.1-flash"
     ],
     [
       "nvidia",

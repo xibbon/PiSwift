@@ -371,17 +371,6 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
         cost: ModelCost(input: 2.3, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: 7.6),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
-    "openai/gpt-5-image": ImageModel(
-        id: "openai/gpt-5-image",
-        name: "OpenAI: GPT-5 Image",
-        api: .openrouterChatImages,
-        provider: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        input: [.image, .text],
-        output: [.image, .text],
-        cost: ModelCost(input: 10, output: 10, cacheRead: 1.25, cacheWrite: 0, imageOutput: 40),
-        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
-    ),
     "openai/gpt-5.4-image-2": ImageModel(
         id: "openai/gpt-5.4-image-2",
         name: "OpenAI: GPT-5.4 Image 2",

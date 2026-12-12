@@ -22,7 +22,7 @@ import Testing
 }
 
 @Test func catalogV085ProviderCorrections() throws {
-    #expect(getModel(provider: "github-copilot", modelId: "claude-fable-5")?.api == .anthropicMessages)
+    #expect(getModel(provider: "github-copilot", modelId: "claude-fable-5.1")?.api == .anthropicMessages)
     let xai = getModels(provider: .xai)
     #expect(!xai.isEmpty)
     #expect(xai.allSatisfy { $0.api == .openAIResponses })

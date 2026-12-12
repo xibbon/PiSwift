@@ -7,8 +7,8 @@ private let identityACME = ClientAttribution(name: "acme", url: "https://acme.ex
 @Suite("Client identity")
 struct ClientIdentityTests {
     @Test func versionMatchesPortTarget() {
-        // v1.9.0 packages/ai/src/utils/version.ts:2
-        #expect(PI_AI_VERSION == "1.9.0")
+        // v1.9.1 packages/ai/src/utils/version.ts:2
+        #expect(PI_AI_VERSION == "1.9.1")
     }
 
     @Test func formatsUserAgents() {

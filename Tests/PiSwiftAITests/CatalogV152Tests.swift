@@ -89,7 +89,7 @@ struct CatalogV152Tests {
         #expect(try #require(getModel(provider: "azure", modelId: id)).contextWindow == 1_050_000)
     }
 
-    @Test("Copilot Claude supports strict tools", arguments: ["claude-fable-5", "claude-sonnet-4.6"])
+    @Test("Copilot Claude supports strict tools", arguments: ["claude-fable-5.1", "claude-sonnet-4.6"])
     func copilotClaudeStrictTools(_ id: String) throws {
         let model = try #require(getModel(provider: "github-copilot", modelId: id))
         #expect(model.compat?.supportsStrictTools == true)
