@@ -1,9 +1,11 @@
 import Foundation
 import Testing
+import PiSwiftAI
 @testable import PiSwiftCodingAgent
 
 #if canImport(JavaScriptCore)
 import JavaScriptCore
+import WebKit
 
 private enum ViewerTestError: Error {
     case javascript(String)
@@ -67,6 +69,71 @@ func exportHtmlV152UsesRecordedCostTotal() throws {
     #expect(abs(cost.forProperty("input").toDouble() - 0.5) < 0.000001)
     #expect(abs(cost.forProperty("output").toDouble() - 0.3) < 0.000001)
     #expect(abs(cost.forProperty("total").toDouble() - 1.4) < 0.000001)
+}
+
+@MainActor
+@Test("counts the usage /session counts besides assistant replies", .timeLimit(.minutes(1)))
+func exportHtmlCountsAllSessionUsage() async throws {
+    func usage(_ input: Int, _ output: Int, _ total: Double, cacheRead: Int, cacheWrite: Int) -> Usage {
+        Usage(input: input, output: output, cacheRead: cacheRead, cacheWrite: cacheWrite,
+              totalTokens: input + output + cacheRead + cacheWrite,
+              cost: UsageCost(input: total / 2, output: total / 2, total: total))
+    }
+
+    let fixture = createTestSession()
+    defer { fixture.cleanup() }
+    let manager = fixture.sessionManager
+    let assistantID = try manager.appendMessageChecked(.assistant(AssistantMessage(
+        content: [], api: .openAICompletions, provider: "example", model: "assistant-model",
+        usage: usage(1000, 100, 0.1, cacheRead: 10, cacheWrite: 20), stopReason: .stop)))
+    try manager.appendMessageChecked(.toolResult(ToolResultMessage(
+        toolCallId: "with-usage", toolName: "example-tool", content: [],
+        usage: usage(300, 30, 0.01, cacheRead: 20, cacheWrite: 30), isError: false)))
+    let usageID = manager.appendUsage("cache_warm", "example", "warming-model",
+                                      usage(2000, 10, 0.02, cacheRead: 30, cacheWrite: 40))
+    try manager.branch(assistantID)
+    manager.appendCompaction("Compaction with usage", assistantID, 5000,
+                             usage: usage(4000, 400, 0.05, cacheRead: 40, cacheWrite: 50))
+    manager.appendBranchSummary(usageID, "Branch summary with usage",
+                                usage: usage(500, 50, 0.004, cacheRead: 50, cacheWrite: 60))
+    manager.appendCompaction("Compaction without usage", assistantID, 5000)
+    try manager.appendMessageChecked(.toolResult(ToolResultMessage(
+        toolCallId: "without-usage", toolName: "example-tool", content: [], isError: false)))
+
+    let output = URL(fileURLWithPath: fixture.tempDir).appendingPathComponent("export.html")
+    _ = try await exportSessionToHtml(manager, nil, ExportOptions(outputPath: output.path, themeName: "dark"))
+    let html = try String(contentsOf: output, encoding: .utf8)
+    let start = try #require(html.range(of: #"<script id="session-data" type="application/json">"#))
+    let end = try #require(html.range(of: "</script>", range: start.upperBound..<html.endIndex))
+    let data = try #require(Data(base64Encoded: String(html[start.upperBound..<end.lowerBound])))
+    let context = try viewerAPI(viewerResource(), data: String(decoding: data, as: UTF8.self), at:
+        "      // INITIALIZATION", returning: "globalStats")
+
+    let libraryStats = fixture.session.getSessionStats()
+    let tokens = try viewerValue("viewerAPI.globalStats.tokens", in: context)
+    for (key, expected, libraryCount) in [
+        ("input", 7800, libraryStats.tokens.input),
+        ("output", 590, libraryStats.tokens.output),
+        ("cacheRead", 150, libraryStats.tokens.cacheRead),
+        ("cacheWrite", 200, libraryStats.tokens.cacheWrite),
+    ] {
+        let count = Int(tokens.forProperty(key).toInt32())
+        #expect(count == expected, Comment(rawValue: key))
+        #expect(count == libraryCount, Comment(rawValue: key))
+    }
+    let cost = try viewerValue("viewerAPI.globalStats.cost.total", in: context).toDouble()
+    #expect(abs(cost - 0.184) < 0.000001)
+    #expect(abs(cost - libraryStats.cost) < 0.000001)
+    let models = try viewerValue("viewerAPI.globalStats.models", in: context).toArray() as? [String]
+    #expect(models == ["example/assistant-model"])
+
+    let viewer = WKWebView()
+    viewer.loadFileURL(output, allowingReadAccessTo: output)
+    while viewer.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+    let header = try await viewer.evaluateJavaScript("document.querySelector('#header-container').textContent") as? String
+    #expect(header?.contains("↑7.8k ↓590 R150 W200") == true)
+    #expect(header?.contains("$0.184") == true)
+    #expect(header?.contains("1 assistant, 2 tool results, 2 compactions, 1 branch summaries") == true)
 }
 
 @Test("renders system message text the same way the model receives it")
