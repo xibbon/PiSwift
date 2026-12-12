@@ -32,6 +32,8 @@ func catalog085StrictGeneratorNewIndividualIDsSurviveHydration(_ id: String) thr
 func catalog085Qwen38EffortMap(_ provider: String, _ id: String) throws {
     let model = try #require(getModel(provider: provider, modelId: id))
     let map = try #require(model.thinkingLevelMap)
+    #expect(!map.keys.contains(.off))
+    #expect(getSupportedThinkingLevels(model).contains(.off))
     for level in [ModelThinkingLevel.minimal, .high, .max] {
         #expect(map.keys.contains(level))
         #expect((map[level] ?? nil) == nil)
@@ -72,6 +74,8 @@ func catalog085Qwen38SendsXhighEffort(_ provider: String, _ id: String) async th
 @Test(.timeLimit(.minutes(1))) func catalog085NewIndividualDeepSeekEffort() async throws {
     let model = try #require(getModel(provider: "qwen-token-plan-individual", modelId: "deepseek-v4-pro-0813"))
     let map = try #require(model.thinkingLevelMap)
+    #expect(!map.keys.contains(.off))
+    #expect(getSupportedThinkingLevels(model).contains(.off))
     for level in [ModelThinkingLevel.minimal, .medium, .xhigh] {
         #expect(map.keys.contains(level))
         #expect((map[level] ?? nil) == nil)
@@ -138,7 +142,6 @@ func catalog085XiaomiReplacesDeprecatedModels(_ name: String) throws {
 
 @Test func catalog085ZaiCodingPlanUsesMatchingAPICosts() throws {
     for (provider, id, cost) in [
-        ("zai", "glm-5.2", ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0)),
         ("zai-coding-cn", "glm-5.3-flash", ModelCost(input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0)),
         ("zai", "glm-5.4", ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0)),
         ("zai-coding-cn", "glm-5.4", ModelCost(input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0)),
@@ -150,7 +153,7 @@ func catalog085XiaomiReplacesDeprecatedModels(_ name: String) throws {
     }
 }
 
-@Test func catalog085ZaiCodingPlanWithoutAPICostStaysZero() throws {
-    let model = try #require(getModel(provider: "zai", modelId: "glm-5.2-highspeed"))
-    #expect(model.cost == ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0))
+@Test(arguments: ["glm-4.7", "glm-5-turbo", "glm-5.2", "glm-5.2-highspeed", "glm-5.3-highspeed"])
+func catalogV110ZaiOmitsRetiredModels(_ id: String) {
+    #expect(getModel(provider: "zai", modelId: id) == nil)
 }

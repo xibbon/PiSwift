@@ -55,6 +55,77 @@ private func a2Terminal(_ transformations: Any? = nil, status: String = "complet
     return ["type": type, "response": response]
 }
 
+private func initialResponsesPayload(
+    model: Model, reasoning: ThinkingLevel?, apiKey: String = "sk-test"
+) async throws -> [String: Any] {
+    let isCodex = model.api == .openAICodexResponses
+    let terminal = a2Terminal(type: isCodex ? "response.done" : "response.completed")
+    let fixture = A2ResponseFixture(body: try a2SSE([terminal]))
+    let result = try await completeSimple(
+        model: model,
+        context: Context(messages: [a2User("Hi")]),
+        options: SimpleStreamOptions(apiKey: isCodex ? try a2Token() : apiKey,
+            httpClient: fixture, transport: .sse, reasoning: reasoning, sessionId: "astra-session",
+            maxRetries: 0, azureBaseUrl: "https://example.invalid/openai/v1")
+    )
+    #expect(result.stopReason == .stop)
+    let requests = await fixture.captured()
+    #expect(requests.count == 1)
+    let data = try #require(requests.first)
+    return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+}
+
+@Test("sends max as the initial Codex reasoning effort", arguments: [
+    "gpt-5.6-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol",
+    "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
+])
+func codexInitialMaxReasoning(_ id: String) async throws {
+    let model = try #require(getModel(provider: "openai-codex", modelId: id))
+    let payload = try await initialResponsesPayload(model: model, reasoning: .max)
+    #expect((payload["reasoning"] as? [String: String]) == ["effort": "max", "summary": "auto"])
+    let input = try #require(payload["input"] as? [[String: Any]])
+    #expect(!input.contains { $0["type"] as? String == "configuration_update" })
+}
+
+@Test("sends the initial Astra reasoning effort", arguments: [
+    ("openai", ThinkingLevel.xhigh, "medium"),
+    ("azure", ThinkingLevel.high, "high"),
+    ("github-copilot", ThinkingLevel.max, "medium"),
+    ("openai-codex", ThinkingLevel.minimal, "low"),
+])
+func astraInitialResponsesReasoning(_ provider: String, _ requested: ThinkingLevel, _ effort: String) async throws {
+    let model = try #require(getModel(provider: provider, modelId: "gpt-6.3-astra"))
+    let payload = try await initialResponsesPayload(model: model, reasoning: requested)
+    #expect((payload["reasoning"] as? [String: String])?["effort"] == effort)
+    let input = try #require(payload["input"] as? [[String: Any]])
+    let updates = input.filter { $0["type"] as? String == "configuration_update" }
+    // The OpenAI Responses API keeps a fixed baseline when the row supports effort updates.
+    if provider == "openai" || provider == "github-copilot" {
+        #expect(updates.count == 1)
+        #expect(updates.first?["reasoning"] as? [String: String] == ["effort": requested.rawValue])
+    } else {
+        #expect(updates.isEmpty)
+    }
+}
+
+@Test func astraOpenAIChatGPTSignInSendsInitialEffortWithoutUpdate() async throws {
+    let model = try #require(getModel(provider: "openai", modelId: "gpt-6.3-astra"))
+    let payload = try await initialResponsesPayload(model: model, reasoning: .xhigh, apiKey: "chatgpt-access-token")
+    #expect((payload["reasoning"] as? [String: String])?["effort"] == "xhigh")
+    let input = try #require(payload["input"] as? [[String: Any]])
+    #expect(!input.contains { $0["type"] as? String == "configuration_update" })
+}
+
+@Test("omits Responses cache retention when PI_CACHE_RETENTION is unset",
+      .enabled(if: ProcessInfo.processInfo.environment["PI_CACHE_RETENTION"] == nil),
+      arguments: ["gpt-4o-mini", "gpt-6.3-astra"])
+func initialResponsesOmitsDefaultCacheRetention(_ id: String) async throws {
+    let model = try #require(getModel(provider: "openai", modelId: id))
+    let payload = try await initialResponsesPayload(model: model, reasoning: nil)
+    #expect(payload["prompt_cache_retention"] == nil)
+    #expect(payload["prompt_cache_options"] == nil)
+}
+
 private func a2CodexRun(_ messages: [Message], model: Model = a2Model(api: .openAICodexResponses),
                         prompt: String? = nil, effort: ThinkingLevel? = nil,
                         maxTokens: Int? = nil, events: [[String: Any]]? = nil, simpleOff: Bool = false)

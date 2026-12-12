@@ -306,6 +306,45 @@ private func expectStreamedReasoningReplay(_ deltas: [[String: Any]], expected: 
     #expect(payload["priority"] == nil)
 }
 
+private func qwenTokenPlanPayload(model: Model, reasoning: ThinkingLevel?) async throws -> [String: Any] {
+    let client = Completions085Client(frames: try completions085Frame([:], finish: "stop"))
+    let result = try await completeSimple(model: model,
+        context: Context(messages: [.user(UserMessage(content: .text("Hi")))]),
+        options: SimpleStreamOptions(apiKey: "test", httpClient: client, reasoning: reasoning, cacheRetention: .short))
+    #expect(result.stopReason == .stop)
+    let body = try #require(await client.lastRequest()?.httpBody)
+    return try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+}
+
+@Test("turns Qwen 3.8 thinking off", arguments: qwen38ThinkingProviders, qwen38ThinkingModels)
+func qwen38TurnsThinkingOff(_ provider: String, _ id: String) async throws {
+    let model = try #require(getModel(provider: provider, modelId: id))
+    #expect(clampThinkingLevel(model: model, requested: ModelThinkingLevel.off) == .off)
+    let payload = try await qwenTokenPlanPayload(model: model, reasoning: nil)
+    #expect(payload["enable_thinking"] as? Bool == false)
+    #expect(payload["reasoning_effort"] == nil)
+    #expect(payload["thinking_budget"] == nil)
+}
+
+@Test("caps toggle-only thinking with thinking_budget",
+      arguments: ["qwen3.6-flash", "qwen3.7-max", "qwen3.7-plus"])
+func qwenIndividualCapsToggleOnlyThinking(_ id: String) async throws {
+    let model = try #require(getModel(provider: "qwen-token-plan-individual", modelId: id))
+    #expect(model.compat?.thinkingTokenBudgetField == .thinkingBudget)
+    let payload = try await qwenTokenPlanPayload(model: model, reasoning: .medium)
+    #expect(payload["enable_thinking"] as? Bool == true)
+    #expect(payload["thinking_budget"] as? Int == 8192)
+    #expect(payload["reasoning_effort"] == nil)
+}
+
+@Test("omits thinking_budget with reasoning_effort", arguments: qwen38ThinkingProviders, qwen38ThinkingModels)
+func qwen38EffortOmitsThinkingBudget(_ provider: String, _ id: String) async throws {
+    let model = try #require(getModel(provider: provider, modelId: id))
+    let payload = try await qwenTokenPlanPayload(model: model, reasoning: .medium)
+    #expect(payload["reasoning_effort"] as? String == "medium")
+    #expect(payload["thinking_budget"] == nil)
+}
+
 @Test(.timeLimit(.minutes(1))) func completions085SupportsAllThinkingBudgetFields() async throws {
     for field in [ThinkingTokenBudgetField.thinkingTokenBudget, .thinkingBudget, .thinkingBudgetTokens] {
         var compat = OpenAICompat(thinkingFormat: .qwen)

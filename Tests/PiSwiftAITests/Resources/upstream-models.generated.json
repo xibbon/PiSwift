@@ -3178,6 +3178,53 @@
       },
       "type": "chat"
     },
+    "global.openai.gpt-6.3-astra": {
+      "api": "bedrock-converse-stream",
+      "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "compat": {
+        "supportsStrictMode": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.4,
+        "cacheWrite": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cacheRead": 0.8,
+            "cacheWrite": 20,
+            "input": 16,
+            "inputTokensAbove": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "id": "global.openai.gpt-6.3-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "maxPerMessage": 20,
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "maxTokens": 128000,
+      "name": "GPT-6.3 Astra (Global)",
+      "provider": "amazon-bedrock",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
     "global.xai.grok-4.6": {
       "api": "bedrock-converse-stream",
       "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
@@ -5237,6 +5284,53 @@
       },
       "type": "chat"
     },
+    "openai.gpt-6.3-astra": {
+      "api": "bedrock-converse-stream",
+      "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "compat": {
+        "supportsStrictMode": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.44,
+        "cacheWrite": 11,
+        "input": 8.8,
+        "output": 44,
+        "tiers": [
+          {
+            "cacheRead": 0.88,
+            "cacheWrite": 22,
+            "input": 17.6,
+            "inputTokensAbove": 272000,
+            "output": 66
+          }
+        ]
+      },
+      "id": "openai.gpt-6.3-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "maxPerMessage": 20,
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "maxTokens": 128000,
+      "name": "GPT-6.3 Astra",
+      "provider": "amazon-bedrock",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
     "openai.gpt-oss-120b": {
       "api": "bedrock-converse-stream",
       "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
@@ -7151,6 +7245,53 @@
       },
       "type": "chat"
     },
+    "us.openai.gpt-6.3-astra": {
+      "api": "bedrock-converse-stream",
+      "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "compat": {
+        "supportsStrictMode": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.44,
+        "cacheWrite": 11,
+        "input": 8.8,
+        "output": 44,
+        "tiers": [
+          {
+            "cacheRead": 0.88,
+            "cacheWrite": 22,
+            "input": 17.6,
+            "inputTokensAbove": 272000,
+            "output": 66
+          }
+        ]
+      },
+      "id": "us.openai.gpt-6.3-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "maxPerMessage": 20,
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "maxTokens": 128000,
+      "name": "GPT-6.3 Astra (US)",
+      "provider": "amazon-bedrock",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
     "us.writer.palmyra-x4-v1:0": {
       "api": "bedrock-converse-stream",
       "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
@@ -8756,154 +8897,6 @@
       "reasoning": false,
       "type": "chat"
     },
-    "gpt-5": {
-      "api": "azure-openai-responses",
-      "baseUrl": "",
-      "compat": {
-        "supportsOpenAIGrammarTools": true
-      },
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.125,
-        "cacheWrite": 0,
-        "input": 1.25,
-        "output": 10
-      },
-      "id": "gpt-5",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        }
-      },
-      "maxTokens": 128000,
-      "name": "GPT-5",
-      "provider": "azure",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "off": null
-      },
-      "type": "chat"
-    },
-    "gpt-5-mini": {
-      "api": "azure-openai-responses",
-      "baseUrl": "",
-      "compat": {
-        "supportsOpenAIGrammarTools": true
-      },
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.025,
-        "cacheWrite": 0,
-        "input": 0.25,
-        "output": 2
-      },
-      "id": "gpt-5-mini",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        }
-      },
-      "maxTokens": 128000,
-      "name": "GPT-5 Mini",
-      "provider": "azure",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "off": null
-      },
-      "type": "chat"
-    },
-    "gpt-5-nano": {
-      "api": "azure-openai-responses",
-      "baseUrl": "",
-      "compat": {
-        "supportsOpenAIGrammarTools": true
-      },
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.005,
-        "cacheWrite": 0,
-        "input": 0.05,
-        "output": 0.4
-      },
-      "id": "gpt-5-nano",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        }
-      },
-      "maxTokens": 128000,
-      "name": "GPT-5 Nano",
-      "provider": "azure",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "off": null
-      },
-      "type": "chat"
-    },
-    "gpt-5-pro": {
-      "api": "azure-openai-responses",
-      "baseUrl": "",
-      "compat": {
-        "supportsOpenAIGrammarTools": true
-      },
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 15,
-        "output": 120
-      },
-      "id": "gpt-5-pro",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        }
-      },
-      "maxTokens": 128000,
-      "name": "GPT-5 Pro",
-      "provider": "azure",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "off": null
-      },
-      "type": "chat"
-    },
     "gpt-5.1": {
       "api": "azure-openai-responses",
       "baseUrl": "",
@@ -9702,6 +9695,53 @@
       },
       "type": "chat"
     },
+    "gpt-6-luna-healthcare": {
+      "api": "azure-openai-responses",
+      "baseUrl": "",
+      "compat": {
+        "supportsOpenAIGrammarTools": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125,
+        "input": 0.1,
+        "output": 0.5,
+        "tiers": [
+          {
+            "cacheRead": 0.02,
+            "cacheWrite": 0.25,
+            "input": 0.2,
+            "inputTokensAbove": 272000,
+            "output": 0.75
+          }
+        ]
+      },
+      "id": "gpt-6-luna-healthcare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "maxTokens": 128000,
+      "name": "GPT-6 Luna Healthcare",
+      "provider": "azure",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "max": "max",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
     "gpt-6-sol": {
       "api": "azure-openai-responses",
       "baseUrl": "",
@@ -9901,6 +9941,53 @@
         "medium": "medium",
         "minimal": null,
         "off": "none",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6.1-terra-healthcare": {
+      "api": "azure-openai-responses",
+      "baseUrl": "",
+      "compat": {
+        "supportsOpenAIGrammarTools": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.05,
+        "cacheWrite": 1.25,
+        "input": 1,
+        "output": 5,
+        "tiers": [
+          {
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5,
+            "input": 2,
+            "inputTokensAbove": 272000,
+            "output": 7.5
+          }
+        ]
+      },
+      "id": "gpt-6.1-terra-healthcare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "maxTokens": 128000,
+      "name": "GPT-6.1 Terra Healthcare",
+      "provider": "azure",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "max": "max",
         "xhigh": "xhigh"
       },
       "type": "chat"
@@ -10109,7 +10196,7 @@
       "compat": {
         "supportsOpenAIGrammarTools": true
       },
-      "contextWindow": 1050000,
+      "contextWindow": 272000,
       "cost": {
         "cacheRead": 0.4,
         "cacheWrite": 10,
@@ -10142,6 +10229,58 @@
       },
       "maxTokens": 128000,
       "name": "GPT-6.3 Astra",
+      "provider": "azure",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6.3-astra-healthcare": {
+      "api": "azure-openai-responses",
+      "baseUrl": "",
+      "compat": {
+        "supportsOpenAIGrammarTools": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.4,
+        "cacheWrite": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cacheRead": 0.8,
+            "cacheWrite": 20,
+            "input": 16,
+            "inputTokensAbove": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "id": "gpt-6.3-astra-healthcare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "maxTokens": 128000,
+      "name": "GPT-6.3 Astra Healthcare",
       "provider": "azure",
       "reasoning": true,
       "thinkingLevelMap": {
@@ -10217,68 +10356,6 @@
       },
       "maxTokens": 128000,
       "name": "Daybreak Red",
-      "provider": "azure",
-      "reasoning": true,
-      "type": "chat"
-    },
-    "o3": {
-      "api": "azure-openai-responses",
-      "baseUrl": "",
-      "contextWindow": 200000,
-      "cost": {
-        "cacheRead": 0.5,
-        "cacheWrite": 0,
-        "input": 2,
-        "output": 8
-      },
-      "id": "o3",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        }
-      },
-      "maxTokens": 100000,
-      "name": "o3",
-      "provider": "azure",
-      "reasoning": true,
-      "type": "chat"
-    },
-    "o3-pro": {
-      "api": "azure-openai-responses",
-      "baseUrl": "",
-      "contextWindow": 200000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 20,
-        "output": 80
-      },
-      "id": "o3-pro",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        }
-      },
-      "maxTokens": 100000,
-      "name": "o3-pro",
       "provider": "azure",
       "reasoning": true,
       "type": "chat"
@@ -10459,7 +10536,7 @@
           }
         }
       },
-      "maxTokens": 1048576,
+      "maxTokens": 131072,
       "name": "Muse Spark Open",
       "provider": "baseten",
       "reasoning": true,
@@ -10509,7 +10586,7 @@
           }
         }
       },
-      "maxTokens": 262144,
+      "maxTokens": 131072,
       "name": "Kimi K3",
       "provider": "baseten",
       "reasoning": true,
@@ -10559,7 +10636,7 @@
           }
         }
       },
-      "maxTokens": 1048576,
+      "maxTokens": 131072,
       "name": "Kimi K3.1 Pro",
       "provider": "baseten",
       "reasoning": true,
@@ -10736,7 +10813,7 @@
       "input": [
         "text"
       ],
-      "maxTokens": 262144,
+      "maxTokens": 131072,
       "name": "GLM 5.2",
       "provider": "baseten",
       "reasoning": true,
@@ -10786,7 +10863,7 @@
           }
         }
       },
-      "maxTokens": 262144,
+      "maxTokens": 131072,
       "name": "GLM 5.3",
       "provider": "baseten",
       "reasoning": true,
@@ -10836,7 +10913,7 @@
           }
         }
       },
-      "maxTokens": 262144,
+      "maxTokens": 131072,
       "name": "GLM 5.3 Fast",
       "provider": "baseten",
       "reasoning": true,
@@ -10936,7 +11013,7 @@
           }
         }
       },
-      "maxTokens": 262144,
+      "maxTokens": 131072,
       "name": "GLM 5.4",
       "provider": "baseten",
       "reasoning": true,
@@ -17961,6 +18038,68 @@
       },
       "type": "chat"
     },
+    "gpt-6.3-astra": {
+      "api": "openai-responses",
+      "baseUrl": "https://api.individual.githubcopilot.com",
+      "compat": {
+        "supportsAdditionalTools": true,
+        "supportsMidConvoEffort": true,
+        "supportsMidConvoSystemMessages": true,
+        "supportsOpenAIGrammarTools": true,
+        "supportsStrictMode": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.4,
+        "cacheWrite": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cacheRead": 0.8,
+            "cacheWrite": 20,
+            "input": 16,
+            "inputTokensAbove": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "headers": {
+        "Copilot-Integration-Id": "vscode-chat",
+        "Editor-Plugin-Version": "copilot-chat/0.35.0",
+        "Editor-Version": "vscode/1.107.0",
+        "User-Agent": "GitHubCopilotChat/0.35.0"
+      },
+      "id": "gpt-6.3-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "maxTokens": 128000,
+      "name": "GPT-6.3 Astra",
+      "provider": "github-copilot",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
     "grok-4.5": {
       "api": "openai-responses",
       "baseUrl": "https://api.individual.githubcopilot.com",
@@ -20116,10 +20255,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.03,
+        "cacheRead": 0.025038,
         "cacheWrite": 0,
-        "input": 0.8,
-        "output": 2.5
+        "input": 0.78,
+        "output": 2.34
       },
       "id": "Amazon-FMR/Ergo",
       "input": [
@@ -20358,10 +20497,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.23,
+        "cacheRead": 0.2,
         "cacheWrite": 0,
-        "input": 0.45137,
-        "output": 1.5368
+        "input": 0.89,
+        "output": 1.5069
       },
       "id": "deepseek-ai/DeepSeek-V4-Pro",
       "input": [
@@ -20465,10 +20604,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.0013,
+        "cacheRead": 0.006,
         "cacheWrite": 0,
-        "input": 0.026,
-        "output": 0.26
+        "input": 0.08,
+        "output": 0.1
       },
       "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
       "input": [
@@ -21082,10 +21221,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.04,
+        "cacheRead": 0.03,
         "cacheWrite": 0,
-        "input": 0.05,
-        "output": 0.12
+        "input": 0.12,
+        "output": 0.5
       },
       "id": "MiniMaxAI/MiniMax-M3.1-Flash",
       "input": [
@@ -22107,10 +22246,10 @@
       },
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.099,
+        "cacheRead": 0.035,
         "cacheWrite": 0,
-        "input": 0.11,
-        "output": 0.824
+        "input": 0.1,
+        "output": 0.89
       },
       "id": "Qwen/Qwen3.6-35B-A3B",
       "input": [
@@ -22701,10 +22840,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.0028,
+        "cacheRead": 0.04,
         "cacheWrite": 0,
-        "input": 0.14,
-        "output": 0.28
+        "input": 0.3,
+        "output": 0.27
       },
       "id": "XiaomiMiMo/MiMo-V2.6-Flash-RL",
       "input": [
@@ -25951,190 +26090,6 @@
       "reasoning": false,
       "type": "chat"
     },
-    "gpt-5": {
-      "api": "openai-responses",
-      "baseUrl": "https://api.openai.com/v1",
-      "compat": {
-        "supportsOpenAIGrammarTools": true,
-        "supportsStrictMode": true
-      },
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.125,
-        "cacheWrite": 0,
-        "input": 1.25,
-        "output": 10
-      },
-      "id": "gpt-5",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "maxPerRequest": 1500,
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        },
-        "maxRequestBytes": 536870912
-      },
-      "maxTokens": 128000,
-      "name": "GPT-5",
-      "provider": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": "minimal",
-        "off": null,
-        "xhigh": null
-      },
-      "type": "chat"
-    },
-    "gpt-5-mini": {
-      "api": "openai-responses",
-      "baseUrl": "https://api.openai.com/v1",
-      "compat": {
-        "supportsOpenAIGrammarTools": true,
-        "supportsStrictMode": true
-      },
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.025,
-        "cacheWrite": 0,
-        "input": 0.25,
-        "output": 2
-      },
-      "id": "gpt-5-mini",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "maxPerRequest": 1500,
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        },
-        "maxRequestBytes": 536870912
-      },
-      "maxTokens": 128000,
-      "name": "GPT-5 Mini",
-      "provider": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": "minimal",
-        "off": null,
-        "xhigh": null
-      },
-      "type": "chat"
-    },
-    "gpt-5-nano": {
-      "api": "openai-responses",
-      "baseUrl": "https://api.openai.com/v1",
-      "compat": {
-        "supportsOpenAIGrammarTools": true,
-        "supportsStrictMode": true
-      },
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.005,
-        "cacheWrite": 0,
-        "input": 0.05,
-        "output": 0.4
-      },
-      "id": "gpt-5-nano",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "maxPerRequest": 1500,
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        },
-        "maxRequestBytes": 536870912
-      },
-      "maxTokens": 128000,
-      "name": "GPT-5 Nano",
-      "provider": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": "minimal",
-        "off": null,
-        "xhigh": null
-      },
-      "type": "chat"
-    },
-    "gpt-5-pro": {
-      "api": "openai-responses",
-      "baseUrl": "https://api.openai.com/v1",
-      "compat": {
-        "supportsOpenAIGrammarTools": true,
-        "supportsStrictMode": true
-      },
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 15,
-        "output": 120
-      },
-      "id": "gpt-5-pro",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "maxPerRequest": 1500,
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        },
-        "maxRequestBytes": 536870912
-      },
-      "maxTokens": 128000,
-      "name": "GPT-5 Pro",
-      "provider": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": null,
-        "max": null,
-        "medium": null,
-        "minimal": null,
-        "off": null,
-        "xhigh": null
-      },
-      "type": "chat"
-    },
     "gpt-5.1": {
       "api": "openai-responses",
       "baseUrl": "https://api.openai.com/v1",
@@ -27090,6 +27045,62 @@
       },
       "type": "chat"
     },
+    "gpt-6-luna-healthcare": {
+      "api": "openai-responses",
+      "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsExplicitPromptCacheMode": true,
+        "supportsOpenAIGrammarTools": true,
+        "supportsStrictMode": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125,
+        "input": 0.1,
+        "output": 0.5,
+        "tiers": [
+          {
+            "cacheRead": 0.02,
+            "cacheWrite": 0.25,
+            "input": 0.2,
+            "inputTokensAbove": 272000,
+            "output": 0.75
+          }
+        ]
+      },
+      "id": "gpt-6-luna-healthcare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "maxPerRequest": 1500,
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        },
+        "maxRequestBytes": 536870912
+      },
+      "maxTokens": 128000,
+      "name": "GPT-6 Luna Healthcare",
+      "provider": "openai",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
     "gpt-6-sol": {
       "api": "openai-responses",
       "baseUrl": "https://api.openai.com/v1",
@@ -27312,6 +27323,62 @@
       },
       "maxTokens": 128000,
       "name": "GPT-6.1 Terra",
+      "provider": "openai",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6.1-terra-healthcare": {
+      "api": "openai-responses",
+      "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsExplicitPromptCacheMode": true,
+        "supportsOpenAIGrammarTools": true,
+        "supportsStrictMode": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.05,
+        "cacheWrite": 1.25,
+        "input": 1,
+        "output": 5,
+        "tiers": [
+          {
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5,
+            "input": 2,
+            "inputTokensAbove": 272000,
+            "output": 7.5
+          }
+        ]
+      },
+      "id": "gpt-6.1-terra-healthcare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "maxPerRequest": 1500,
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        },
+        "maxRequestBytes": 536870912
+      },
+      "maxTokens": 128000,
+      "name": "GPT-6.1 Terra Healthcare",
       "provider": "openai",
       "reasoning": true,
       "thinkingLevelMap": {
@@ -27561,11 +27628,15 @@
       "api": "openai-responses",
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
+        "supportsAdditionalTools": true,
         "supportsExplicitPromptCacheMode": true,
+        "supportsMidConvoEffort": true,
+        "supportsMidConvoSystemMessages": true,
         "supportsOpenAIGrammarTools": true,
-        "supportsStrictMode": true
+        "supportsStrictMode": true,
+        "supportsToolSearch": true
       },
-      "contextWindow": 1050000,
+      "contextWindow": 272000,
       "cost": {
         "cacheRead": 0.4,
         "cacheWrite": 10,
@@ -27600,6 +27671,62 @@
       },
       "maxTokens": 128000,
       "name": "GPT-6.3 Astra",
+      "provider": "openai",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6.3-astra-healthcare": {
+      "api": "openai-responses",
+      "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsExplicitPromptCacheMode": true,
+        "supportsOpenAIGrammarTools": true,
+        "supportsStrictMode": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.4,
+        "cacheWrite": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cacheRead": 0.8,
+            "cacheWrite": 20,
+            "input": 16,
+            "inputTokensAbove": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "id": "gpt-6.3-astra-healthcare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "maxPerRequest": 1500,
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        },
+        "maxRequestBytes": 536870912
+      },
+      "maxTokens": 128000,
+      "name": "GPT-6.3 Astra Healthcare",
       "provider": "openai",
       "reasoning": true,
       "thinkingLevelMap": {
@@ -27711,96 +27838,6 @@
         "minimal": null,
         "off": "none",
         "xhigh": "xhigh"
-      },
-      "type": "chat"
-    },
-    "o3": {
-      "api": "openai-responses",
-      "baseUrl": "https://api.openai.com/v1",
-      "compat": {
-        "supportsStrictMode": true
-      },
-      "contextWindow": 200000,
-      "cost": {
-        "cacheRead": 0.5,
-        "cacheWrite": 0,
-        "input": 2,
-        "output": 8
-      },
-      "id": "o3",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "maxPerRequest": 1500,
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        },
-        "maxRequestBytes": 536870912
-      },
-      "maxTokens": 100000,
-      "name": "o3",
-      "provider": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": null,
-        "off": null,
-        "xhigh": null
-      },
-      "type": "chat"
-    },
-    "o3-pro": {
-      "api": "openai-responses",
-      "baseUrl": "https://api.openai.com/v1",
-      "compat": {
-        "supportsStrictMode": true
-      },
-      "contextWindow": 200000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 20,
-        "output": 80
-      },
-      "id": "o3-pro",
-      "input": [
-        "text",
-        "image"
-      ],
-      "inputLimits": {
-        "images": {
-          "maxPerRequest": 1500,
-          "resize": {
-            "jpegQuality": 80,
-            "maxBytes": 4718592,
-            "maxHeight": 2000,
-            "maxWidth": 2000
-          }
-        },
-        "maxRequestBytes": 536870912
-      },
-      "maxTokens": 100000,
-      "name": "o3-pro",
-      "provider": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": null,
-        "off": null,
-        "xhigh": null
       },
       "type": "chat"
     }
@@ -28338,6 +28375,62 @@
       },
       "maxTokens": 128000,
       "name": "GPT-6.2 Sol",
+      "provider": "openai-codex",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": "low",
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6.3-astra": {
+      "api": "openai-codex-responses",
+      "baseUrl": "https://chatgpt.com/backend-api",
+      "compat": {
+        "supportsAdditionalTools": true,
+        "supportsMidConvoEffort": true,
+        "supportsMidConvoSystemMessages": true,
+        "supportsOpenAIGrammarTools": true,
+        "supportsToolSearch": true
+      },
+      "contextWindow": 272000,
+      "cost": {
+        "cacheRead": 0.4,
+        "cacheWrite": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cacheRead": 0.8,
+            "cacheWrite": 20,
+            "input": 16,
+            "inputTokensAbove": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "id": "gpt-6.3-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "maxTokens": 128000,
+      "name": "GPT-6.3 Astra",
       "provider": "openai-codex",
       "reasoning": true,
       "thinkingLevelMap": {
@@ -30828,6 +30921,8 @@
       "baseUrl": "https://opencode.ai/inference/openai/v1",
       "compat": {
         "sessionAffinityFormat": "openai-nosession",
+        "supportsAdditionalTools": true,
+        "supportsMidConvoSystemMessages": true,
         "supportsOpenAIGrammarTools": true
       },
       "contextWindow": 1050000,
@@ -31881,40 +31976,6 @@
         "medium": "medium",
         "minimal": null,
         "off": "none",
-        "xhigh": "xhigh"
-      },
-      "type": "chat"
-    },
-    "seaglass-alpha-free": {
-      "api": "openai-completions",
-      "baseUrl": "https://opencode.ai/inference/openai/v1",
-      "compat": {
-        "maxTokensField": "max_tokens",
-        "supportsStore": false,
-        "supportsStrictMode": true
-      },
-      "contextWindow": 1048576,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 0,
-        "output": 0
-      },
-      "id": "seaglass-alpha-free",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 131072,
-      "name": "Seaglass Alpha Free",
-      "provider": "opencode",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": "max",
-        "medium": "medium",
-        "minimal": "minimal",
-        "off": null,
         "xhigh": "xhigh"
       },
       "type": "chat"
@@ -34597,10 +34658,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.025627,
+        "cacheRead": 0.021356,
         "cacheWrite": 0,
-        "input": 0.765,
-        "output": 2.385
+        "input": 0.6375,
+        "output": 1.9875
       },
       "id": "amazon/ergo-1.0:tee",
       "input": [
@@ -36936,10 +36997,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.24,
+        "cacheRead": 0.2,
         "cacheWrite": 0,
-        "input": 0.37025,
-        "output": 1.5791
+        "input": 0.89,
+        "output": 1.5069
       },
       "id": "deepseek/deepseek-v4-pro",
       "input": [
@@ -37006,10 +37067,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.018,
+        "cacheRead": 0.02,
         "cacheWrite": 0,
-        "input": 0.05,
-        "output": 0.48
+        "input": 0.15,
+        "output": 0.2
       },
       "id": "deepseek/deepseek-v4.1-flash",
       "input": [
@@ -37052,10 +37113,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.0025,
+        "cacheRead": 0.003,
         "cacheWrite": 0,
-        "input": 0.045,
-        "output": 0.25
+        "input": 0.15,
+        "output": 0.6
       },
       "id": "deepseek/deepseek-v4.1-flash-1017",
       "input": [
@@ -37072,7 +37133,7 @@
           }
         }
       },
-      "maxTokens": 943718,
+      "maxTokens": 393216,
       "name": "DeepSeek: DeepSeek V4.1 Flash 1017",
       "provider": "openrouter",
       "reasoning": true,
@@ -40166,10 +40227,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.015,
+        "cacheRead": 0.0075,
         "cacheWrite": 0,
-        "input": 0.15,
-        "output": 0.6
+        "input": 0.075,
+        "output": 0.3
       },
       "id": "minimax/minimax-m3.1-flash",
       "input": [
@@ -40981,10 +41042,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.182,
+        "cacheRead": 0.15,
         "cacheWrite": 0,
-        "input": 0.192,
-        "output": 15.9
+        "input": 1.5,
+        "output": 7.5
       },
       "id": "moonshotai/kimi-k3",
       "input": [
@@ -43496,17 +43557,17 @@
       },
       "contextWindow": 1050000,
       "cost": {
-        "cacheRead": 0.55,
-        "cacheWrite": 6.875,
-        "input": 5.5,
-        "output": 33,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25,
+        "input": 5,
+        "output": 30,
         "tiers": [
           {
-            "cacheRead": 1.1,
-            "cacheWrite": 13.75,
-            "input": 11,
+            "cacheRead": 1,
+            "cacheWrite": 12.5,
+            "input": 10,
             "inputTokensAbove": 272000,
-            "output": 49.5
+            "output": 45
           }
         ]
       },
@@ -45443,6 +45504,7 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "compat": {
         "sendSessionAffinityHeaders": true,
+        "supportsMidConvoSystemMessages": true,
         "supportsStrictMode": true,
         "thinkingFormat": "openrouter"
       },
@@ -46784,10 +46846,10 @@
       },
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.075,
+        "cacheRead": 0.0765,
         "cacheWrite": 0,
-        "input": 0.083,
-        "output": 0.122
+        "input": 0.085,
+        "output": 0.125
       },
       "id": "qwen/qwen3.5-9b",
       "input": [
@@ -47018,10 +47080,10 @@
       },
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.105,
+        "cacheRead": 0.108,
         "cacheWrite": 0,
-        "input": 0.116,
-        "output": 0.872
+        "input": 0.12,
+        "output": 0.9
       },
       "id": "qwen/qwen3.6-35b-a3b",
       "input": [
@@ -47336,10 +47398,10 @@
       },
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.018,
+        "cacheRead": 0.059,
         "cacheWrite": 0,
-        "input": 0.04,
-        "output": 1.35
+        "input": 0.06,
+        "output": 1.96
       },
       "id": "qwen/qwen3.8-27b",
       "input": [
@@ -47356,7 +47418,7 @@
           }
         }
       },
-      "maxTokens": 65536,
+      "maxTokens": 235929,
       "name": "Qwen: Qwen3.8 27B",
       "provider": "openrouter",
       "reasoning": true,
@@ -47723,10 +47785,10 @@
       },
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.002925,
+        "cacheRead": 0.00145,
         "cacheWrite": 0,
-        "input": 0.039,
-        "output": 0.29
+        "input": 0.029,
+        "output": 0.175
       },
       "id": "qwen/qwen4-35b-a3b:tee",
       "input": [
@@ -50111,7 +50173,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -50146,7 +50207,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -50181,7 +50241,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -50227,7 +50286,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -50273,7 +50331,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -50543,7 +50600,6 @@
         "max": "max",
         "medium": "medium",
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -50555,7 +50611,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -50592,7 +50649,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -50629,7 +50687,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -50655,7 +50714,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -50726,7 +50786,6 @@
         "max": null,
         "medium": "medium",
         "minimal": null,
-        "off": null,
         "xhigh": "xhigh"
       },
       "type": "chat"
@@ -50772,7 +50831,6 @@
         "max": null,
         "medium": "medium",
         "minimal": null,
-        "off": null,
         "xhigh": "xhigh"
       },
       "type": "chat"
@@ -50855,7 +50913,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -50890,7 +50947,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -50925,7 +50981,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -50971,7 +51026,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -51017,7 +51071,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -51287,7 +51340,6 @@
         "max": "max",
         "medium": "medium",
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -51299,7 +51351,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -51336,7 +51389,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -51373,7 +51427,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -51399,7 +51454,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -51470,7 +51526,6 @@
         "max": null,
         "medium": "medium",
         "minimal": null,
-        "off": null,
         "xhigh": "xhigh"
       },
       "type": "chat"
@@ -51516,7 +51571,6 @@
         "max": null,
         "medium": "medium",
         "minimal": null,
-        "off": null,
         "xhigh": "xhigh"
       },
       "type": "chat"
@@ -51599,7 +51653,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -51634,7 +51687,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -51669,7 +51721,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -51715,7 +51766,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -51761,7 +51811,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -51843,7 +51892,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -51880,7 +51930,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -51906,7 +51957,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -51977,7 +52029,6 @@
         "max": null,
         "medium": "medium",
         "minimal": null,
-        "off": null,
         "xhigh": "xhigh"
       },
       "type": "chat"
@@ -52023,7 +52074,6 @@
         "max": null,
         "medium": "medium",
         "minimal": null,
-        "off": null,
         "xhigh": "xhigh"
       },
       "type": "chat"
@@ -52106,7 +52156,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -52141,7 +52190,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -52176,7 +52224,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -52222,7 +52269,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -52268,7 +52314,6 @@
         "max": "max",
         "medium": null,
         "minimal": null,
-        "off": null,
         "xhigh": null
       },
       "type": "chat"
@@ -52350,7 +52395,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -52387,7 +52433,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -52413,7 +52460,8 @@
         "supportsReasoningEffort": false,
         "supportsStore": false,
         "supportsStrictMode": true,
-        "thinkingFormat": "qwen"
+        "thinkingFormat": "qwen",
+        "thinkingTokenBudgetField": "thinking_budget"
       },
       "contextWindow": 1000000,
       "cost": {
@@ -52484,7 +52532,6 @@
         "max": null,
         "medium": "medium",
         "minimal": null,
-        "off": null,
         "xhigh": "xhigh"
       },
       "type": "chat"
@@ -52530,7 +52577,6 @@
         "max": null,
         "medium": "medium",
         "minimal": null,
-        "off": null,
         "xhigh": "xhigh"
       },
       "type": "chat"
@@ -64823,136 +64869,6 @@
     }
   },
   "zai": {
-    "glm-4.7": {
-      "api": "openai-completions",
-      "baseUrl": "https://api.z.ai/api/coding/paas/v4",
-      "compat": {
-        "maxTokensField": "max_tokens",
-        "supportsReasoningEffort": false,
-        "supportsStore": false,
-        "supportsStrictMode": true,
-        "thinkingFormat": "zai",
-        "zaiToolStream": true
-      },
-      "contextWindow": 202752,
-      "cost": {
-        "cacheRead": 0.11,
-        "cacheWrite": 0,
-        "input": 0.6,
-        "output": 2.2
-      },
-      "id": "glm-4.7",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 131072,
-      "name": "GLM-4.7",
-      "provider": "zai",
-      "reasoning": true,
-      "type": "chat"
-    },
-    "glm-5-turbo": {
-      "api": "openai-completions",
-      "baseUrl": "https://api.z.ai/api/coding/paas/v4",
-      "compat": {
-        "maxTokensField": "max_tokens",
-        "supportsReasoningEffort": false,
-        "supportsStore": false,
-        "supportsStrictMode": true,
-        "thinkingFormat": "zai",
-        "zaiToolStream": true
-      },
-      "contextWindow": 202752,
-      "cost": {
-        "cacheRead": 0.24,
-        "cacheWrite": 0,
-        "input": 1.2,
-        "output": 4
-      },
-      "id": "glm-5-turbo",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 131072,
-      "name": "GLM-5-Turbo",
-      "provider": "zai",
-      "reasoning": true,
-      "type": "chat"
-    },
-    "glm-5.2": {
-      "api": "openai-completions",
-      "baseUrl": "https://api.z.ai/api/coding/paas/v4",
-      "compat": {
-        "maxTokensField": "max_tokens",
-        "supportsReasoningEffort": true,
-        "supportsStore": false,
-        "supportsStrictMode": true,
-        "thinkingFormat": "zai",
-        "zaiToolStream": true
-      },
-      "contextWindow": 1000000,
-      "cost": {
-        "cacheRead": 0.26,
-        "cacheWrite": 0,
-        "input": 1.4,
-        "output": 4.4
-      },
-      "id": "glm-5.2",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 131072,
-      "name": "GLM-5.2",
-      "provider": "zai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": null,
-        "max": "max",
-        "medium": null,
-        "minimal": null,
-        "off": "none",
-        "xhigh": null
-      },
-      "type": "chat"
-    },
-    "glm-5.2-highspeed": {
-      "api": "openai-completions",
-      "baseUrl": "https://api.z.ai/api/coding/paas/v4",
-      "compat": {
-        "maxTokensField": "max_tokens",
-        "supportsReasoningEffort": true,
-        "supportsStore": false,
-        "supportsStrictMode": true,
-        "thinkingFormat": "zai",
-        "zaiToolStream": true
-      },
-      "contextWindow": 1000000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 0,
-        "output": 0
-      },
-      "id": "glm-5.2-highspeed",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 131072,
-      "name": "GLM-5.2 Highspeed",
-      "provider": "zai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": null,
-        "max": "max",
-        "medium": null,
-        "minimal": null,
-        "off": "none",
-        "xhigh": null
-      },
-      "type": "chat"
-    },
     "glm-5.3": {
       "api": "openai-completions",
       "baseUrl": "https://api.z.ai/api/coding/paas/v4",
@@ -65025,43 +64941,6 @@
       },
       "maxTokens": 131072,
       "name": "GLM-5.3-Flash",
-      "provider": "zai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": "max",
-        "medium": null,
-        "minimal": null,
-        "off": null,
-        "xhigh": null
-      },
-      "type": "chat"
-    },
-    "glm-5.3-highspeed": {
-      "api": "openai-completions",
-      "baseUrl": "https://api.z.ai/api/coding/paas/v4",
-      "compat": {
-        "maxTokensField": "max_tokens",
-        "supportsReasoningEffort": true,
-        "supportsStore": false,
-        "supportsStrictMode": true,
-        "thinkingFormat": "zai",
-        "zaiToolStream": true
-      },
-      "contextWindow": 1000000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 0,
-        "output": 0
-      },
-      "id": "glm-5.3-highspeed",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 131072,
-      "name": "GLM-5.3 Highspeed",
       "provider": "zai",
       "reasoning": true,
       "thinkingLevelMap": {

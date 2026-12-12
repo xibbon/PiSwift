@@ -1884,7 +1884,7 @@ private func runCodexSessionRequest(
     guard RUN_OPENAI_TESTS, ProcessInfo.processInfo.environment["OPENAI_API_KEY"] != nil else {
         return
     }
-    let model = getModel(provider: .openai, modelId: "gpt-5-mini")
+    let model = getModel(provider: .openai, modelId: "gpt-5.1")
     let context = Context(messages: [.user(UserMessage(content: .text("Return the word ok.")))])
     let response = try await complete(model: model, context: context)
     #expect(!response.content.isEmpty)
@@ -1928,7 +1928,7 @@ private func runCodexSessionRequest(
     guard ProcessInfo.processInfo.environment["ZAI_API_KEY"] != nil else {
         return
     }
-    let model = getModel(provider: .zai, modelId: "glm-4.7")
+    let model = getModel(provider: .zai, modelId: "glm-5.3")
     let context = Context(messages: [.user(UserMessage(content: .text("Reply with hi.")))])
     let response = try await complete(model: model, context: context)
     #expect(!response.content.isEmpty)
@@ -3120,6 +3120,16 @@ private func withCleanBedrockEnv(_ work: @Sendable () async -> Void) async {
             #expect(requestCount.withLock { $0 } == 2)
         }
     }
+}
+
+@Test("includes xhigh for OpenAI Codex", arguments: [
+    "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
+    "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
+])
+func supportsXhighCodexModels(_ id: String) throws {
+    let model = try #require(getModel(provider: "openai-codex", modelId: id))
+    #expect(getSupportedThinkingLevels(model).contains(.xhigh))
+    #expect(supportsXhigh(model: model))
 }
 
 @Test(.timeLimit(.minutes(1))) func supportsXhighModels() async throws {
@@ -5139,20 +5149,11 @@ struct ApiRegistryTests {
         )
         registerApiProvider(custom, sourceId: "test-stream-dispatch")
 
-        let baseModel = getModel(provider: .openai, modelId: "gpt-5-mini")
         let model = Model(
-            id: baseModel.id,
-            name: baseModel.name,
-            api: .openAIResponses,
-            provider: baseModel.provider,
-            baseUrl: baseModel.baseUrl,
-            reasoning: baseModel.reasoning,
-            input: baseModel.input,
-            cost: baseModel.cost,
-            contextWindow: baseModel.contextWindow,
-            maxTokens: baseModel.maxTokens,
-            headers: baseModel.headers,
-            compat: baseModel.compat
+            id: "stream-dispatch-model", name: "Stream dispatch model", api: .openAIResponses,
+            provider: "openai", baseUrl: "https://example.invalid/v1", reasoning: true, input: [.text],
+            cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+            contextWindow: 400_000, maxTokens: 128_000
         )
         let context = Context(messages: [.user(UserMessage(content: .text("hello")))])
         let result = try await complete(model: model, context: context)
@@ -6513,8 +6514,8 @@ struct ApiRegistryTests {
     #expect(getProviders().count == 42)
     #expect(!getProviders().contains(.typesafe))
     #expect(getBuiltinProviders().contains(.typesafe))
-    #expect(allModels.count == 1657) // v1.9.1 hydration, excluding Radius
-    #expect(compared == 1657) // v1.9.1 hydration, excluding Radius
+    #expect(allModels.count == 1650) // v1.10.0 hydration, excluding Radius
+    #expect(compared == 1650) // v1.10.0 hydration, excluding Radius
     #expect(getProviders().contains(.googleAIUltra))
     #expect(getProviders().contains(.antLing))
     #expect(getProviders().contains(.nvidia))

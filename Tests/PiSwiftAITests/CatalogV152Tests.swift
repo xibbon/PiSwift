@@ -3,7 +3,7 @@ import Testing
 
 @Suite("v1.5.2 catalog")
 struct CatalogV152Tests {
-    @Test(arguments: ["gpt-5.6-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"])
+    @Test(arguments: ["gpt-5.6-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"])
     func codexMaxThinkingLevel(_ id: String) {
         let model = getModel(provider: .openaiCodex, modelId: id)
         let options = mapOpenAICodexResponsesSimpleOptions(model: model,
@@ -42,8 +42,8 @@ struct CatalogV152Tests {
     }
 
     // supports-xhigh.test.ts:96-113,144-175; max-thinking.test.ts:88-106.
-    @Test("does not support off for GPT-6.2", arguments: ["gpt-6.2-astra", "gpt-6.2-sol"])
-    func gpt62ThinkingLevels(_ id: String) throws {
+    @Test("does not support off", arguments: ["gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"])
+    func thinkingLevelsWithoutOff(_ id: String) throws {
         for provider in ["openai", "azure", "openai-codex", "github-copilot"] {
             let model = try #require(getModel(provider: provider, modelId: id))
             #expect((model.thinkingLevelMap?[.off] ?? "unexpected") == nil)
@@ -57,12 +57,17 @@ struct CatalogV152Tests {
         }
     }
 
-    @Test("includes official metadata for OpenAI and Codex GPT-6.2", arguments: [
+    @Test("includes official metadata for OpenAI and Codex", arguments: [
+        ("gpt-6-sol", 2.0, 10.0, 0.2, 2.5, 272_000),
+        ("gpt-6-luna", 0.1, 0.5, 0.01, 0.125, 272_000),
+        ("gpt-6.1-sol", 2.0, 10.0, 0.1, 2.5, 500_000),
+        ("gpt-6.1-terra", 1.0, 5.0, 0.05, 1.25, 500_000),
         ("gpt-6.2-astra", 8.0, 40.0, 0.4, 10.0, 272_000),
         ("gpt-6.2-sol", 2.0, 10.0, 0.1, 2.5, 500_000),
+        ("gpt-6.3-astra", 8.0, 40.0, 0.4, 10.0, 272_000),
     ])
-    func gpt62OfficialMetadata(_ id: String, _ input: Double, _ output: Double,
-                               _ cacheRead: Double, _ cacheWrite: Double, _ codexWindow: Int) throws {
+    func officialOpenAIMetadata(_ id: String, _ input: Double, _ output: Double,
+                                _ cacheRead: Double, _ cacheWrite: Double, _ codexWindow: Int) throws {
         for provider in ["openai", "openai-codex"] {
             let model = try #require(getModel(provider: provider, modelId: id))
             #expect(model.input == [.text, .image])
@@ -79,9 +84,22 @@ struct CatalogV152Tests {
             #expect(model.contextWindow == (provider == "openai" ? 272_000 : codexWindow))
             #expect(model.maxTokens == 128_000)
             #expect(model.compat?.supportsAdditionalTools == true)
+            #expect(model.compat?.supportsMidConvoSystemMessages == true)
+            #expect(model.compat?.supportsOpenAIGrammarTools == true)
             #expect(model.compat?.supportsToolSearch == true)
             #expect(model.compat?.supportsMidConvoEffort == true)
         }
+    }
+
+    @Test func copilotAstraUsesCopilotCompatibility() throws {
+        let model = try #require(getModel(provider: "github-copilot", modelId: "gpt-6.3-astra"))
+        #expect(model.api == .openAIResponses)
+        #expect(model.contextWindow == 1_050_000)
+        #expect(model.compat?.supportsStrictMode == true)
+        #expect(model.compat?.supportsAdditionalTools == true)
+        #expect(model.compat?.supportsMidConvoEffort == true)
+        #expect(model.compat?.supportsToolSearch == nil)
+        #expect(model.compat?.supportsExplicitPromptCacheMode == nil)
     }
 
     @Test("uses the Azure Foundry 1.05M context window for GPT-6.2", arguments: ["gpt-6.2-astra", "gpt-6.2-sol"])

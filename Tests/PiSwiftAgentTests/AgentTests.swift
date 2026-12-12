@@ -50,7 +50,12 @@ import PiSwiftAgent
     agent.appendMessage(.system(SystemMessage(content: .text("Custom prompt"))))
     #expect(agent.state.systemPrompt == "Custom prompt")
 
-    let newModel = getModel(provider: .openai, modelId: "gpt-5-mini")
+    let newModel = Model(
+        id: "state-mutator-model", name: "State mutator model", api: .openAIResponses,
+        provider: "openai", baseUrl: "https://example.invalid/v1", reasoning: true, input: [.text],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 400_000, maxTokens: 128_000
+    )
     agent.model = newModel
     #expect(agent.state.model.id == newModel.id)
 

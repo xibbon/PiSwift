@@ -33,7 +33,16 @@ private func a4JSON(_ data: Data?) throws -> [String: Any] {
     return try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
 }
 
-// Port of the tagged cache-retention cases: explicit mode uses ttl for long and mode for none.
+@Test("does not enable cache warming from the documented TTL alone", arguments: [
+    "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-astra", "gpt-6-luna", "gpt-6-sol",
+    "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
+])
+func a4OpenAITTLDoesNotEnableCacheWarming(_ id: String) throws {
+    let model = try #require(getModel(provider: "openai", modelId: id))
+    #expect(model.promptCache == nil)
+}
+
+// Explicit mode uses ttl for long and mode for none.
 @Test func a4ResponsesExplicitCacheFields() throws {
     let gpt56 = try #require(getModel(provider: "openai", modelId: "gpt-5.6-sol"))
     #expect(gpt56.compat?.supportsExplicitPromptCacheMode == true)

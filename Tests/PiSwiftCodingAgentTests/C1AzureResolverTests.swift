@@ -45,6 +45,6 @@ private func c1AzureResolverRegistry(_ authenticated: [String]) -> ModelRegistry
     // Upstream v1.0.4 package.json:3: report the release version.
     // C1 v1.1.0: update the library version assertion.
     // Upstream 4a080252f: pin the v1.4.0 release version.
-    // v1.9.1 packages/coding-agent/package.json:3
-    #expect(VERSION == "1.9.1")
+    // v1.10.0 packages/coding-agent/package.json:3
+    #expect(VERSION == "1.10.0")
 }

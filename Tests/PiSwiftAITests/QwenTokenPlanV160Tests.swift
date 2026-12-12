@@ -66,3 +66,12 @@ private let qwenV160KeyCases: [(provider: String, plan: String, shared: String, 
         #expect(Set(models.map(\.id)) == expected)
     }
 }
+
+let qwen38ThinkingProviders = qwenV160KeyCases.map(\.provider)
+let qwen38ThinkingModels = ["qwen3.8-flash", "qwen3.8-max"]
+
+@Test("keeps thinking on for Qwen Token Plan Individual", arguments: ["glm-5.2", "glm-5.3"])
+func qwenIndividualGLMRequiresThinking(_ id: String) throws {
+    let model = try #require(getModel(provider: "qwen-token-plan-individual", modelId: id))
+    #expect(!getSupportedThinkingLevels(model).contains(.off))
+}
