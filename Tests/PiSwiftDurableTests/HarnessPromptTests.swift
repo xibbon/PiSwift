@@ -3,6 +3,7 @@ import Synchronization
 import PiSwiftAI
 import PiSwiftChord
 @testable import PiSwiftDurable
+import PiSwiftDurableTesting
 
 private struct PromptTranscript {
     var entries: [EntryRecord] = []
@@ -104,6 +105,50 @@ private enum PromptTestError: Error { case render, cancelled }
                                              report: { _ in reports.withLock { $0 += 1 } }, context: .background)
         #expect(desired == ["preamble": .string("You are helpful."), "cwd": .string("<cwd>\n/repo (git)\n</cwd>"), "failing": .string("<failing>\nold\n</failing>")])
         #expect(reports.withLock { $0 } == 2)
+    }
+
+    @Test("replays untagged path and Unicode keys and patches only the changed section")
+    func untaggedKeyReplay() async throws {
+        let path = "docs/README.md", composed = "\u{E9}", decomposed = "e\u{301}"
+        let setup = HarnessChatSetup()
+        try setup.registry.install(Extension(name: "files", sections: [
+            section(path, tag: false) { _, _ in "Read me" },
+            section(composed, tag: false) { _, _ in "Replaced" },
+            section(decomposed, tag: false) { input, _ in
+                input.shown[path] == nil ? "Before" : "After"
+            }
+        ]))
+        try setup.registry.install(Extension(name: "override", sections: [
+            section(composed, tag: false) { input, _ in
+                // The second render fails: the harness must reuse "Keep" for this exact key.
+                if input.shown[path] != nil { throw PromptTestError.render }
+                return "Keep"
+            }
+        ]))
+        let prompts = Mutex<[String]>([])
+        let reply = FakeDurableResponseStep.factory { request, _, _, _ in
+            prompts.withLock { $0.append(getCurrentSystemPrompt(request.messages)) }
+            return chatAssistant("OK")
+        }
+        setup.models.setResponses([reply, reply])
+        let opened = try await openChat(setup: setup)
+        #expect(try await generationSubmit(opened).wait(context: .background).status == "done")
+        #expect(try await generationSubmit(opened, "again").wait(context: .background).status == "done")
+        let entries = try await allEntries(opened.root)
+        let systems = entries.filter(systemEntry.matches)
+        let baseline = try #require(systems.first?.model?.first?["sections"]?.objectValue)
+        #expect(baseline.keys.map { Array($0.utf16) } == [path, composed, decomposed].map { Array($0.utf16) })
+        #expect(baseline == [path: "Read me", composed: "Keep", decomposed: "Before"])
+        #expect(systems.count == 2)
+        #expect(systems.last?.model?.first?["sections"] == .object([decomposed: "After"]))
+        let messages = try systems.flatMap { entry in
+            let encoded = try JSONValue.array(entry.model ?? []).jsonText()
+            let stored = try JSONValue(jsonText: encoded).arrayValue
+            return try EntryRecord(id: entry.id, conversationId: entry.conversationId, kind: entry.kind, model: stored).messages() ?? []
+        }
+        #expect(replaySections(messages) == [path: "Read me", composed: "Keep", decomposed: "After"])
+        #expect(prompts.withLock { $0 } == ["Read me\n\nKeep\n\nBefore", "Read me\n\nKeep\n\nAfter"])
+        try await opened.harness.close(context: .background)
     }
 
     @Test("propagates section errors after cancellation")

@@ -1945,6 +1945,9 @@ public struct SystemPromptSections: Sendable, Equatable {
         public var name: String
         public var value: String?
         public init(name: String, value: String?) { self.name = name; self.value = value }
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.name.utf16.elementsEqual(rhs.name.utf16) && lhs.value == rhs.value
+        }
     }
     private var ordered: [Entry] = []
     public var entries: [Entry] { ordered }
@@ -1952,16 +1955,18 @@ public struct SystemPromptSections: Sendable, Equatable {
         for entry in entries { self[entry.name] = entry.value }
     }
     public subscript(_ name: String) -> String? {
-        get { ordered.first(where: { $0.name == name })?.value }
+        get { ordered.first(where: { $0.name.utf16.elementsEqual(name.utf16) })?.value }
         set {
-            if let index = ordered.firstIndex(where: { $0.name == name }) {
+            if let index = ordered.firstIndex(where: { $0.name.utf16.elementsEqual(name.utf16) }) {
                 ordered[index].value = newValue
             } else {
                 ordered.append(Entry(name: name, value: newValue))
             }
         }
     }
-    public mutating func remove(_ name: String) { ordered.removeAll { $0.name == name } }
+    public mutating func remove(_ name: String) {
+        ordered.removeAll { $0.name.utf16.elementsEqual(name.utf16) }
+    }
     public static func == (lhs: Self, rhs: Self) -> Bool { lhs.ordered == rhs.ordered }
 }
 

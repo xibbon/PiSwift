@@ -274,7 +274,8 @@ private func prepareGeneration(_ checkpoint: GenerationCheckpoint, _ runtime: Ta
     do { env = try await runtime.env(context: context) }
     catch { if context.abortSignal?.aborted == true { throw error }; try runtime.report(error, from: .host(callback: .env)) }
     let input = PromptInput(conversationId: runtime.conversationId, agent: agent, env: env,
-                            shown: Dictionary(uniqueKeysWithValues: shown.compactMap { key, value in value.stringValue.map { (key, $0) } }),
+                            shown: Dictionary(shown.compactMap { key, value in value.stringValue.map { (key, $0) } },
+                                              uniquingKeysWith: { _, last in last }),
                             read: runtime.hookApi.read)
     let desired = try await renderSections(agent.sections, input: input, shown: shown,
                                           report: { error, section in

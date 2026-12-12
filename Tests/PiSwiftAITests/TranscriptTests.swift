@@ -16,6 +16,25 @@ private func transcriptTool(_ name: String, _ description: String = "first") -> 
     #expect(sections.entries[1].value == nil)
 }
 
+@Test func transcriptPreservesSectionKeySpellings() throws {
+    let composed = "\u{E9}", decomposed = "e\u{301}"
+    let sections = SystemPromptSections([(composed, "First"), (decomposed, "Second")])
+    #expect(sections[composed] == "First")
+    #expect(sections[decomposed] == "Second")
+    #expect(SystemPromptSections([(composed, "Same")]) != SystemPromptSections([(decomposed, "Same")]))
+
+    let system = SystemMessage(content: .text(""), sections: sections, timestamp: 1)
+    let ordered = systemMessageToOrderedJSON(system)
+    let json = #"{"role":"system","content":"","sections":{"\#(composed)":"First","\#(decomposed)":"Second"},"timestamp":1}"#
+    #expect(ordered.serialized().utf16.elementsEqual(json.utf16))
+    let decoded = try #require(messageFromJSONObject(systemMessageToJSONObject(system), ordered: ordered))
+    #expect(messageToOrderedJSON(decoded).serialized().utf16.elementsEqual(json.utf16))
+    #expect(getCurrentSystemPrompt([decoded]) == "First\n\nSecond")
+    let deletion = Message.system(SystemMessage(content: .text(""), sections: .init([(composed, nil)]), timestamp: 2))
+    let replayed = try #require(getCurrentSystemMessage([decoded, deletion]))
+    #expect(replayed.sections == SystemPromptSections([(decomposed, "Second")]))
+}
+
 @Test func transcriptReplayContentSectionsAndToolDeltas() {
     let first = transcriptTool("search")
     let replacement = transcriptTool("search", "new")

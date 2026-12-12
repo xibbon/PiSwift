@@ -71,7 +71,8 @@ public struct PromptInput: Sendable {
     public var agent: Agent
     /// The optional execution environment for the conversation.
     public var env: (any ExecutionEnv)?
-    /// The prompt section text already visible to the model.
+    /// The prompt section text already visible to the model. Two keys that are canonically
+    /// equivalent Unicode spellings share one entry here (the last one in section order).
     public var shown: [String: String]
     /// Document snapshot services available to this hook or renderer.
     public var read: HarnessDocumentReader
@@ -84,11 +85,12 @@ public struct PromptInput: Sendable {
 
 /// A named prompt section with a renderer and optional XML-style tag.
 public struct PromptSection: Sendable {
-    /// The stable key used to update this prompt section.
+    /// The nonempty key used to update this section. The key `instructions` is reserved.
+    /// Tagged keys match `^[a-z][a-z0-9_-]*$`.
     public var key: String
     /// Renders the prompt section text. Nil removes the section.
     public var render: @Sendable (PromptInput, ChordContext) async throws -> String?
-    /// Whether to surround rendered text with its section-name tag.
+    /// Surrounds rendered text with its section-name tag unless set to false.
     public var tag: Bool?
     /// Associates a section key and optional tag policy with its renderer.
     public init(key: String, tag: Bool? = nil,

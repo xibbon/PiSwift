@@ -1,4 +1,5 @@
 import Foundation
+import PiSwiftChord
 import Synchronization
 
 /// An extension or tool definition violates a registry constraint.
@@ -7,7 +8,9 @@ public enum HarnessDefinitionError: Error, Sendable, Equatable, CustomStringConv
     case duplicateTool(extensionName: String, name: String)
     /// An extension contains two prompt sections with the same key.
     case duplicateSection(extensionName: String, key: String)
-    /// The section key does not use the permitted lowercase name format.
+    /// An extension contains a prompt section with an empty key.
+    case emptySectionKey(extensionName: String)
+    /// A tagged section key does not use the permitted lowercase name format.
     case invalidSectionKey(String)
     /// The section key is reserved for agent instructions.
     case reservedSectionKey(String)
@@ -22,7 +25,8 @@ public enum HarnessDefinitionError: Error, Sendable, Equatable, CustomStringConv
         switch self {
         case let .duplicateTool(extensionName, name): return "Extension \(extensionName) has two tools named \(name)"
         case let .duplicateSection(extensionName, key): return "Extension \(extensionName) has two sections with key \(key)"
-        case let .invalidSectionKey(key): return "Section key \(key) must match /^[a-z][a-z0-9_-]*$/"
+        case let .emptySectionKey(extensionName): return "Extension \(extensionName) has a section with an empty key"
+        case let .invalidSectionKey(key): return "Tagged section key \(JSONValue.string(key).description) must match /^[a-z][a-z0-9_-]*$/"
         case let .reservedSectionKey(key): return "Section key \(key) is reserved for the agent's instructions"
         case let .renamedWrapper(target, name): return "Wrapper renamed \(target) to \(name)"
         case let .argumentsMustBeObject(name): return "Arguments of tool \(name) must be an object"
@@ -131,14 +135,17 @@ private func validateExtension(_ value: Extension) throws {
     for tool in value.tools {
         guard tools.insert(Array(tool.name.utf16)).inserted else { throw HarnessDefinitionError.duplicateTool(extensionName: value.name, name: tool.name) }
     }
-    var sections = Set<String>()
+    var sections = Set<[UInt16]>()
     for section in value.sections {
-        let codes = Array(section.key.utf8)
-        guard let first = codes.first, (97...122).contains(first), codes.dropFirst().allSatisfy({
-            (97...122).contains($0) || (48...57).contains($0) || $0 == 95 || $0 == 45
-        }) else { throw HarnessDefinitionError.invalidSectionKey(section.key) }
-        guard section.key != instructionsKey else { throw HarnessDefinitionError.reservedSectionKey(section.key) }
-        guard sections.insert(section.key).inserted else { throw HarnessDefinitionError.duplicateSection(extensionName: value.name, key: section.key) }
+        guard !section.key.isEmpty else { throw HarnessDefinitionError.emptySectionKey(extensionName: value.name) }
+        if section.tag != false {
+            let codes = section.key.utf8
+            guard let first = codes.first, (97...122).contains(first), codes.dropFirst().allSatisfy({
+                (97...122).contains($0) || (48...57).contains($0) || $0 == 95 || $0 == 45
+            }) else { throw HarnessDefinitionError.invalidSectionKey(section.key) }
+        }
+        guard !harnessNamesEqual(section.key, instructionsKey) else { throw HarnessDefinitionError.reservedSectionKey(section.key) }
+        guard sections.insert(Array(section.key.utf16)).inserted else { throw HarnessDefinitionError.duplicateSection(extensionName: value.name, key: section.key) }
     }
 }
 

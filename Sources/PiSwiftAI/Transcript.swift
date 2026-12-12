@@ -222,7 +222,9 @@ public func systemMessageToJSONObject(_ message: SystemMessage) -> [String: Any]
     }
     }
     if let sections = message.sections {
-        result["sections"] = Dictionary(uniqueKeysWithValues: sections.entries.map { ($0.name, $0.value as Any? ?? NSNull()) })
+        // Use systemMessageToOrderedJSON when the section keys need exact identity.
+        result["sections"] = Dictionary(sections.entries.map { ($0.name, $0.value as Any? ?? NSNull()) },
+                                        uniquingKeysWith: { _, last in last })
     }
     if let added = message.toolsAdded { result["toolsAdded"] = added.map(toolDeclarationObject) }
     if let removed = message.toolsRemoved { result["toolsRemoved"] = removed.map { ["name": $0.name] } }

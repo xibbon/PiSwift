@@ -60,11 +60,67 @@ private enum RegistryTestError: Error { case wrapper, section }
             Extension(name: "x", tools: try [registryTool("read"), registryTool("read")]),
             Extension(name: "x", sections: [section("a") { _, _ in "1" }, section("a") { _, _ in "2" }]),
             Extension(name: "x", sections: [section("Bad Key") { _, _ in "" }]),
+            Extension(name: "x", sections: [section("", tag: false) { _, _ in "" }]),
             Extension(name: "x", sections: [section("instructions") { _, _ in "" }])
         ]
         for item in invalid { #expect(throws: HarnessDefinitionError.self) { try registry.install(item) } }
         #expect(registry.snapshot().installed().map(\.name) == ["base"])
         #expect(published.withLock { $0 } == 0)
+    }
+
+    @Test("takes any non-empty key for an untagged section")
+    func untaggedKeys() throws {
+        let registry = createRegistry()
+        let keys = ["docs/README.md", "/repo/AGENTS.md", "UPPER", " ", "?!", "\u{E9}", "e\u{301}"]
+        try registry.install(Extension(name: "files", sections: keys.map { key in
+            section(key, tag: false) { _, _ in "<file>…</file>" }
+        }))
+        let before = registry.snapshot().sections().map { Array($0.section.key.utf16) }
+        #expect(before == keys.map { Array($0.utf16) })
+
+        let duplicate = section(keys[0], tag: false) { _, _ in "" }
+        #expect(throws: HarnessDefinitionError.duplicateSection(extensionName: "files", key: keys[0])) {
+            try registry.install(Extension(name: "files", sections: [duplicate, duplicate]))
+        }
+        let reserved = section("instructions", tag: false) { _, _ in "" }
+        #expect(throws: HarnessDefinitionError.reservedSectionKey("instructions")) {
+            try registry.install(Extension(name: "files", sections: [reserved, reserved]))
+        }
+        #expect(registry.snapshot().sections().map { Array($0.section.key.utf16) } == before)
+    }
+
+    @Test func emptyTaggedKeyTakesPrecedenceOverTagValidation() throws {
+        let registry = createRegistry()
+        let empty = section("", tag: true) { _, _ in "" }
+        let expected = HarnessDefinitionError.emptySectionKey(extensionName: "files")
+        #expect(throws: expected) {
+            try registry.install(Extension(name: "files", sections: [empty]))
+        }
+        #expect(expected.description == "Extension files has a section with an empty key")
+
+        let tool = try registryTool("read")
+        #expect(throws: HarnessDefinitionError.duplicateTool(extensionName: "files", name: "read")) {
+            try registry.install(Extension(name: "files", tools: [tool, tool], sections: [empty]))
+        }
+    }
+
+    @Test(arguments: [
+        ("A b", #""A b""#),
+        ("a\"b", #""a\"b""#),
+        ("a\n", #""a\n""#),
+        ("a/\\\u{08}\u{0C}\r\t\u{00}\u{1F}é😀", #""a/\\\b\f\r\t\u0000\u001fé😀""#)
+    ])
+    func invalidTaggedKeyText(key: String, quoted: String) {
+        let registry = createRegistry()
+        do {
+            try registry.install(Extension(name: "files", sections: [section(key) { _, _ in "" }]))
+            Issue.record("The registry accepted an invalid tagged key")
+        } catch let error as HarnessDefinitionError {
+            #expect(error == .invalidSectionKey(key))
+            #expect(error.description == "Tagged section key \(quoted) must match /^[a-z][a-z0-9_-]*$/")
+        } catch {
+            Issue.record("Unexpected registry error: \(error)")
+        }
     }
 
     @Test("keeps the default of a progress interval given as undefined")
