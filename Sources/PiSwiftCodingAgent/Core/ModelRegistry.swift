@@ -2148,9 +2148,13 @@ public final class ModelRegistry: Sendable {
             let extensionConfig = state.dynamicSourceOrder.reversed().compactMap {
                 state.dynamicProviderConfigsBySource[$0]?[providerId]
             }.first
-            return extensionConfig?.baseUrl
-                ?? state.configuredProviderOverrides[providerId]?.baseUrl
-                ?? PiSwiftAI.getAllModels(provider: providerId).first?.catalog.baseUrl
+            if let configured = extensionConfig?.baseUrl ?? state.configuredProviderOverrides[providerId]?.baseUrl {
+                return configured
+            }
+            // OpenRouter rows have two base URLs (its Anthropic rows end in `/api`), and the catalog
+            // has no stable order. The tag uses a fixed address for the user model list; nil selects it.
+            if providerId == KnownProvider.openrouter.rawValue { return nil }
+            return PiSwiftAI.getAllModels(provider: providerId).first?.catalog.baseUrl
         }
     }
 
