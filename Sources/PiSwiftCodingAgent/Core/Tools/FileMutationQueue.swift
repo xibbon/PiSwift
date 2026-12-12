@@ -1,4 +1,14 @@
 import Foundation
+import PiSwiftAI
+
+private func mutationQueueKey(_ path: String) throws -> [UInt8] {
+    let lexical = lexicalAbsolutePath(path)
+    do throws(POSIXError) {
+        return Array(try existingRealPath(lexical).utf8)
+    } catch where error.code == .ENOENT || error.code == .ENOTDIR {
+        return Array(lexical.utf8)
+    }
+}
 
 /// Serializes write operations per file path while allowing different files
 /// to be written in parallel. Each file's operations chain sequentially
@@ -7,13 +17,13 @@ public actor FileMutationQueue {
     public static let shared = FileMutationQueue()
 
     /// Each entry is (generation, task). The generation counter disambiguates tasks for cleanup.
-    private var pending: [String: (gen: UInt64, task: Task<Void, Never>)] = [:]
+    private var pending: [[UInt8]: (gen: UInt64, task: Task<Void, Never>)] = [:]
     private var generation: UInt64 = 0
 
     public func withFileLock<T: Sendable>(_ path: String, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
-        let previous = pending[path]?.task
-
-        let resultHolder = LockedResultHolder<T>()
+        let key = try mutationQueueKey(path)
+        let previous = pending[key]?.task
+        let result = LockedState<Result<T, any Error>?>(nil)
 
         let task = Task<Void, Never> {
             // Wait for the previous operation on this path to finish.
@@ -21,55 +31,25 @@ public actor FileMutationQueue {
 
             do {
                 let value = try await operation()
-                resultHolder.setSuccess(value)
+                result.withLock { $0 = .success(value) }
             } catch {
-                resultHolder.setFailure(error)
+                result.withLock { $0 = .failure(error) }
             }
         }
 
         generation &+= 1
         let gen = generation
-        pending[path] = (gen, task)
+        pending[key] = (gen, task)
         _ = await task.value
 
         // Clean up if this is still the latest task for this path.
-        if pending[path]?.gen == gen {
-            pending[path] = nil
+        if pending[key]?.gen == gen {
+            pending[key] = nil
         }
 
-        return try resultHolder.get()
-    }
-}
-
-/// Thread-safe holder for passing a result out of a `Task<Void, Never>`.
-///
-/// SAFETY: result/error storage is protected by `lock`. `get()` is called only
-/// after the producer task has completed; a missing value is an internal invariant
-/// failure, not a user-controlled error path.
-private final class LockedResultHolder<T: Sendable>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: T?
-    private var error: (any Error)?
-
-    func setSuccess(_ v: T) {
-        lock.lock()
-        value = v
-        lock.unlock()
-    }
-
-    func setFailure(_ e: any Error) {
-        lock.lock()
-        error = e
-        lock.unlock()
-    }
-
-    func get() throws -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        if let error { throw error }
-        guard let value else {
-            fatalError("FileMutationQueue: result was never set")
+        guard let outcome = result.withLock({ $0 }) else {
+            preconditionFailure("File mutation completed without a result")
         }
-        return value
+        return try outcome.get()
     }
 }

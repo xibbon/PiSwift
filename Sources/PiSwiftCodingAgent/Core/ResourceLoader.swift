@@ -431,10 +431,13 @@ public final class DefaultResourceLoader: ResourceLoader {
         let cliEnabledPrompts = getEnabledPaths(cliExtensionPaths.prompts)
         let cliEnabledThemes = getEnabledPaths(cliExtensionPaths.themes)
 
-        let extensionPaths = noExtensions ? cliEnabledExtensions : mergePaths(enabledExtensions, additionalExtensionPaths, cliEnabledExtensions)
+        let extensionPaths = noExtensions ? cliEnabledExtensions
+            : (enabledExtensions + additionalExtensionPaths + cliEnabledExtensions).map(resolveResourcePath)
+        var seenExtensionPaths: Set<[UInt8]> = []
         extensionsResult = ExtensionsResult(paths: extensionPaths.filter { path in
-            !path.hasPrefix(BUILTIN_PATH_PREFIX) ||
-                !disabledBuiltinExtensions.contains(String(path.dropFirst(BUILTIN_PATH_PREFIX.count)))
+            seenExtensionPaths.insert(extensionPathKey(path)).inserted &&
+                (!path.hasPrefix(BUILTIN_PATH_PREFIX) ||
+                    !disabledBuiltinExtensions.contains(String(path.dropFirst(BUILTIN_PATH_PREFIX.count))))
         }, diagnostics: [], installFailures: resolvedPaths.installFailures + cliExtensionPaths.installFailures)
 
         let skillPaths = noSkills
@@ -508,10 +511,10 @@ public final class DefaultResourceLoader: ResourceLoader {
         }
     }
 
-    private func mergePaths(_ primary: [String], _ additional: [String], _ extra: [String] = []) -> [String] {
+    private func mergePaths(_ primary: [String], _ additional: [String]) -> [String] {
         var merged: [String] = []
         var seen = Set<String>()
-        for path in primary + additional + extra {
+        for path in primary + additional {
             let resolved = resolveResourcePath(path)
             if seen.contains(resolved) { continue }
             seen.insert(resolved)

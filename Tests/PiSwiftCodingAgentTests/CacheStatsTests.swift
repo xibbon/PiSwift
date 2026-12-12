@@ -71,3 +71,35 @@ private func cacheStatsAssistant(timestamp: Int64, input: Int, cacheRead: Int) -
     #expect(warmed.idleMs == 100_000)
     #expect(other.idleMs == 600_000)
 }
+
+private func servedModelAssistant(timestamp: Int64, cacheWrite: Int, cost: Double) -> AssistantMessage {
+    AssistantMessage(
+        content: [], api: .anthropicMessages, provider: "github-copilot",
+        model: "claude-opus-5.5", responseModel: "claude-opus-5-5",
+        usage: Usage(input: 0, output: 10, cacheRead: 0, cacheWrite: cacheWrite,
+                     totalTokens: cacheWrite + 10, cost: UsageCost(cacheWrite: cost)),
+        stopReason: .stop, timestamp: timestamp
+    )
+}
+
+@Test(arguments: [false, true]) func cacheStatsUsesServedModelForWarmAndAssistant(_ warmed: Bool) throws {
+    let first = servedModelAssistant(timestamp: 0, cacheWrite: 100_000, cost: 0.375)
+    let current = servedModelAssistant(timestamp: 600_000, cacheWrite: 110_000, cost: 0.4125)
+    var entries: [SessionEntry] = [
+        .message(SessionMessageEntry(id: "first", timestamp: "1970-01-01T00:00:00Z", message: .assistant(first))),
+    ]
+    if warmed {
+        entries.append(.usage(UsageEntry(
+            id: "warm", parentId: "first", timestamp: "1970-01-01T00:08:20Z", kind: "cache_warm",
+            provider: first.provider, model: "claude-opus-5-5",
+            usage: Usage(input: 0, output: 0, cacheRead: 100_000, cacheWrite: 0, totalTokens: 100_000)
+        )))
+    }
+    let registry = ModelRegistry(AuthStorage(":memory:"))
+    let miss = try #require(detectCacheMiss(entries, message: current, modelRegistry: registry))
+    #expect(miss.missedTokens == 100_000)
+    #expect(!miss.modelChanged)
+    let configured = try #require(registry.find(current.provider, current.model))
+    #expect(registry.find(current.provider, "claude-opus-5-5") == nil)
+    #expect(abs(miss.missedCost - (0.375 - configured.cost.cacheRead / 10)) < 0.000_001)
+}

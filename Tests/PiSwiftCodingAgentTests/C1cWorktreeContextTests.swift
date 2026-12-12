@@ -60,3 +60,14 @@ private struct C1cWorktreeFixture {
     #expect(files.map(\.path) == [mainFile.path])
     #expect(files.map(\.content) == ["main repo instructions"])
 }
+
+@Test func c1cAncestorContextAliasingGlobalFileKeepsGlobalPath() throws {
+    let fixture = try C1cWorktreeFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let global = fixture.agent.appendingPathComponent("AGENTS.md")
+    let ancestor = fixture.worktree.appendingPathComponent("AGENTS.md")
+    try "global instructions".write(to: global, atomically: true, encoding: .utf8)
+    try FileManager.default.createSymbolicLink(at: ancestor, withDestinationURL: global)
+
+    #expect(fixture.load().map(\.path) == [global.path])
+}

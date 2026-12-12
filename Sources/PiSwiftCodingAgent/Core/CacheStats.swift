@@ -74,8 +74,12 @@ private func cacheMiss(
         missedTokens: missedTokens,
         missedCost: Double(missedTokens) * max(0, paidPerToken - readPerToken),
         idleMs: max(0, message.timestamp - previous.timestamp),
-        modelChanged: "\(message.provider)/\(message.model)" != previous.modelKey
+        modelChanged: servedModelKey(message) != previous.modelKey
     )
+}
+
+private func servedModelKey(_ message: AssistantMessage) -> String {
+    "\(message.provider)/\(message.responseModel ?? message.model)"
 }
 
 private func previousCacheRequest(_ message: AssistantMessage, previouslyReportedCache: Bool) -> PreviousCacheRequest? {
@@ -84,7 +88,7 @@ private func previousCacheRequest(_ message: AssistantMessage, previouslyReporte
     guard promptTokens > 0 else { return nil }
     return PreviousCacheRequest(
         promptTokens: promptTokens,
-        modelKey: "\(message.provider)/\(message.model)",
+        modelKey: servedModelKey(message),
         timestamp: message.timestamp,
         reportedCache: previouslyReportedCache || usage.cacheRead + usage.cacheWrite > 0
     )

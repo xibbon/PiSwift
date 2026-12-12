@@ -49,7 +49,8 @@ public func createEditTool(cwd: String) -> AgentTool {
 // A throwing diff function permits a failure check before the file write.
 func createEditTool(
     cwd: String,
-    generateDiff: @escaping @Sendable (String, String, String, [TextReplacement]) throws -> EditDiff
+    generateDiff: @escaping @Sendable (String, String, String, [TextReplacement]) throws -> EditDiff,
+    writeFile: @escaping @Sendable (String, String) async throws -> Void = writeMutationFile
 ) -> AgentTool {
     var tool = AgentTool(
         label: "edit",
@@ -94,6 +95,7 @@ func createEditTool(
             }
 
             return try await FileMutationQueue.shared.withFileLock(absolutePath) {
+                if signal?.isCancelled == true || Task.isCancelled { throw EditToolError.operationAborted }
                 let (bom, content) = try readFilePreservingBom(absolutePath)
                 let normalizedContent = normalizeToLF(content)
                 let applied = try applyEditsToNormalizedContent(normalizedContent, edits: edits, path: path)
@@ -101,7 +103,8 @@ func createEditTool(
                     ? applyReplacementsToOriginal(content, replacements: applied.replacements) : applied.newContent)
                 let diffResult = try generateDiff(path, applied.baseContent, applied.newContent, applied.replacements)
                 if signal?.isCancelled == true || Task.isCancelled { throw EditToolError.operationAborted }
-                try finalContent.write(toFile: absolutePath, atomically: true, encoding: .utf8)
+                try await writeFile(absolutePath, finalContent)
+                if signal?.isCancelled == true || Task.isCancelled { throw EditToolError.operationAborted }
                 let firstChanged: Any = diffResult.firstChangedLine != nil ? diffResult.firstChangedLine! : NSNull()
                 let details = AnyCodable([
                     "diff": diffResult.diff,
@@ -120,7 +123,8 @@ func createEditTool(
         }
     )
     tool.executeWithContext = { id, params, signal, onUpdate, context in
-        try await createEditTool(cwd: resolveToolExecutionCwd(context, fallback: cwd), generateDiff: generateDiff).execute(id, params, signal, onUpdate)
+        try await createEditTool(cwd: resolveToolExecutionCwd(context, fallback: cwd), generateDiff: generateDiff, writeFile: writeFile)
+            .execute(id, params, signal, onUpdate)
     }
     tool.constrainedSampling = .jsonSchema(strict: .prefer)
     return tool

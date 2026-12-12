@@ -213,6 +213,31 @@ private final class ResourceLoaderTestFixture {
     #expect(agentsFiles.contains { $0.path.contains("AGENTS.md") })
 }
 
+@Test func resourceLoaderDeduplicatesContextWhenGlobalDirectoryAliasesAnAncestor() async throws {
+    let fixture = try ResourceLoaderTestFixture()
+    try fixture.writeFile("shared/AGENTS.md", content: "shared instructions")
+    let root = URL(fileURLWithPath: fixture.tempDir)
+    let shared = root.appendingPathComponent("shared")
+    let project = shared.appendingPathComponent("project")
+    let linkedAgent = root.appendingPathComponent("linked-agent")
+    try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: linkedAgent, withDestinationURL: shared)
+
+    let loader = DefaultResourceLoader(DefaultResourceLoaderOptions(cwd: project.path, agentDir: linkedAgent.path))
+    await loader.reload()
+    #expect(loader.getAgentsFiles().map(\.path) == [linkedAgent.appendingPathComponent("AGENTS.md").path])
+}
+
+@Test func resourceLoaderKeepsDistinctContextFilesWithIdenticalContent() async throws {
+    let fixture = try ResourceLoaderTestFixture()
+    try fixture.writeAgentFile("AGENTS.md", content: "same instructions")
+    try fixture.writeCwdFile("AGENTS.md", content: "same instructions")
+
+    let loader = fixture.createLoader()
+    await loader.reload()
+    #expect(loader.getAgentsFiles().map(\.path) == [fixture.agentDir + "/AGENTS.md", fixture.cwd + "/AGENTS.md"])
+}
+
 @Test func resourceLoaderDiscoversSystemMdFromCwdPi() async throws {
     let fixture = try ResourceLoaderTestFixture()
     try fixture.writeCwdFile(".pi/SYSTEM.md", content: "You are a helpful assistant.")
@@ -298,6 +323,27 @@ private final class ResourceLoaderTestFixture {
 
     let extensions = loader.getExtensions()
     #expect(extensions.paths.contains { $0.hasSuffix("my-ext.ts") })
+}
+
+@Test func resourceLoaderKeepsEnabledExtensionPathsOverExtraAliases() async throws {
+    let fixture = try ResourceLoaderTestFixture()
+    try fixture.writeAgentFile("extensions/probe.swift", content: "// file extension")
+    try fixture.writeAgentFile("extensions/package/Package.swift", content: "// package extension")
+    let agent = URL(fileURLWithPath: try existingRealPath(fixture.agentDir))
+    let file = agent.appendingPathComponent("extensions/probe.swift")
+    let package = agent.appendingPathComponent("extensions/package")
+    let root = URL(fileURLWithPath: fixture.tempDir)
+    let fileAlias = root.appendingPathComponent("linked-probe.swift")
+    let packageAlias = root.appendingPathComponent("linked-package")
+    try FileManager.default.createSymbolicLink(at: fileAlias, withDestinationURL: file)
+    try FileManager.default.createSymbolicLink(at: packageAlias, withDestinationURL: package)
+
+    let loader = DefaultResourceLoader(DefaultResourceLoaderOptions(cwd: fixture.cwd, agentDir: fixture.agentDir,
+        additionalExtensionPaths: [fileAlias.path, packageAlias.path], offline: true))
+    await loader.reload()
+    let paths = loader.getExtensions().paths
+    #expect(paths.count == 2)
+    #expect(Set(paths) == [file.standardized.path, package.standardized.path])
 }
 
 // MARK: - Path metadata tests

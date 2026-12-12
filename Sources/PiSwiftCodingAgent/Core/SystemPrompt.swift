@@ -143,11 +143,15 @@ public func loadProjectContextFiles(_ options: LoadContextFilesOptions = LoadCon
     let resolvedAgentDir = options.agentDir ?? getAgentDir()
 
     var contextFiles: [ContextFile] = []
-    var seenPaths: Set<String> = []
+    var seenPaths: Set<[UInt8]> = []
+
+    func pathKey(_ path: String) -> [UInt8] {
+        Array(((try? existingRealPath(path)) ?? path).utf8)
+    }
 
     if let globalContext = loadContextFileFromDir(resolvedAgentDir) {
         contextFiles.append(globalContext)
-        seenPaths.insert(globalContext.path)
+        seenPaths.insert(pathKey(globalContext.path))
     }
 
     var ancestorFiles: [ContextFile] = []
@@ -159,9 +163,8 @@ public func loadProjectContextFiles(_ options: LoadContextFilesOptions = LoadCon
         if let context = loadContextFileFromDir(currentDir),
            URL(fileURLWithPath: canonicalContextPath(currentDir))
                .appendingPathComponent(URL(fileURLWithPath: context.path).lastPathComponent).path != shadowedContextPath,
-           !seenPaths.contains(context.path) {
+           seenPaths.insert(pathKey(context.path)).inserted {
             ancestorFiles.insert(context, at: 0)
-            seenPaths.insert(context.path)
         }
 
         if currentDir == root { break }

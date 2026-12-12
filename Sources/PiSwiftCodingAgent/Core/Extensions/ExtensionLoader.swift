@@ -259,6 +259,12 @@ public func omitReplacedExtensions(_ hooks: [LoadedHook]) -> LoadExtensionsResul
 
 // MARK: - Top-level loaders
 
+/// Compare resolved paths by their UTF-8 bytes, including synthetic IDs.
+func extensionPathKey(_ resolvedPath: String) -> [UInt8] {
+    if isSyntheticPath(resolvedPath) { return Array(resolvedPath.utf8) }
+    return Array(((try? existingRealPath(resolvedPath)) ?? lexicalAbsolutePath(resolvedPath)).utf8)
+}
+
 /// Load extensions from multiple paths.
 public func loadExtensions(
     _ paths: [String],
@@ -318,12 +324,11 @@ public func discoverAndLoadExtensions(
     let cacheDir = (agentDir as NSString).appendingPathComponent("cache/extensions")
 
     var allPaths: [String] = []
-    var seen: Set<String> = []
+    var seen: Set<[UInt8]> = []
 
     func addPath(_ path: String) {
-        let resolved = resolveToCwd(path, cwd: cwd)
-        if !seen.contains(resolved) {
-            seen.insert(resolved)
+        let resolved = isSyntheticPath(path) ? path : resolveToCwd(path, cwd: cwd)
+        if seen.insert(extensionPathKey(resolved)).inserted {
             allPaths.append(path)
         }
     }

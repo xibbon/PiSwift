@@ -1062,6 +1062,53 @@ private func withTempDir(_ body: (String) async throws -> Void) async rethrows {
     }
 }
 
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func extensionDiscoveryLoadsConfiguredAliasOnce(_ isPackage: Bool) async throws {
+    _ = try #require(testSDKPaths())
+    try await withTempDir { tempDir in
+        let root = URL(fileURLWithPath: tempDir)
+        let directory = root.appendingPathComponent(".pi/extensions")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = directory.appendingPathComponent(isPackage ? "Probe" : "Probe.swift")
+        let alias = root.appendingPathComponent(isPackage ? "linked-probe" : "linked-probe.swift")
+        let calls = root.appendingPathComponent("factory-calls")
+        try Data().write(to: calls)
+        let source = """
+            import Foundation
+
+            @_cdecl("piExtensionMain")
+            public func piExtensionMain(_ raw: UnsafeMutableRawPointer) {
+                let path = \(String(reflecting: calls.path))
+                guard let handle = FileHandle(forWritingAtPath: path) else { return }
+                defer { try? handle.close() }
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: Data("call\\n".utf8))
+            }
+            """
+        if isPackage {
+            let sources = target.appendingPathComponent("Sources/Probe")
+            try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+            try source.write(to: sources.appendingPathComponent("Probe.swift"), atomically: true, encoding: .utf8)
+            try """
+                // swift-tools-version: 6.0
+                import PackageDescription
+
+                let package = Package(name: "Probe",
+                    products: [.library(name: "Probe", type: .dynamic, targets: ["Probe"])],
+                    targets: [.target(name: "Probe")])
+                """.write(to: target.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+        } else {
+            try source.write(to: target, atomically: true, encoding: .utf8)
+        }
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
+
+        let result = await discoverAndLoadExtensions([alias.path], root.path, root.path, createEventBus())
+        #expect(result.errors.isEmpty, "Unexpected extension errors: \(result.errors)")
+        #expect(result.hooks.map(\.path) == [alias.path])
+        #expect(try String(contentsOf: calls, encoding: .utf8) == "call\n")
+    }
+}
+
 @Test func extensionHooksWorkWithHookRunner() async throws {
     guard let sdkPaths = testSDKPaths() else {
         Issue.record("SDK paths not available")

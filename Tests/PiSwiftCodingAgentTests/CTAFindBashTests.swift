@@ -145,7 +145,7 @@ func ctaBashReportsDiscardedChunks(_ cancelled: Bool) async throws {
 @Test(.timeLimit(.minutes(1))) func ctaBashTimeoutReportsShellExitWhileBackgroundKeepsWriting() async throws {
     do {
         _ = try await createBashTool(cwd: FileManager.default.temporaryDirectory.path).execute("timeout", [
-            "command": AnyCodable("(for i in {1..100}; do echo tick; sleep 0.05; done) & sleep 0.1; exit 3"),
+            "command": AnyCodable(#"/usr/bin/perl -e '$| = 1; while (1) { select undef, undef, undef, 0.02; print "tick\n"; }' & sleep 0.1; exit 3"#),
             "timeout": AnyCodable(1),
         ], nil, nil)
         Issue.record("Expected timeout")

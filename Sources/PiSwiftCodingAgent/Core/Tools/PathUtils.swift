@@ -1,5 +1,28 @@
 import Foundation
 
+func existingRealPath(_ path: String) throws(POSIXError) -> String {
+    guard let resolved = realpath(path, nil) else {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+    defer { free(resolved) }
+    return String(cString: resolved)
+}
+
+func lexicalAbsolutePath(_ path: String) -> String {
+    let slash = UInt8(ascii: "/")
+    let absolute = path.utf8.first == slash ? path : FileManager.default.currentDirectoryPath + "/" + path
+    var components: [String.UTF8View.SubSequence] = []
+    for component in absolute.utf8.split(separator: slash) {
+        if component.elementsEqual(".".utf8) { continue }
+        if component.elementsEqual("..".utf8) {
+            _ = components.popLast()
+        } else {
+            components.append(component)
+        }
+    }
+    return "/" + String(decoding: Array(components.joined(separator: [slash])), as: UTF8.self)
+}
+
 private let unicodeSpaceScalars = CharacterSet(charactersIn: "\u{00A0}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{202F}\u{205F}\u{3000}")
 private let narrowNoBreakSpace = "\u{202F}"
 

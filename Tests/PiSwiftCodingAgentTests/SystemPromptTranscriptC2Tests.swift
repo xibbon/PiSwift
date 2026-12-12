@@ -146,6 +146,42 @@ private func cc1Model(_ id: String, name: String) -> Model {
     #expect(patch == SystemPromptSections([("model", "<model>\nYou are powered by the model Two (id: faux-2, provider: openai).\n</model>")]))
 }
 
+@Test(.timeLimit(.minutes(1))) func beforeAgentStartSeesRequestModelAfterSwitch() async throws {
+    let manager = SessionManager.inMemory()
+    let requests = LockedState<[TranscriptContext]>([])
+    let returnedPrompt = LockedState<String?>(nil)
+    let first = cc1Model("faux-1", name: "One")
+    let second = cc1Model("faux-2", name: "Two")
+    let modelLine = "You are powered by the model Two (id: faux-2, provider: openai)."
+    let handler: HookHandler = { value, context in
+        _ = try #require(value as? BeforeAgentStartEvent)
+        let options = context.getSystemPromptOptions()
+        #expect(options.model == SystemPromptModel(id: second.id, name: second.name, provider: second.provider))
+        #expect(context.getSystemPrompt()?.contains(modelLine) == true)
+        let extended = try buildSystemPrompt(options) + "\nextended"
+        returnedPrompt.withLock { $0 = extended }
+        return BeforeAgentStartEventResult(systemPrompt: extended)
+    }
+    let hook = LoadedHook(path: "prompt", resolvedPath: "prompt", handlers: ["before_agent_start": [handler]])
+    let session = c2Session(manager, requests: requests, hooks: [hook], model: first)
+    defer { session.dispose() }
+    try await session.setModel(second)
+    try await session.prompt("which model?")
+
+    let request = try #require(requests.withLock { $0.first })
+    let head = try #require(request.messages.first?.transcriptSystemMessage)
+    let prompt = getSystemMessageText(head)
+    #expect(prompt == (try #require(returnedPrompt.withLock { $0 })))
+    #expect(prompt.contains(modelLine))
+    #expect(!prompt.contains("model One"))
+    let response = try #require(manager.buildSessionProjection().messages.last)
+    guard case .assistant(let assistant) = response else {
+        Issue.record("Missing response from the request model")
+        return
+    }
+    #expect(assistant.model == second.id)
+}
+
 @Test(.timeLimit(.minutes(1)), arguments: ["before_agent_start", "turn_end"]) func cc1ExtensionSwitchPatchesNextRequest(
     _ switchEvent: String
 ) async throws {
