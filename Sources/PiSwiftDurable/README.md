@@ -2,10 +2,10 @@
 
 > **Experimental.** The API can change without notice between releases.
 
-PiSwiftDurable ports the library core of `@earendil-works/pi-durable` at
-[v1.8.0](https://github.com/earendil-works/pi/tree/v1.8.0/packages/durable).
-Input admission, hook task selection, prompt preparation, and the live document follow v1.9.0.
-It uses PiSwiftAI for model types and PiSwiftChord for JSON state and observation.
+PiSwiftDurable ports the library core of
+[@earendil-works/pi-durable v1.9.1](https://github.com/earendil-works/pi/tree/v1.9.1/packages/durable).
+It uses PiSwiftAI for model types, PiSwiftChord for JSON state and observation,
+PiSwiftIgnore for file listings, and PiSwiftCodemodeDiscovery for tool discovery.
 The package requires macOS 15 or iOS 18. It uses Swift 6 strict concurrency.
 
 ## Concepts
@@ -155,6 +155,8 @@ interrupted execute phase. Declare safe replay only if the work can repeat safel
 An unsafe interrupted call becomes an interrupted tool result. Tools can use their bound
 API for commits, memos, owned tasks, output, details, models, and the host environment.
 An extension can also supply `sections`, `hooks`, `wraps`, and `tasks`.
+A tool can set `ToolRegistration.namespace`. It takes precedence over the extension namespace.
+Use a nonempty key for an untagged prompt section. A tagged section uses the tag-name rules.
 Replacement keeps an extension's position. A running call keeps its selected code.
 The next call uses the new code (example 31).
 
@@ -481,6 +483,7 @@ Listings use relative paths, depth-first parent-first order, and byte-ordered si
 The default limits are 50,000 entries, 4,194,304 bytes, and 10,000 milliseconds.
 `LocalExecutionEnv` supports bounded traversal and Git ignore rules in work trees.
 Enable listing conformance cases for environments that implement this operation.
+The upstream optional `FileSystem.openFileSearch` API is deferred.
 
 Codemode requires an injected `CodemodeSandbox` and explicit extension installation.
 It journals results before delivery, checks calls during replay, and commits successful
@@ -541,5 +544,7 @@ Examples 18 and 19 retain their library print and event scenarios without CLI ex
 Most tests use fake models and temporary directories. The compile-only spec-usage test
 checks public Swift API shapes and marks TypeScript-only forms.
 
-The [v1.8.0 spec](https://github.com/earendil-works/pi/blob/v1.8.0/packages/durable/docs/spec.md)
-is the design reference. This README describes the tested Swift surface.
+The [v1.9.1 spec](https://github.com/earendil-works/pi/blob/v1.9.1/packages/durable/docs/spec.md)
+is the current upstream reference. This README describes the tested Swift surface.
+Use the [v1.8.0 spec](https://github.com/earendil-works/pi/blob/v1.8.0/packages/durable/docs/spec.md)
+for the earlier release's behavior.

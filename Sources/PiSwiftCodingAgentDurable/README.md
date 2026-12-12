@@ -14,12 +14,14 @@ Use the pi command from PiSwiftTui:
 ```sh
 pi durable
 pi durable --continue
+pi durable --read-only
 ```
 
 `pi durable -c` also continues a session. The subcommand is hidden from root help.
 From the PiSwiftTui source directory, use `swift run pi-coding-agent durable`.
 A new session uses the default model and thinking level from `settings.json`.
 `--continue` opens the newest session for the current directory.
+`--read-only` opens it as a snapshot. Use `/refresh` to update the snapshot.
 Log in with pi. The durable session uses the same credentials.
 
 Sessions use `<agent-directory>/experimental/durable-sessions-swift/<cwd-hash>/<session>/session.sqlite`.
@@ -28,8 +30,9 @@ On iOS, it is the app's Application Support `agent` directory.
 `PI_CODING_AGENT_DIR` overrides the agent directory.
 Swift sessions are separate from TypeScript sessions. Do not share their databases.
 The library still reads and writes compatible SQLite and JSONL files.
-Each open session holds an exclusive `flock` on `session.lock`.
-A second open retries for up to two seconds. The kernel releases the lock when the process dies.
+A writable open takes an exclusive `flock` on `session.lock`. A second writer retries
+for up to two seconds. If the lock is still held, the CLI opens that session as a snapshot.
+A read-only open does not take the writer lock. The kernel releases the lock when the process dies.
 
 ## What it shows
 
@@ -152,8 +155,9 @@ The `model` section shows the conversation's model after `skills` and before `cw
 The stock host installs `createCodingTools(images: NativeImageProcessor())`.
 Image reads can convert and resize files for the selected model. The native processor uses
 ImageIO and CoreGraphics; encoded bytes and resampling can differ from upstream Photon.
-This does not add image input to the terminal UI. Local environments have no native
-`listFiles` implementation and return `notSupported`.
+Image input in the terminal UI is outside the host's scope. Local environments support
+`listFiles` with bounded traversal and Git ignore rules in work trees.
+The upstream `openFileSearch` API is deferred.
 
 ## Code mode and tool search
 
@@ -202,7 +206,8 @@ is non-empty, `tool-search`.
 Custom Harness hosts must supply `RegistryCodemodeModels` to enable model globals.
 When you pass your own sandbox to `createCodingRegistry`, close the Harness before
 you call `await sandbox.close()`. Keep the session's execution environment installed
-for output and image files. PiSwiftTui's codemode display is separate work (H1t).
+for output and image files. PiSwiftTui displays durable codemode results through
+`DurableToolRenderers.swift`.
 
 ## Accepted differences from upstream
 
