@@ -1,6 +1,7 @@
 import Foundation
 import JavaScriptCore
 import PiSwiftAI
+import func PiSwiftCodemodeDiscovery.pendingNamespaceOf
 #if os(macOS)
 import Darwin
 #endif
@@ -34,13 +35,17 @@ public struct CodemodeRuntimeCall: Sendable {
     public var name: String
     public var argsJSON: String?
     public var signal: CancellationToken
+    /// Set only for an undeclared tool under a namespace supplied at script start.
+    public var pendingNamespace: String?
 
-    public init(id: Int, target: Target, name: String, argsJSON: String?, signal: CancellationToken) {
+    public init(id: Int, target: Target, name: String, argsJSON: String?, signal: CancellationToken,
+                pendingNamespace: String? = nil) {
         self.id = id
         self.target = target
         self.name = name
         self.argsJSON = argsJSON
         self.signal = signal
+        self.pendingNamespace = pendingNamespace
     }
 }
 
@@ -107,7 +112,7 @@ public struct CodemodeRuntimeResult: Sendable {
 
 enum RuntimeEvent: Sendable {
     case output(CodemodeOutputItem)
-    case call(id: Int, target: CodemodeRuntimeCall.Target, name: String, argsJSON: String?)
+    case call(CodemodeRuntimeCall)
     case callResult(id: Int, CodemodeRuntimeReply)
     case done(ok: Bool, payload: String?, writes: String?)
     case deterministicDone(ok: Bool, payload: String?, writes: String?, during: CodemodeRuntimeDuring)
@@ -197,6 +202,8 @@ struct RuntimeInput: Sendable {
     var toolsJSON: String
     var globalsJSON: String
     var storeJSON: String
+    var pendingNamespaces: [String]
+    var registeredNames: Set<[UInt16]>
     var useTimeLimit: Bool
     var deterministic: RuntimeDeterministicInput? = nil
 }
@@ -215,10 +222,12 @@ public enum JSCCodemodeEngine {
     /// `onCall` runs for each call that the script makes before its result. When the script
     /// ends, the call signals of unfinished calls are cancelled. Later calls go to `onRejectedCall`.
     /// An abandoned thread retains `onRejectedCall` while it runs, so capture large objects weakly.
+    /// For a late call, resolve `call.name` under `call.pendingNamespace` or return an unknown-tool error.
     public static func execute(
         code: String,
         tools: [CodemodeRuntimeTool],
         globals: [CodemodeRuntimeGlobal] = [],
+        pendingNamespaces: [String] = [],
         store: [String: AnyCodable] = [:],
         timeoutMs: Int? = nil,
         signal: CancellationToken? = nil,
@@ -227,7 +236,8 @@ public enum JSCCodemodeEngine {
         onRejectedCall: (@Sendable (CodemodeRuntimeCall) -> Void)? = nil,
         onCall: @escaping @Sendable (CodemodeRuntimeCall) async -> CodemodeRuntimeReply
     ) async -> CodemodeRuntimeResult {
-        await execute(code: code, tools: tools, globals: globals, store: store, timeoutMs: timeoutMs,
+        await execute(code: code, tools: tools, globals: globals, pendingNamespaces: pendingNamespaces,
+                      store: store, timeoutMs: timeoutMs,
                       signal: signal, forceWatchdog: forceWatchdog, preludeSource: codemodePreludeSource,
                       collisionPolicy: collisionPolicy, onRejectedCall: onRejectedCall, onCall: onCall)
     }
@@ -237,6 +247,7 @@ public enum JSCCodemodeEngine {
         code: String,
         tools: [CodemodeRuntimeTool],
         globals: [CodemodeRuntimeGlobal] = [],
+        pendingNamespaces: [String] = [],
         store: [String: AnyCodable] = [:],
         timeoutMs: Int? = nil,
         signal: CancellationToken? = nil,
@@ -268,7 +279,9 @@ public enum JSCCodemodeEngine {
         }
         let storeJSON = (try? jsonString(serializedStore)) ?? "{}"
         let input = RuntimeInput(code: code, preludeSource: preludeSource, toolsJSON: toolsJSON, globalsJSON: globalsJSON,
-                                 storeJSON: storeJSON, useTimeLimit: usesTimeLimit(forceWatchdog: forceWatchdog))
+                                 storeJSON: storeJSON, pendingNamespaces: pendingNamespaces,
+                                 registeredNames: pendingNamespaces.isEmpty ? [] : Set(tools.map { Array($0.name.utf16) }),
+                                 useTimeLimit: usesTimeLimit(forceWatchdog: forceWatchdog))
         let watchdog = !input.useTimeLimit
         let mailbox = RuntimeMailbox()
         let stopFlag = RuntimeStopFlag(onRejectedCall: onRejectedCall)
@@ -305,9 +318,8 @@ public enum JSCCodemodeEngine {
                 case .stopGraceExpired:
                     // A native call can still leave a JSC thread running despite the callback.
                     result?.usedWatchdog = true
-                case .call(let id, let target, let name, let argsJSON):
-                    stopFlag.reject(CodemodeRuntimeCall(id: id, target: target, name: name,
-                                                        argsJSON: argsJSON, signal: CancellationToken()))
+                case .call(let call):
+                    stopFlag.reject(call)
                     continue
                 default:
                     continue
@@ -317,14 +329,12 @@ public enum JSCCodemodeEngine {
             switch event {
             case .output(let block):
                 output.append(block)
-            case .call(let id, let target, let name, let argsJSON):
+            case .call(let call):
+                let id = call.id
                 guard pending[id] == nil else {
                     result = brokenBridgeResult("duplicate call id \(id)", output: output, watchdog: watchdog)
                     break
                 }
-                let callSignal = CancellationToken()
-                let call = CodemodeRuntimeCall(id: id, target: target, name: name,
-                                               argsJSON: argsJSON, signal: callSignal)
                 // Events arrive in order, so this call came before any result of the script.
                 guard !stopFlag.hostEnded else {
                     stopFlag.reject(call)
@@ -532,16 +542,20 @@ func runtimeWorker(input: RuntimeInput, mailbox: RuntimeMailbox, stopFlag: Runti
                 emit.yield(.bridgeBroken("unknown message from the worker"))
                 return
             }
+            let target: CodemodeRuntimeCall.Target = kind == "call" ? .tool : .global
+            var call = CodemodeRuntimeCall(id: id, target: target, name: name, argsJSON: c, signal: CancellationToken())
+            if target == .tool, !input.pendingNamespaces.isEmpty, !input.registeredNames.contains(Array(name.utf16)) {
+                call.pendingNamespace = pendingNamespaceOf(name, namespaces: input.pendingNamespaces)
+            }
             if stopFlag.isCancelled {
-                stopFlag.reject(CodemodeRuntimeCall(id: id, target: kind == "call" ? .tool : .global,
-                                                   name: name, argsJSON: c, signal: CancellationToken()))
+                stopFlag.reject(call)
                 if let context = JSContext.current() {
                     context.exception = JSValue(newErrorFromMessage: "rejected_after_end: Execution ended before dispatch", in: context)
                 }
                 return
             }
             issued += 1
-            emit.yield(.call(id: id, target: kind == "call" ? .tool : .global, name: name, argsJSON: c))
+            emit.yield(.call(call))
         case "output":
             if a == "image", bValue.isString, let data = b {
                 emit.yield(.output(.image(ImageContent(data: data, mimeType: c ?? "application/octet-stream"))))
@@ -581,10 +595,11 @@ func runtimeWorker(input: RuntimeInput, mailbox: RuntimeMailbox, stopFlag: Runti
         advanceClock = advance
     }
     let preludeURL = sourceURL("codemode-prelude.js")
+    let pendingJSON = (try? jsonString(input.pendingNamespaces)) ?? "[]"
     context.exception = nil
     guard let prelude = context.evaluateScript(input.preludeSource, withSourceURL: preludeURL),
           context.exception == nil,
-          let api = prelude.call(withArguments: [bridge, input.toolsJSON, input.globalsJSON, input.storeJSON]),
+          let api = prelude.call(withArguments: [bridge, input.toolsJSON, input.globalsJSON, input.storeJSON, pendingJSON]),
           context.exception == nil else {
         emit.yield(.crash("Failed to initialize JavaScriptCore prelude: \(runtimeExceptionText(context))"))
         return

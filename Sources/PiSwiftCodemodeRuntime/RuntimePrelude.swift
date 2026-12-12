@@ -1,4 +1,4 @@
-// Ported from pi-mono v1.1.0 packages/codemode/src/runtime/prelude-source.ts.
+// Ported from pi-mono v1.10.0 packages/codemode/src/runtime/prelude-source.ts.
 /// Maximum UTF-16 code units in text and base64 image output from one script.
 public let codemodeMaxOutputChars = 16_777_216
 /// Maximum number of text(), image(), and console calls from one script.
@@ -16,7 +16,7 @@ public let codemodeMaxOutputItems = 100_000
 /// `bridge(kind, a, b, c)` with kind "call" or "global" (id, name, argsJson),
 /// "output" ("text" or "console", text) or ("image", data, mimeType), or "done" (ok, valueJsonOrErrorJson, writesJson).
 let codemodePreludeSource = #"""
-(function (bridge, toolsJson, globalsJson, storeJson) {
+(function (bridge, toolsJson, globalsJson, storeJson, pendingJson) {
 	"use strict";
 
 	// Freeze every object reachable from the built-in globals, plus the intrinsics that are only
@@ -209,8 +209,9 @@ let codemodePreludeSource = #"""
 	Object.freeze(allTools);
 
 	// A member spelled like exactly one member but for case and punctuation is that member: models trained on other
-	// harnesses write tools.Bash for tools.bash. Reading any other member that does not exist throws an error that
-	// names the close matches, instead of a later "not a function". `in` checks still work.
+	// harnesses write tools.Bash for tools.bash. Only then the fallback (a namespace below) is asked. Reading any other
+	// member that does not exist throws an error that names the close matches, instead of a later "not a function".
+	// `in` checks still work. `comparable` is pi-codemode's `comparableName`.
 	const comparable = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 	function guard(target, label, names, hint, fallback, apply) {
 		return new Proxy(target, {
@@ -219,11 +220,11 @@ let codemodePreludeSource = #"""
 				if (typeof property !== "string" || property in object || property in Object.prototype || property === "then" || property === "toJSON") {
 					return Reflect.get(object, property, receiver);
 				}
-				const found = fallback?.(property);
-				if (found !== undefined) return found;
 				const wanted = comparable(property);
 				const exact = names.filter((name) => comparable(name) === wanted);
 				if (exact.length === 1) return Reflect.get(object, exact[0], receiver);
+				const found = fallback?.(property);
+				if (found !== undefined) return found;
 				const close = exact.length > 0 ? exact : names.filter((name) => wanted && (comparable(name).includes(wanted) || wanted.includes(comparable(name))));
 				let message = label + "." + property + " does not exist.";
 				if (close.length > 0) message += " Did you mean " + close.slice(0, 5).map((name) => label + "." + name).join(", ") + "?";
@@ -242,17 +243,24 @@ let codemodePreludeSource = #"""
 
 	// Models often write a namespace as a member: tools.a__b.c (or tools.a.b.c) calls tools.a__b__c. A namespace is a
 	// frozen function holding the tools below it, never listed in tools; calling it, as models also do, says what to call.
+	// Names compare by their `__`-separated segments, each but for case and punctuation: `tools.MCP.Docs.search` is
+	// `mcp__docs__search`.
+	const segmentsOf = (name) => name.split("__").map(comparable);
+	const startsWith = (segments, start) => start.every((segment, index) => segments[index] === segment);
+	const toolSegments = toolNames.map(segmentsOf);
 	const namespaces = new Map();
 	function namespaceOf(prefix) {
 		if (namespaces.has(prefix)) return namespaces.get(prefix);
 		const members = () => {};
 		const keys = [];
-		for (const name of toolNames) {
-			if (!name.startsWith(prefix + "__")) continue;
-			const key = name.slice(prefix.length + 2);
+		const segments = segmentsOf(prefix);
+		toolNames.forEach((name, index) => {
+			if (toolSegments[index].length <= segments.length || !startsWith(toolSegments[index], segments)) return;
+			const key = name.split("__").slice(segments.length).join("__");
+			if (keys.includes(key)) return;
 			keys.push(key);
 			Object.defineProperty(members, key, { value: tools[name], enumerable: true });
-		}
+		});
 		const label = "tools." + prefix;
 		const called = () => {
 			throw new TypeErrorCtor(
@@ -262,7 +270,7 @@ let codemodePreludeSource = #"""
 		};
 		const value =
 			keys.length === 0
-				? undefined
+				? pendingOf(prefix)
 				: guard(
 						Object.freeze(members),
 						label,
@@ -273,6 +281,38 @@ let codemodePreludeSource = #"""
 					);
 		namespaces.set(prefix, value);
 		return value;
+	}
+	// A name under a pending namespace is a tool that may still arrive: a function calling it by the namespace's name and
+	// the rest as written (the host matches that rest to a tool once there, as members are matched), under the longest
+	// such namespace. It also holds the names below it (`tools.mcp.a.b` for a tool `a__b`). A namespace on the way to
+	// one (`mcp` and `mcp__docs` for `mcp__docs`) holds such names below it and cannot be called.
+	const pendingNamespaces = parse(pendingJson).map((name) => ({ name, segments: segmentsOf(name) }));
+	function pendingOf(prefix) {
+		const segments = segmentsOf(prefix);
+		let under;
+		for (const namespace of pendingNamespaces) {
+			const below = segments.length > namespace.segments.length && startsWith(segments, namespace.segments);
+			if (below && (under === undefined || namespace.segments.length > under.segments.length)) under = namespace;
+		}
+		if (under === undefined && !pendingNamespaces.some((namespace) => startsWith(namespace.segments, segments))) return undefined;
+		const label = "tools." + prefix;
+		const target =
+			under === undefined
+				? () => {}
+				: caller("call", [under.name, ...prefix.split("__").slice(under.segments.length)].join("__"));
+		return new Proxy(target, {
+			get(object, property, receiver) {
+				if (typeof property !== "string" || property === "then" || property === "toJSON") return undefined;
+				if (under !== undefined && property in object) return Reflect.get(object, property, receiver);
+				const found = namespaceOf(prefix + "__" + property);
+				if (found === undefined) throw new TypeErrorCtor(label + "." + property + " does not exist.");
+				return found;
+			},
+			apply(object, self, args) {
+				if (under !== undefined) return Reflect.apply(object, self, args);
+				throw new TypeErrorCtor(label + " is a namespace, not a tool: call one of its tools, " + label + ".<tool>(args).");
+			},
+		});
 	}
 	const toolsProxy = guard(tools, "tools", toolNames, toolsHint(""), namespaceOf);
 

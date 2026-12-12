@@ -73,12 +73,26 @@ public struct DiscoveryNamespace: Sendable {
     public let description: String?
     public let instructions: String?
     public let aliases: [String]?
+    /// Tools can still arrive. Show the namespace as connecting while it has no tools.
+    public let pending: Bool
 
-    public init(name: String, description: String? = nil, instructions: String? = nil, aliases: [String]? = nil) {
+    public init(name: String, description: String? = nil, instructions: String? = nil, aliases: [String]? = nil,
+                pending: Bool = false) {
         self.name = name
         self.description = description
         self.instructions = instructions
         self.aliases = aliases
+        self.pending = pending
+    }
+
+    func isConnecting(toolsEmpty: @autoclosure () -> Bool) -> Bool {
+        pending && toolsEmpty()
+    }
+
+    func heading(toolsEmpty: @autoclosure () -> Bool) -> String {
+        isConnecting(toolsEmpty: toolsEmpty())
+            ? "\(name) (connecting: its tools are not listed yet; a call to one by name waits for it)"
+            : name
     }
 }
 

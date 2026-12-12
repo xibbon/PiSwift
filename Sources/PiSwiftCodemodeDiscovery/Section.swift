@@ -34,7 +34,7 @@ public func codemodeSection(_ catalog: DiscoveryCatalog, budget: Double, inline:
     }
     var groups = Array(repeating: [SectionEntry](), count: positions.count + 1)
     for (index, tool) in catalog.tools.enumerated() {
-        let id = identifier(tool.name)
+        let id = toCodemodeIdentifier(tool.name)
         let heading = id == tool.name ? "### `\(id)`" : "### `\(id)` (`\(tool.name)`)"
         let text = heading + "\n" + jsTrim(renderToolSample(tool))
         let group = tool.namespace.flatMap { positions[Data($0.utf8)] } ?? 0
@@ -49,20 +49,24 @@ public func codemodeSection(_ catalog: DiscoveryCatalog, budget: Double, inline:
     var lines = declarations(groups[0])
     let unlisted = groups[0].filter { !shown.contains(Data($0.name.utf8)) }
     if !unlisted.isEmpty {
-        lines.append("Tools scripts can call: " + unlisted.map { identifier($0.name) }.joined(separator: ", "))
+        lines.append("Tools scripts can call: " + unlisted.map { toCodemodeIdentifier($0.name) }.joined(separator: ", "))
     }
     if !namespaces.isEmpty {
         lines.append(#"Namespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:"#)
     }
-    let namesLength = namespaces.reduce(0) { $0 + $1.name.utf16.count + 3 }
+    let heads = namespaces.map { namespace in
+        let group = positions[Data(namespace.name.utf8)]
+        return namespace.heading(toolsEmpty: group.map { groups[$0].isEmpty } ?? true)
+    }
+    let namesLength = heads.reduce(0) { $0 + $1.utf16.count + 3 }
     let perLine = Int(floor(Double(namespaceLinesCharacters - namesLength) / Double(max(namespaces.count, 1)))) - 2
-    for namespace in namespaces {
+    for (namespace, head) in zip(namespaces, heads) {
         let whole = collapseWhitespace(namespace.description ?? "")
         var summary = whole
         if whole.utf16.count > perLine {
             summary = perLine > 1 ? jsTrim(String(decoding: whole.utf16.prefix(perLine - 1), as: UTF16.self)) + "…" : ""
         }
-        lines.append("- " + namespace.name + (summary.isEmpty ? "" : ": " + summary))
+        lines.append("- " + head + (summary.isEmpty ? "" : ": " + summary))
         if let group = positions[Data(namespace.name.utf8)] {
             lines.append(contentsOf: declarations(groups[group]))
         }
@@ -98,7 +102,7 @@ public func offeredToolsLine(_ tools: [DiscoveryTool]) -> String? {
         guard let shape = outputShape(tool.name, root: tool.output) else { continue }
         let key = Data(shape.utf8)
         if calls[key] == nil { shapes.append(shape) }
-        calls[key, default: []].append("`tools.\(identifier(tool.name))()`")
+        calls[key, default: []].append("`tools.\(toCodemodeIdentifier(tool.name))()`")
     }
     guard !shapes.isEmpty else { return nil }
     let entries = shapes.map { shape in

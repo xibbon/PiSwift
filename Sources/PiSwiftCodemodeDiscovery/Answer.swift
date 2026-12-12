@@ -71,7 +71,7 @@ struct DiscoveryAnswer {
                 : tool.name
         }
         let called = tools.allSatisfy { $0.name.utf8.starts(with: prefix.utf8) }
-            ? ", called as tools.\(identifier(prefix))<name>(args)" : ""
+            ? ", called as tools.\(toCodemodeIdentifier(prefix))<name>(args)" : ""
         let examples = names.prefix(2).map(jsQuote).joined(separator: ", ")
         let hint = "// \(tools.count) tools\(called). Signatures, several names at once: api(\(examples)); "
             + "search: api({ query: \"what you want to do\", namespace: \"\(namespace.name)\" })."
@@ -113,6 +113,7 @@ struct DiscoveryAnswer {
         let found = query.isEmpty ? [] : searchCatalog(catalog, query: query, limit: limit, within: within)
         guard !found.isEmpty else {
             blocks.append("// nothing matches \"\(query)\"\(location)")
+            unsearched(within)
             return
         }
         var lines = ["// best matches for \"\(query)\"\(location)"]
@@ -127,15 +128,28 @@ struct DiscoveryAnswer {
         }
         if found.count > fullSearchHits { lines.append("// full signatures: api(\"<name>\")") }
         blocks.append(lines.joined(separator: "\n"))
+        unsearched(within)
+    }
+
+    private mutating func unsearched(_ within: [DiscoveryNamespace]?) {
+        let connecting = (within ?? catalog.namespaces).filter {
+            $0.isConnecting(toolsEmpty: toolsIn(catalog, $0).isEmpty)
+        }
+        guard !connecting.isEmpty else { return }
+        let names = connecting.map(\.name).joined(separator: ", ")
+        blocks.append("// not searched, still connecting: \(names); look again in a later script, or call a tool by name")
     }
 
     private mutating func header(_ name: String?) -> String {
         guard let name, headers.insert(Array(name.utf8)).inserted else { return "" }
-        let instructions = catalog.namespaces.first { $0.name.utf8.elementsEqual(name.utf8) }?.instructions ?? ""
-        let text = collapseWhitespace(instructions)
-        if text.isEmpty { return "// \(name)" }
-        if text.utf16.count > instructionsChars { return "// \(name) (instructions: describeNamespace(\"\(name)\"))" }
-        return "// \(name)\n// \(commentText(text))"
+        guard let namespace = catalog.namespaces.first(where: { $0.name.utf8.elementsEqual(name.utf8) }) else {
+            return "// \(name)"
+        }
+        let title = "// " + namespace.heading(toolsEmpty: toolsIn(catalog, namespace).isEmpty)
+        let text = collapseWhitespace(namespace.instructions ?? "")
+        if text.isEmpty { return title }
+        if text.utf16.count > instructionsChars { return "\(title) (instructions: describeNamespace(\"\(name)\"))" }
+        return "\(title)\n// \(commentText(text))"
     }
 }
 
@@ -169,7 +183,7 @@ private func signature(_ tool: DiscoveryTool, detail: Detail, types: inout TypeW
     let input = tool.input.map { types.render($0, full: detail == .full, input: true) } ?? "unknown"
     let output = tool.output.map { types.render($0, full: detail == .full, input: false) } ?? "unknown"
     var result = lines.filter { !jsTrim($0).isEmpty }.map { "// " + commentText($0) }
-    result.append("tools.\(identifier(tool.name))(args: \(input)): Promise<\(output)>;")
+    result.append("tools.\(toCodemodeIdentifier(tool.name))(args: \(input)): Promise<\(output)>;")
     return result.joined(separator: "\n")
 }
 
@@ -181,7 +195,7 @@ private func brief(_ tool: DiscoveryTool) -> String {
     let params = (tool.inputSchema?["properties"]?.objectEntries ?? []).map { name, _ in
         required.contains(Array(name.utf8)) ? name : name + "?"
     }
-    return "\(identifier(tool.name))(\(params.joined(separator: ", "))) — \(firstSentence(jsTrim(tool.description ?? "")))"
+    return "\(toCodemodeIdentifier(tool.name))(\(params.joined(separator: ", "))) — \(firstSentence(jsTrim(tool.description ?? "")))"
 }
 
 private func firstSentence(_ text: String) -> String {

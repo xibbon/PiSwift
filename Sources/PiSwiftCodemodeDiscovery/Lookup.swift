@@ -33,16 +33,18 @@ package func discover(_ catalog: DiscoveryCatalog, global: DiscoveryGlobal, args
             throw DiscoveryArgumentError("describeTool() expects a tool name")
         }
         let tool = catalog.tools.first {
-            $0.name.utf8.elementsEqual(name.utf8) || identifier($0.name).utf8.elementsEqual(name.utf8)
+            $0.name.utf8.elementsEqual(name.utf8) || toCodemodeIdentifier($0.name).utf8.elementsEqual(name.utf8)
         }
         return tool.map { .string(renderToolSample($0)) }
     case .describeNamespace:
         guard let name = args.first?.stringValue else {
             throw DiscoveryArgumentError("describeNamespace() expects a namespace name")
         }
-        let id = identifier(name)
+        let id = toCodemodeIdentifier(name)
         guard let namespace = catalog.namespaces.first(where: {
-            ([$0.name] + ($0.aliases ?? [])).contains { $0.utf8.elementsEqual(name.utf8) || identifier($0) == id }
+            ([$0.name] + ($0.aliases ?? [])).contains {
+                $0.utf8.elementsEqual(name.utf8) || toCodemodeIdentifier($0).utf8.elementsEqual(id.utf8)
+            }
         }) else { return nil }
         var fields: [(String, OrderedJSON)] = [("name", .string(namespace.name))]
         if let description = namespace.description, !description.isEmpty {
@@ -51,10 +53,47 @@ package func discover(_ catalog: DiscoveryCatalog, global: DiscoveryGlobal, args
         if let instructions = namespace.instructions, !instructions.isEmpty {
             fields.append(("instructions", .string(instructions)))
         }
-        let names = toolsIn(catalog, namespace).map { OrderedJSON.string(identifier($0.name)) }
+        let names = toolsIn(catalog, namespace).map { OrderedJSON.string(toCodemodeIdentifier($0.name)) }
         fields.append(("tools", .array(names)))
         return .object(fields)
     }
+}
+
+/// List the namespaces a lookup names, in first-use order. An unscoped search names none.
+public func namedNamespaces(_ catalog: DiscoveryCatalog, global: DiscoveryGlobal,
+                            args: [OrderedJSON]) -> [DiscoveryNamespace] {
+    // Catalog positions preserve distinct entries even when they have identical names.
+    var seen = Set<Int>()
+    var named: [DiscoveryNamespace] = []
+    func byName(_ value: OrderedJSON?) {
+        guard let name = value?.stringValue else { return }
+        let wanted = looseName(name)
+        for (index, namespace) in catalog.namespaces.enumerated() where !seen.contains(index) {
+            let aliases = [namespace.name] + (namespace.aliases ?? [])
+            if aliases.contains(where: {
+                let alias = looseName($0)
+                return wanted.utf8.elementsEqual(alias.utf8) || wanted.utf8.starts(with: (alias + "__").utf8)
+            }) {
+                seen.insert(index)
+                named.append(namespace)
+            }
+        }
+    }
+    switch global {
+    case .api:
+        for arg in args {
+            let values: [OrderedJSON]
+            if case .array(let items) = arg { values = items } else { values = [arg] }
+            for value in values {
+                if case .object = value { byName(value["namespace"]) } else { byName(value) }
+            }
+        }
+    case .searchTools:
+        byName(args.dropFirst().first?["namespace"])
+    case .describeTool, .describeNamespace:
+        byName(args.first)
+    }
+    return named
 }
 
 // A limit above Int.max selects the entire pool, as it does in Array.slice.
@@ -94,13 +133,13 @@ private func searchTools(_ catalog: DiscoveryCatalog, _ args: [OrderedJSON],
     let found = searchCatalog(catalog, query: query, limit: limit, within: within)
     if let searchHit { return .array(found.map(searchHit)) }
     return .array(found.map { tool in
-        .object([("name", .string(identifier(tool.name))), ("description", .string(renderToolSample(tool)))])
+        .object([("name", .string(toCodemodeIdentifier(tool.name))), ("description", .string(renderToolSample(tool)))])
     })
 }
 
 private func looseName(_ name: String) -> String {
     let path = jsTrim(name).replacingOccurrences(of: ".", with: "__").replacingOccurrences(of: "/", with: "__")
-    let folded = identifier(path).lowercased()
+    let folded = toCodemodeIdentifier(path).lowercased()
     return folded.hasPrefix("mcp__") ? String(folded.dropFirst(5)) : folded
 }
 

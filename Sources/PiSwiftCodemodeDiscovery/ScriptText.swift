@@ -1,22 +1,6 @@
 import Foundation
 import PiSwiftAI
 
-/// The tag replaces each invalid Unicode code point with one underscore.
-func identifier(_ name: String) -> String {
-    var result = ""
-    for scalar in name.unicodeScalars {
-        switch scalar.value {
-        case 36, 65...90, 95, 97...122:
-            result.unicodeScalars.append(scalar)
-        case 48...57 where !result.isEmpty:
-            result.unicodeScalars.append(scalar)
-        default:
-            result.append("_")
-        }
-    }
-    return result.isEmpty ? "_" : result
-}
-
 private func isJSWhitespace(_ scalar: Unicode.Scalar) -> Bool {
     switch scalar.value {
     case 0x9...0xD, 0x20, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF:

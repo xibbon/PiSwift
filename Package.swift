@@ -151,7 +151,7 @@ let package = Package(
         ),
         .target(
             name: "PiSwiftCodemodeRuntime",
-            dependencies: ["PiSwiftAI"],
+            dependencies: ["PiSwiftAI", "PiSwiftCodemodeDiscovery"],
             swiftSettings: strictConcurrencySettings
         ),
         .target(
@@ -251,6 +251,7 @@ let package = Package(
         .testTarget(
             name: "PiSwiftCodemodeDiscoveryTests",
             dependencies: ["PiSwiftCodemodeDiscovery", "PiSwiftAI", "PiSwiftCodingAgent", "PiSwiftDurable"],
+            resources: [.copy("Fixtures")],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(

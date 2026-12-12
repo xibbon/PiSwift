@@ -1,14 +1,8 @@
 import Foundation
+import PiSwiftCodemodeDiscovery
 
 package func toCodemodeIdentifier(_ name: String) -> String {
-    var result = ""
-    for scalar in name.unicodeScalars {
-        let ascii = scalar.value
-        let valid = (65...90).contains(ascii) || (97...122).contains(ascii) || ascii == 95 || ascii == 36 ||
-            (!result.isEmpty && (48...57).contains(ascii))
-        result += valid ? String(scalar) : "_"
-    }
-    return result.isEmpty ? "_" : result
+    PiSwiftCodemodeDiscovery.toCodemodeIdentifier(name)
 }
 
 package func codemodeToolIdentifierCollision(_ entries: [(name: String, identifier: String)]) -> String? {

@@ -35,6 +35,7 @@ public struct CodemodeRuntimeStartOptions: Sendable {
     public var seed: UInt32
     public var tools: [CodemodeRuntimeTool]
     public var globals: [CodemodeRuntimeGlobal]
+    public var pendingNamespaces: [String]
     public var store: [String: AnyCodable]
     /// An object whose values are encoded JSON strings, as required by the prelude.
     /// Package adapters can use this path to preserve exact JavaScript keys.
@@ -54,7 +55,8 @@ public struct CodemodeRuntimeStartOptions: Sendable {
     public var onIdle: @Sendable (Int, Int, CodemodeRuntimeRun) async -> Void
 
     public init(startedAt: Double, seed: UInt32, tools: [CodemodeRuntimeTool] = [],
-                globals: [CodemodeRuntimeGlobal] = [], store: [String: AnyCodable] = [:],
+                globals: [CodemodeRuntimeGlobal] = [], pendingNamespaces: [String] = [],
+                store: [String: AnyCodable] = [:],
                 timeoutMs: Int? = nil, signal: CancellationToken? = nil, forceWatchdog: Bool = false,
                 onStarted: @escaping @Sendable (String, CodemodeRuntimeRun) async -> Void = { _, _ in },
                 onCall: @escaping @Sendable (CodemodeRuntimeCall, CodemodeRuntimeRun) async -> Void,
@@ -63,6 +65,7 @@ public struct CodemodeRuntimeStartOptions: Sendable {
         self.seed = seed
         self.tools = tools
         self.globals = globals
+        self.pendingNamespaces = pendingNamespaces
         self.store = store
         self.timeoutMs = timeoutMs
         self.signal = signal
@@ -121,6 +124,7 @@ extension JSCCodemodeEngine {
         let input = RuntimeInput(code: code, preludeSource: codemodePreludeSource,
                                  toolsJSON: try jsonString(options.tools),
                                  globalsJSON: try jsonString(options.globals), storeJSON: storeJSON,
+                                 pendingNamespaces: options.pendingNamespaces, registeredNames: names,
                                  useTimeLimit: usesTimeLimit(forceWatchdog: options.forceWatchdog),
                                  deterministic: .init(startedAt: options.startedAt, seed: options.seed, name: name))
         let run = CodemodeRuntimeRun(useTimeLimit: input.useTimeLimit)
@@ -273,8 +277,8 @@ public actor CodemodeRuntimeRun {
             case .stopGraceExpired:
                 selected?.usedWatchdog = true
                 complete()
-            case .call(let id, let target, let name, let argsJSON):
-                stopFlag.reject(.init(id: id, target: target, name: name, argsJSON: argsJSON, signal: CancellationToken()))
+            case .call(let call):
+                stopFlag.reject(call)
             default:
                 break
             }
@@ -283,17 +287,16 @@ public actor CodemodeRuntimeRun {
         switch event {
         case .output(let item):
             output.append(item)
-        case .call(let id, let target, let name, let argsJSON):
+        case .call(let call):
+            let id = call.id
             guard id == issued + 1, pending[id] == nil else {
                 select(brokenBridgeResult("invalid call id \(id)", output: output, watchdog: watchdog))
                 return
             }
-            if let argsJSON {
+            if let argsJSON = call.argsJSON {
                 do { try validateRuntimeJSONSyntax(argsJSON) }
                 catch { select(brokenBridgeResult("call arguments are not valid JSON", output: output, watchdog: watchdog)); return }
             }
-            let call = CodemodeRuntimeCall(id: id, target: target, name: name,
-                                           argsJSON: argsJSON, signal: CancellationToken())
             issued = id
             pending[id] = call
             await onCall?(call, self)
