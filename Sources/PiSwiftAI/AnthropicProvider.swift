@@ -27,7 +27,7 @@ private let claudeCodeToolLookup: [String: String] = Dictionary(
     uniqueKeysWithValues: claudeCodeTools.map { ($0.lowercased(), $0) }
 )
 
-private func toClaudeCodeName(_ name: String) -> String {
+func toClaudeCodeName(_ name: String) -> String {
     claudeCodeToolLookup[name.lowercased()] ?? name
 }
 
@@ -177,13 +177,14 @@ func streamAnthropicResponse(
                 throw StreamError.missingApiKey(model.provider)
             }
             let isOAuthToken = isAnthropicOAuthToken(apiKey)
+            let claudeCodeToolNames = isOAuthToken && options.claudeCodeToolNames != false
             let initialTools = getInitialSystemMessage(context.messages)?.toolsAdded ?? []
             let nativeToolChanges = compat.supportsMidConvoSystemMessages
                 && compat.supportsMidConvoToolChanges
                 && !initialTools.isEmpty
             let orderedTools = nativeToolChanges ? initialTools : currentTools
             let initialToolNames = nativeToolChanges
-                ? Set(initialTools.map { isOAuthToken ? toClaudeCodeName($0.name) : $0.name })
+                ? Set(initialTools.map { claudeCodeToolNames ? toClaudeCodeName($0.name) : $0.name })
                 : Set<String>()
             var disablePreferredStrictTools = hasExceededStrictToolLimits(options.sessionId)
             var requestOptions = options
@@ -203,7 +204,7 @@ func streamAnthropicResponse(
                 output.providerThinkingLevel = model.compat?.supportsMidConvoEffort == true && !anthropicThinkingDisabled(model: model, options: attemptOptions)
                     ? (attemptOptions.effort?.rawValue ?? "high") : nil
                 let toolDefinitions = try orderedTools.map {
-                    try anthropicToolDefinitionJSON($0, isOAuthToken: isOAuthToken,
+                    try anthropicToolDefinitionJSON($0, claudeCodeToolNames: claudeCodeToolNames,
                         supportsEagerToolInputStreaming: compat.supportsEagerToolInputStreaming,
                         supportsStrictTools: compat.supportsStrictTools,
                         disablePreferredStrictTools: disablePreferredStrictTools)
@@ -244,13 +245,13 @@ func streamAnthropicResponse(
                     model: model,
                     context: context,
                     options: attemptOptions,
-                    isOAuthToken: isOAuthToken,
+                    claudeCodeToolNames: claudeCodeToolNames,
                     compat: compat,
                     orderedTools: orderedTools
                 )
                 let systemInsertions = try pendingInsertions.map { insertion in
                     let definitions = nativeToolChanges ? try (insertion.message.toolsAdded ?? []).map {
-                        try anthropicToolDefinitionJSON($0, isOAuthToken: isOAuthToken,
+                        try anthropicToolDefinitionJSON($0, claudeCodeToolNames: claudeCodeToolNames,
                             supportsEagerToolInputStreaming: compat.supportsEagerToolInputStreaming,
                             supportsStrictTools: compat.supportsStrictTools,
                             disablePreferredStrictTools: disablePreferredStrictTools)
@@ -260,7 +261,7 @@ func streamAnthropicResponse(
                 }
                 let encodedBody = try restoreAnthropicProviderContent(restoreAnthropicToolResultContent(
                     anthropicJSONBody(parameters), model: model, messages: context.messages
-                ), model: model, messages: context.messages)
+                ), model: model, messages: context.messages, claudeCodeToolNames: claudeCodeToolNames)
                 let constrainedBody = injectAnthropicRequestBody(
                     body: encodedBody,
                     ttl: cacheTtl,
@@ -273,10 +274,12 @@ func streamAnthropicResponse(
                     nativeToolChanges: nativeToolChanges,
                     systemInsertions: systemInsertions,
                     isOAuthToken: isOAuthToken,
+                    claudeCodeToolNames: claudeCodeToolNames,
                     toolDefinitions: toolDefinitions
                 ) ?? encodedBody
                 let rawRequestBody = try await transformPayload(attemptOptions.onPayload, data: prepareAnthropicRawPayload(
-                    constrainedBody, model: model, context: Context(messages: context.messages), options: attemptOptions
+                    constrainedBody, model: model, context: Context(messages: context.messages), options: attemptOptions,
+                    claudeCodeToolNames: claudeCodeToolNames
                 ))
                 let preparedThread = try threadSessionId.flatMap { sessionId in
                     attemptOptions.disableContinuation == true ? nil : try AnthropicMessageThreadStore.shared.prepare(
@@ -491,7 +494,7 @@ func streamAnthropicResponse(
                         stream.push(.thinkingStart(contentIndex: output.content.count - 1, partial: output))
                         stream.push(.thinkingEnd(contentIndex: output.content.count - 1, content: thinkingBlock.thinking, partial: output))
                     case "tool_use":
-                        let toolName = isOAuthToken ? fromClaudeCodeName(block.name ?? "", tools: currentTools) : (block.name ?? "")
+                        let toolName = claudeCodeToolNames ? fromClaudeCodeName(block.name ?? "", tools: currentTools) : (block.name ?? "")
                         let tool = ToolCall(id: block.id ?? "", name: toolName, arguments: [:])
                         output.content.append(.toolCall(tool))
                         indexMap[index] = output.content.count - 1
@@ -610,20 +613,21 @@ func streamAnthropicResponse(
 
             if let content = rawContent.unmodeledContent
                 ?? (keepsContent || output.rawStopReason == "pause_turn" ? rawContent.content : nil) {
-                output.providerContent = AnyCodable(content)
+                output.providerContent = AnyCodable(anthropicToolUseNames(content, assistant: output, claudeCodeToolNames: false))
             }
 
             if let recordedThread, let recordedFullBody, let replyId = output.responseId,
                output.responseModel == nil {
                 let converted = convertAnthropicMessages(model: model, messages: [.assistant(output)],
-                    isOAuthToken: isOAuthToken).0.filter { $0.role == "assistant" }
+                    claudeCodeToolNames: claudeCodeToolNames).0.filter { $0.role == "assistant" }
                 let replyEncoder = JSONEncoder()
                 replyEncoder.keyEncodingStrategy = .convertToSnakeCase
                 if let reply = converted.first,
                    let data = try? replyEncoder.encode(reply),
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     let reply = restoreAnthropicProviderContent(json,
-                        replies: anthropicProviderContentByResponse(model: model, messages: [.assistant(output)]))
+                        replies: anthropicProviderContentByResponse(model: model, messages: [.assistant(output)],
+                            claudeCodeToolNames: claudeCodeToolNames))
                     try AnthropicMessageThreadStore.shared.record(recordedThread, model: model,
                         fullBody: recordedFullBody, betas: recordedBetas, reply: reply, replyId: replyId)
                 }
@@ -663,14 +667,14 @@ private func buildAnthropicParameters(
     model: Model,
     context: TranscriptContext,
     options: AnthropicOptions,
-    isOAuthToken: Bool,
+    claudeCodeToolNames: Bool,
     compat: ResolvedAnthropicCompat,
     orderedTools: [AITool]
 ) -> (MessageParameter, [AnthropicSystemInsertion]) {
     let (messages, insertions) = convertAnthropicMessages(
         model: model,
         messages: withoutInitialSystemMessage(context.messages),
-        isOAuthToken: isOAuthToken
+        claudeCodeToolNames: claudeCodeToolNames
     )
     let maxTokens = options.maxTokens ?? model.maxTokens
 
@@ -680,7 +684,7 @@ private func buildAnthropicParameters(
         if !prompt.isEmpty { system = .text(sanitizeSurrogates(prompt)) }
     }
 
-    let tools = orderedTools.isEmpty ? nil : convertAnthropicTools(orderedTools, isOAuthToken: isOAuthToken)
+    let tools = orderedTools.isEmpty ? nil : convertAnthropicTools(orderedTools, claudeCodeToolNames: claudeCodeToolNames)
 
     let thinkingEnabled = options.thinkingEnabled == true && model.reasoning
     let thinking: MessageParameter.Thinking? = {
@@ -692,7 +696,7 @@ private func buildAnthropicParameters(
     // adaptive and budget-based thinking).
     let temperature = thinkingEnabled || !compat.supportsTemperature ? nil : options.temperature
 
-    let toolChoice = options.toolChoice.map { convertAnthropicToolChoice($0, isOAuthToken: isOAuthToken) }
+    let toolChoice = options.toolChoice.map { convertAnthropicToolChoice($0, claudeCodeToolNames: claudeCodeToolNames) }
 
     let anthroModel = mapAnthropicModel(model.id)
 
@@ -1227,7 +1231,7 @@ struct AnthropicSystemInsertion: Sendable {
 private func convertAnthropicMessages(
     model: Model,
     messages: [Message],
-    isOAuthToken: Bool
+    claudeCodeToolNames: Bool
 ) -> ([MessageParameter.Message], [AnthropicSystemInsertion]) {
     let normalizeToolCallId: @Sendable (String, Model, AssistantMessage) -> String = { id, _, _ in
         let sanitized = id.replacingOccurrences(of: "[^a-zA-Z0-9_-]", with: "_", options: .regularExpression)
@@ -1256,7 +1260,7 @@ private func convertAnthropicMessages(
         case .assistant(let assistant):
             let contentObjects = anthropicProviderContent(assistant, model: model) != nil
                 ? [.text(anthropicProviderContentPlaceholder(assistant))]
-                : convertAssistantContent(assistant, isOAuthToken: isOAuthToken,
+                : convertAssistantContent(assistant, claudeCodeToolNames: claudeCodeToolNames,
                     allowEmptySignature: model.compat?.allowEmptySignature == true)
             if !contentObjects.isEmpty {
                 flushSystemMessages()
@@ -1319,7 +1323,7 @@ private func convertUserContent(model: Model, content: UserContent) -> MessagePa
     }
 }
 
-private func convertAssistantContent(_ assistant: AssistantMessage, isOAuthToken: Bool,
+private func convertAssistantContent(_ assistant: AssistantMessage, claudeCodeToolNames: Bool,
                                      allowEmptySignature: Bool) -> [MessageParameter.Message.Content.ContentObject] {
     var objects: [MessageParameter.Message.Content.ContentObject] = []
     for block in assistant.content {
@@ -1349,7 +1353,7 @@ private func convertAssistantContent(_ assistant: AssistantMessage, isOAuthToken
             }
         case .toolCall(let toolCall):
             let toolInput = convertToolArguments(toolCall.arguments)
-            let toolName = isOAuthToken ? toClaudeCodeName(toolCall.name) : toolCall.name
+            let toolName = claudeCodeToolNames ? toClaudeCodeName(toolCall.name) : toolCall.name
             objects.append(.toolUse(sanitizeToolCallId(toolCall.id), toolName, toolInput))
         default:
             continue
@@ -1411,10 +1415,10 @@ func restoreAnthropicToolResultContent(_ body: Data, model: Model, messages: [Me
     return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
 }
 
-private func convertAnthropicTools(_ tools: [AITool], isOAuthToken: Bool) -> [MessageParameter.Tool] {
+private func convertAnthropicTools(_ tools: [AITool], claudeCodeToolNames: Bool) -> [MessageParameter.Tool] {
     tools.compactMap { tool in
         let schema = anthropicJSONSchema(from: tool.parameters)
-        let toolName = isOAuthToken ? toClaudeCodeName(tool.name) : tool.name
+        let toolName = claudeCodeToolNames ? toClaudeCodeName(tool.name) : tool.name
         return .function(name: toolName, description: tool.description, inputSchema: schema)
     }
 }
@@ -1428,7 +1432,9 @@ private func anthropicJSONSchema(from parameters: [String: AnyCodable]) -> JSONS
     return try? JSONDecoder().decode(JSONSchema.self, from: data)
 }
 
-private func convertAnthropicToolChoice(_ choice: AnthropicToolChoice, isOAuthToken: Bool) -> MessageParameter.ToolChoice {
+private func convertAnthropicToolChoice(
+    _ choice: AnthropicToolChoice, claudeCodeToolNames: Bool
+) -> MessageParameter.ToolChoice {
     switch choice {
     case .auto:
         return .init(type: .auto)
@@ -1437,8 +1443,10 @@ private func convertAnthropicToolChoice(_ choice: AnthropicToolChoice, isOAuthTo
     case .none:
         return .init(type: .auto, disableParallelToolUse: true)
     case .tool(let name):
-        let toolName = isOAuthToken ? toClaudeCodeName(name) : name
-        return .init(type: .tool, name: toolName)
+        // Swift-only (since 2dc0e13): a forced choice names the tool as the request declares it.
+        // The tag passes the name unchanged (anthropic-messages.ts:1498-1502), which names an
+        // undeclared tool when the declarations use Claude Code's names.
+        return .init(type: .tool, name: claudeCodeToolNames ? toClaudeCodeName(name) : name)
     }
 }
 
@@ -1710,6 +1718,7 @@ func injectAnthropicRequestBody(
     nativeToolChanges: Bool = false,
     systemInsertions: [AnthropicSystemInsertion] = [],
     isOAuthToken: Bool = false,
+    claudeCodeToolNames: Bool = false,
     strictToolSchemas: [String: [String: AnyCodable]] = [:],
     toolDefinitions: [[String: AnyCodable]]? = nil
 ) -> Data? {
@@ -1753,7 +1762,7 @@ func injectAnthropicRequestBody(
             if nativeToolChanges {
                 let addedNames = Set((insertion.message.toolsAdded ?? []).map(\.name))
                 for tool in insertion.message.toolsRemoved ?? [] where !addedNames.contains(tool.name) {
-                    let name = isOAuthToken ? toClaudeCodeName(tool.name) : tool.name
+                    let name = claudeCodeToolNames ? toClaudeCodeName(tool.name) : tool.name
                     blocks.append(["type": "tool_removal", "tool": ["type": "tool_reference", "name": name]])
                 }
                 for definition in insertion.toolDefinitions {
@@ -1888,7 +1897,7 @@ private func anthropicStrictToolLimitErrorMessage(_ error: Error) -> String? {
 
 private func anthropicToolDefinitionJSON(
     _ tool: AITool,
-    isOAuthToken: Bool,
+    claudeCodeToolNames: Bool,
     supportsEagerToolInputStreaming: Bool,
     supportsStrictTools: Bool,
     disablePreferredStrictTools: Bool = false
@@ -1912,7 +1921,7 @@ private func anthropicToolDefinitionJSON(
     if let definitions = parameters["$defs"] { schema["$defs"] = definitions }
     if let definitions = parameters["definitions"] { schema["definitions"] = definitions }
     var definition: [String: AnyCodable] = [
-        "name": AnyCodable(isOAuthToken ? toClaudeCodeName(tool.name) : tool.name),
+        "name": AnyCodable(claudeCodeToolNames ? toClaudeCodeName(tool.name) : tool.name),
         "description": AnyCodable(tool.description),
         "input_schema": AnyCodable(schema.mapValues(\.value)),
     ]
@@ -2123,7 +2132,8 @@ private func anthropicThinkingDisabled(model: Model, options: AnthropicOptions) 
     return true
 }
 
-func prepareAnthropicRawPayload(_ data: Data, model: Model, context: Context, options: AnthropicOptions) throws -> Data {
+func prepareAnthropicRawPayload(_ data: Data, model: Model, context: Context, options: AnthropicOptions,
+    claudeCodeToolNames: Bool = false) throws -> Data {
     var payload = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
     payload["stream"] = true
     let thinkingDisabled = anthropicThinkingDisabled(model: model, options: options)
@@ -2143,7 +2153,7 @@ func prepareAnthropicRawPayload(_ data: Data, model: Model, context: Context, op
         let levels: [String?] = transformed.compactMap { message -> [String?]? in
             // A replayed reply always has a wire message, also when `content` is empty.
             guard case .assistant(let assistant) = message,
-                  anthropicProviderContent(assistant, model: model) != nil || !convertAssistantContent(assistant, isOAuthToken: isAnthropicOAuthToken(options.apiKey ?? ""),
+                  anthropicProviderContent(assistant, model: model) != nil || !convertAssistantContent(assistant, claudeCodeToolNames: claudeCodeToolNames,
                       allowEmptySignature: model.compat?.allowEmptySignature == true).isEmpty else { return nil }
             let level = assistant.providerThinkingLevel
             let valid = assistant.api == .anthropicMessages && assistant.provider == model.provider

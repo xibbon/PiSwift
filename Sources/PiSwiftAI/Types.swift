@@ -1769,8 +1769,8 @@ public struct AssistantMessage: Sendable {
     public var thinkingLevel: ModelThinkingLevel?
     public var endTurn: Bool?
     /// The provider's own content blocks, kept when the reply holds blocks `content` cannot
-    /// represent, such as Anthropic server tool calls and results. Replayed verbatim to the
-    /// same provider and model.
+    /// represent, such as Anthropic server tool calls and results. Replay to the same
+    /// provider and model uses the current request's spelling for client tool names.
     public var providerContent: AnyCodable?
 
     public init(
@@ -2693,6 +2693,10 @@ public struct AnthropicOptions: Sendable {
     /// v0.70.1: SDK max retries.
     public var maxRetries: Int?
     public var maxRetryDelayMs: Int?
+    /// With an OAuth token (Claude Pro/Max), send tools under Claude Code's names (`bash` as `Bash`, `read` as
+    /// `Read`, ...), so the model sees those names. Tool calls in the reply are mapped back to the request's tool names.
+    /// Default: true.
+    public var claudeCodeToolNames: Bool?
 
     public init(
         env: [String: String]? = nil,
@@ -2719,7 +2723,8 @@ public struct AnthropicOptions: Sendable {
         onProviderStreamEvent: ProviderStreamEventHandler? = nil,
         timeoutMs: Int? = nil,
         maxRetries: Int? = nil,
-        maxRetryDelayMs: Int? = nil
+        maxRetryDelayMs: Int? = nil,
+        claudeCodeToolNames: Bool? = nil
     ) {
         self.env = env
         self.temperature = temperature
@@ -2746,6 +2751,7 @@ public struct AnthropicOptions: Sendable {
         self.timeoutMs = timeoutMs
         self.maxRetries = maxRetries
         self.maxRetryDelayMs = maxRetryDelayMs
+        self.claudeCodeToolNames = claudeCodeToolNames
     }
 }
 

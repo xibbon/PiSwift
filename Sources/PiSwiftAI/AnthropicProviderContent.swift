@@ -78,6 +78,22 @@ private func anthropicCanReplay(_ block: [String: Any]) -> Bool {
 
 private let anthropicProviderContentMarker = "\u{E000}pi-provider-content:"
 
+/// A reply can mix client calls with opaque server blocks. Use the modeled call's
+/// local name even when an older transcript retained the original wire spelling.
+func anthropicToolUseNames(_ blocks: [[String: Any]], assistant: AssistantMessage,
+    claudeCodeToolNames: Bool) -> [[String: Any]] {
+    var names: [String: String] = [:]
+    for case .toolCall(let call) in assistant.content { names[call.id] = call.name }
+    return blocks.map { block in
+        guard block["type"] as? String == "tool_use",
+              let id = block["id"] as? String,
+              let name = names[id] ?? block["name"] as? String else { return block }
+        var result = block
+        result["name"] = claudeCodeToolNames ? toClaudeCodeName(name) : name
+        return result
+    }
+}
+
 /// The wire blocks to replay for `assistant`, or nil when it is converted from `content`.
 /// Server tool results only replay to the model that produced them.
 func anthropicProviderContent(_ assistant: AssistantMessage, model: Model) -> [[String: Any]]? {
@@ -95,8 +111,8 @@ func anthropicProviderContentPlaceholder(_ assistant: AssistantMessage) -> Strin
 }
 
 /// Replaces each replayed assistant message's placeholder with its wire blocks.
-func restoreAnthropicProviderContent(_ body: Data, model: Model, messages: [Message]) throws -> Data {
-    let replies = anthropicProviderContentByResponse(model: model, messages: messages)
+func restoreAnthropicProviderContent(_ body: Data, model: Model, messages: [Message], claudeCodeToolNames: Bool) throws -> Data {
+    let replies = anthropicProviderContentByResponse(model: model, messages: messages, claudeCodeToolNames: claudeCodeToolNames)
     guard !replies.isEmpty else { return body }
     var payload = try JSONSerialization.jsonObject(with: body) as? [String: Any] ?? [:]
     guard let wireMessages = payload["messages"] as? [[String: Any]] else { return body }
@@ -104,12 +120,12 @@ func restoreAnthropicProviderContent(_ body: Data, model: Model, messages: [Mess
     return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
 }
 
-func anthropicProviderContentByResponse(model: Model, messages: [Message]) -> [String: [[String: Any]]] {
+func anthropicProviderContentByResponse(model: Model, messages: [Message], claudeCodeToolNames: Bool) -> [String: [[String: Any]]] {
     var replies: [String: [[String: Any]]] = [:]
     for message in messages {
         guard case .assistant(let assistant) = message, let id = assistant.responseId,
               let blocks = anthropicProviderContent(assistant, model: model) else { continue }
-        replies[id] = blocks
+        replies[id] = anthropicToolUseNames(blocks, assistant: assistant, claudeCodeToolNames: claudeCodeToolNames)
     }
     return replies
 }

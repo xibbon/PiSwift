@@ -161,9 +161,24 @@ func googleInteractionsApi() -> ApiProvider {
     )
 }
 
-/// Register all built-in providers.
-public func registerBuiltInProviders() {
-    registerApiProvider(ApiProvider(
+/// Defaults for Anthropic Messages. An explicit request option takes precedence.
+public struct AnthropicMessagesSettings: Sendable {
+    public var claudeCodeToolNames: Bool?
+
+    public init(claudeCodeToolNames: Bool? = nil) {
+        self.claudeCodeToolNames = claudeCodeToolNames
+    }
+
+    func stream(model: Model, context: TranscriptContext, options: AnthropicOptions) -> AssistantMessageEventStream {
+        var request = options
+        request.claudeCodeToolNames = options.claudeCodeToolNames ?? claudeCodeToolNames
+        return streamAnthropic(model: model, context: context, options: request)
+    }
+}
+
+/// Apply the same defaults to full and simple Anthropic Messages requests.
+public func anthropicMessagesApi(settings: AnthropicMessagesSettings = .init()) -> ApiProvider {
+    ApiProvider(
         api: .anthropicMessages,
         stream: { model, context, options in
             let apiKey = options?.apiKey ?? getEnvApiKey(provider: model.provider, env: options?.env) ?? ""
@@ -188,14 +203,19 @@ public func registerBuiltInProviders() {
                 maxRetries: options?.maxRetries,
                 maxRetryDelayMs: options?.maxRetryDelayMs
             )
-            return streamAnthropic(model: model, context: context, options: providerOptions)
+            return settings.stream(model: model, context: context, options: providerOptions)
         },
         streamSimple: { model, context, options in
             let apiKey = options?.apiKey ?? getEnvApiKey(provider: model.provider, env: options?.env) ?? ""
             let providerOptions = mapAnthropicSimpleOptions(model: model, context: context, options: options, apiKey: apiKey)
-            return streamAnthropic(model: model, context: context, options: providerOptions)
+            return settings.stream(model: model, context: context, options: providerOptions)
         }
-    ), sourceId: "built-in")
+    )
+}
+
+/// Register all built-in providers.
+public func registerBuiltInProviders() {
+    registerApiProvider(anthropicMessagesApi(), sourceId: "built-in")
 
     registerApiProvider(ApiProvider(
         api: .openAICompletions,
