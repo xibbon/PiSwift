@@ -349,13 +349,24 @@ struct CodemodeDurableTests {
     }
 
     // :791 and812. Compatibility gates run before the VM or new child admission.
-    @Test(arguments: ["fingerprint", "version", "deadline"])
+    @Test(arguments: ["fingerprint", "version", "deadline", "v2"])
     func incompatibleOrExpiredStartsAdmitNoNewCalls(_ field: String) async throws {
         let chat = try CDChat { state in state.seq == 0 ? .init(calls: [cdHold]) : .init(result: .init(value: "done")) }
         let result = try await cdRestart(chat, mutate: { opened, task in
+            if field == "v2" {
+                let url = try #require(Bundle.module.url(forResource: "codemode-v190", withExtension: "json", subdirectory: "Fixtures"))
+                let frozen = try #require(try JSONValue(jsonData: Data(contentsOf: url))["start"])
+                try await opened.harness.commit({ tx in
+                    try await tx.doc(CodemodeRunDoc, taskId: task).set("start", frozen)
+                }, context: .background)
+                return
+            }
             try await cdMutateStart(opened, task, key: field, value: field == "fingerprint" ? "another sandbox" : field == "version" ? 0 : 1)
         })
         #expect(result.message.isError)
+        if field == "v2" {
+            #expect(cdText(result.message) == "The script cannot resume: it started under code mode version 2, this is 3.")
+        }
         #expect(cdText(result.message).contains(field == "deadline" ? "deadline passed" : "cannot resume"))
         #expect(result.starts.count == (field == "fingerprint" ? 2 : 1))
         #expect(result.tasks.count == 1)

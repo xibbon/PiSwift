@@ -11,7 +11,7 @@ import PiSwiftDurableTesting
 struct D12CodemodeImageTests {
     private var fixture: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Scripts/durable-fixtures/d12-codemode-image-v190.json")
+            .deletingLastPathComponent().appendingPathComponent("Scripts/durable-fixtures/d12-codemode-image-v1100.json")
     }
     private func normalize(_ value: JSONValue, cwd: String) -> JSONValue {
         switch value {
@@ -50,7 +50,7 @@ struct D12CodemodeImageTests {
     @Test(arguments: ["sqlite", "jsonl"])
     func persistedReadImageConversationMatchesTag(backend: String) async throws {
         let fixture = try JSONValue(jsonData: Data(contentsOf: fixture))
-        #expect(fixture["tag"] == "v1.9.0")
+        #expect(fixture["tag"] == "v1.10.0")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("d12-image-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -106,8 +106,7 @@ struct D12CodemodeImageTests {
             "entries": try JSONValue(encoding: entries.items),
             "documents": try JSONValue(encoding: documents.items), "values": .array(values)]
         let actual = normalize(records, cwd: directory.path)
-        // v1.9.0 packages/durable/src/codemode/describe.ts:25–31 uses the shared description
-        // from packages/codemode/src/discovery.ts:64–66. It also changes the recorded token counts.
+        // The tagged conversation includes version 5 model and nested tool tasks.
         let expected = try #require(fixture["records"])
         if let mismatch = difference(actual, expected) { Issue.record("\(backend): \(mismatch)") }
         try await harness.close(context: .background)

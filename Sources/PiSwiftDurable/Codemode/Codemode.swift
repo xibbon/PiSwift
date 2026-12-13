@@ -4,7 +4,7 @@ import PiSwiftChord
 import PiSwiftCodemodeDiscovery
 
 /// The version of the durable script data and result mapping.
-public let CODEMODE_MODULE_VERSION = 2
+public let CODEMODE_MODULE_VERSION = 3
 /// The tool name used for raw JavaScript calls.
 public let CODEMODE_TOOL_NAME = "codemode"
 /// The default token budget for inline tool declarations in the prompt.
@@ -118,8 +118,9 @@ internal actor DurableCodemodeCall {
         let agent = try await api.agent(context)
         let tools = try agent.callable.map { tool in
             CodemodeStart.Tool(name: tool.name, jsName: toCodemodeIdentifier(tool.name), description: try codemodeSample(of: tool),
-                structured: tool.structuredOutputSchema == nil ? nil : true, hidden: codemodeHasPrefix(tool.name, codemodeInternalPrefix) ? true : nil)
+                hidden: codemodeHasPrefix(tool.name, codemodeInternalPrefix) ? true : nil)
         }
+        let pending = pendingNamespaces(agent.extensions)
         let models = options.models ? codemodeCatalogGlobals + modelNames : []
         let globals = (DiscoveryGlobal.allCases.map(\.rawValue) + models).map {
             CodemodeDeclaredGlobal(name: $0, spread: true)
@@ -135,7 +136,8 @@ internal actor DurableCodemodeCall {
                 let values = try store.get("values")?.objectValue ?? [:]
                 let start = CodemodeStart(version: CODEMODE_MODULE_VERSION, startedAt: time, seed: seed,
                     deadline: parsed.options.timeoutMs.map { time + Double($0) }, tools: tools,
-                    globals: globals, maxOutputTokens: parsed.options.maxOutputTokens ?? 10000, store: values)
+                    pendingNamespaces: pending, globals: globals,
+                    maxOutputTokens: parsed.options.maxOutputTokens ?? 10000, store: values)
                 try run.set("start", JSONValue(encoding: start))
             }
             let journal = try await tx.doc(CodemodeJournalDoc, taskId: self.api.taskId)
@@ -162,7 +164,7 @@ internal actor DurableCodemodeCall {
         let started = try await options.sandbox.start(source: parsed.code, name: "codemode", options: .init(
             startedAt: start.startedAt, seed: start.seed,
             tools: start.tools.filter { $0.hidden != true }.map { .init(name: $0.name, jsName: $0.jsName, description: $0.description) },
-            globals: start.globals, store: start.store, timeoutMs: remaining,
+            globals: start.globals, pendingNamespaces: start.pendingNamespaces ?? [], store: start.store, timeoutMs: remaining,
             onStarted: { [weak self] fingerprint, run in await self?.onStarted(fingerprint, run: run) },
             onCall: { [weak self] call, run in await self?.onCall(call, run: run) },
             onIdle: { [weak self] seq, issued, run in await self?.onIdle(seq, issued: issued, run: run) }))
@@ -202,7 +204,7 @@ internal actor DurableCodemodeCall {
     func onStarted(_ fingerprint: String, run: any CodemodeRun) async {
         self.run = run
         do {
-            if let recorded = start.fingerprint, recorded != fingerprint {
+            if let recorded = start.fingerprint, !harnessNamesEqual(recorded, fingerprint) {
                 ended = try await decide(failureResult("The script cannot resume: the sandbox changed since it started (\(recorded) -> \(fingerprint))."))
                 await run.abort(message: "Sandbox fingerprint changed"); return
             }
@@ -452,9 +454,12 @@ internal actor DurableCodemodeCall {
             if var row = rows[call.id] { row.status = .error; row.error = message; rows[call.id] = row }
             return .failure(message: message, properties: [:])
         }
-        let result = try await api.executeTool(call.name, arguments: args, context: context, options: .init(key: "c\(call.id)"))
+        let declared = start.tools.contains { harnessNamesEqual($0.name, call.name) }
+        let namespace = declared ? nil : pendingNamespaceOf(call.name, namespaces: start.pendingNamespaces ?? [])
+        let result = try await api.executeTool(call.name, arguments: args, context: context,
+                                               options: .init(key: "c\(call.id)", namespace: namespace))
         if call.name == "pi.codemode.models.generateImages" { generatedImages += result.structuredOutput?["output"]?.arrayValue?.filter { $0["type"] == "image" }.count ?? 0 }
-        let structured = start.tools.first { harnessNamesEqual($0.name, call.name) }?.structured == true
+        let structured = result.structured == true
         if !structured, !result.diagnostics.isEmpty, await active() {
             noteTruncation(call, diagnostics: result.diagnostics)
         }

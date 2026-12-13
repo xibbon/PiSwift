@@ -43,6 +43,7 @@ public actor JSCCodemodeSandbox: CodemodeSandbox {
                 return tool
             },
             globals: options.globals.map { .init(name: $0.name, spread: $0.spread) },
+            pendingNamespaces: options.pendingNamespaces,
             timeoutMs: timeout, forceWatchdog: forceWatchdog,
             onStarted: { fingerprint, runtime in
                 await run.attach(runtime)

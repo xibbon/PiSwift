@@ -1,4 +1,5 @@
 import PiSwiftChord
+import func PiSwiftCodemodeDiscovery.pendingNamespaceOf
 
 /// A host-controlled script engine. A start name must stay the same during replay.
 /// The fingerprint must identify the engine and deterministic scheduler version.
@@ -42,6 +43,8 @@ public struct CodemodeRunOptions: Sendable {
     public var seed: UInt32
     public var tools: [CodemodeDeclaredTool]
     public var globals: [CodemodeDeclaredGlobal]
+    /// Names saved at script start. Forward undeclared calls under these names by their full name.
+    public var pendingNamespaces: [String]
     public var store: JSONObject
     public var timeoutMs: Double?
     /// Engines must await this callback before they issue calls. The handle permits delivery during start.
@@ -51,14 +54,21 @@ public struct CodemodeRunOptions: Sendable {
     /// No idle event is sent for a drain that ends the script.
     public var onIdle: @Sendable (Int, Int, any CodemodeRun) async -> Void
     public init(startedAt: Double, seed: UInt32, tools: [CodemodeDeclaredTool] = [],
-                globals: [CodemodeDeclaredGlobal] = [], store: JSONObject = [:], timeoutMs: Double? = nil,
+                globals: [CodemodeDeclaredGlobal] = [], pendingNamespaces: [String] = [],
+                store: JSONObject = [:], timeoutMs: Double? = nil,
                 onStarted: @escaping @Sendable (String, any CodemodeRun) async -> Void = { _, _ in },
                 onCall: @escaping @Sendable (CodemodeHostCall, any CodemodeRun) async -> Void = { _, _ in },
                 onIdle: @escaping @Sendable (Int, Int, any CodemodeRun) async -> Void = { _, _, _ in }) {
         self.startedAt = startedAt; self.seed = seed; self.tools = tools; self.globals = globals
+        self.pendingNamespaces = pendingNamespaces
         self.store = store; self.timeoutMs = timeoutMs
         self.onStarted = onStarted; self.onCall = onCall; self.onIdle = onIdle
     }
+    package func acceptsTool(_ name: String) -> Bool {
+        tools.contains { harnessNamesEqual($0.name, name) } ||
+            pendingNamespaceOf(name, namespaces: pendingNamespaces) != nil
+    }
+
     /// Checks values at the JSON and declaration boundaries before an engine starts.
     public func validate() throws {
         guard startedAt.isFinite, startedAt >= 0 else { throw CodemodeProtocolError.invalidClock }

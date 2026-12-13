@@ -174,7 +174,7 @@ private actor DeterministicCodemodeRun: CodemodeRun {
         for planned in step.calls {
             let declared: Bool
             switch planned.target {
-            case .tool: declared = options.tools.contains { $0.name.utf16.elementsEqual(planned.name.utf16) }
+            case .tool: declared = options.acceptsTool(planned.name)
             case .global: declared = options.globals.contains { $0.name.utf16.elementsEqual(planned.name.utf16) }
             }
             guard declared, planned.args?.isStrictJSON ?? true else {

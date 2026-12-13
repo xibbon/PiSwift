@@ -163,7 +163,7 @@ struct CodemodeWarningFileTests {
     @Test func runtimesReopenEachOthersFiles() async throws {
         let directory = try sqliteTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        try tagged("--prepare-codemode", directory: directory)
+        try tagged("--prepare-codemode-v1100", directory: directory)
         let data = try Data(contentsOf: directory.appendingPathComponent("codemode-runs.json"))
         let plan = try JSONDecoder().decode([Fixture].self, from: data)
         let modern = try await swiftWrites(truncate: true)
@@ -173,8 +173,8 @@ struct CodemodeWarningFileTests {
             try await resume(item)
             try await export(item, writes: item.stage == "legacy" ? clean : modern)
         }
-        // v1.9.0 live.ts:207. Fresh Swift files store pi.live version 4.
-        try tagged("--verify-codemode-v190", directory: directory)
+        // Use the same module and tool versions on both sides of the restart.
+        try tagged("--verify-codemode-v1100", directory: directory)
     }
 }
 #endif

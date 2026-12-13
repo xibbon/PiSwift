@@ -441,7 +441,8 @@ private func discoveryCatalog(tools: [ToolRegistration], extensions: [Extension]
     return try DiscoveryCatalog(
         tools: tools.map { try discoveryTool($0, namespace: owners[Data($0.name.utf8)]?.name) },
         namespaces: declaredNamespaces(extensions).map {
-            DiscoveryNamespace(name: $0.name, description: $0.description, instructions: $0.instructions)
+            DiscoveryNamespace(name: $0.name, description: $0.description, instructions: $0.instructions,
+                               pending: $0.pending == true)
         })
 }
 

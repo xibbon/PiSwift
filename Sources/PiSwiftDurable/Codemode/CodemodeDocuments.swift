@@ -35,7 +35,8 @@ internal struct CodemodeStart: Sendable, Codable {
         var name: String
         var jsName: String
         var description: String
-        var structured: Bool?
+        // Retain the v2 field only when reading and round-tripping historical starts.
+        private(set) var structured: Bool?
         var hidden: Bool?
     }
     struct Namespace: Sendable, Codable {
@@ -52,6 +53,8 @@ internal struct CodemodeStart: Sendable, Codable {
     var tools: [Tool]
     // Older starts include these declarations. Discovery reads the resolved agent.
     var namespaces: [Namespace]?
+    // Absent on starts before module version 3.
+    var pendingNamespaces: [String]?
     var globals: [CodemodeDeclaredGlobal]
     var maxOutputTokens: Int
     var store: JSONObject

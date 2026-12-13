@@ -3,7 +3,7 @@
 > **Experimental.** The API can change without notice between releases.
 
 PiSwiftDurable ports the library core of
-[@earendil-works/pi-durable v1.9.1](https://github.com/earendil-works/pi/tree/v1.9.1/packages/durable).
+[@earendil-works/pi-durable v1.10.0](https://github.com/earendil-works/pi/tree/v1.10.0/packages/durable).
 It uses PiSwiftAI for model types, PiSwiftChord for JSON state and observation,
 PiSwiftIgnore for file listings, and PiSwiftCodemodeDiscovery for tool discovery.
 The package requires macOS 15 or iOS 18. It uses Swift 6 strict concurrency.
@@ -490,7 +490,21 @@ It journals results before delivery, checks calls during replay, and commits suc
 store writes with the final result. Supply model services if model globals are enabled.
 The deterministic sandbox in the testing module is a scripted test fake. It does not run
 JavaScript. `PiSwiftDurableJSC` supplies `JSCCodemodeSandbox` for JavaScriptCore.
-Resume live work with the matching engine fingerprint.
+Resume live work with the matching engine fingerprint. Module version 3 rejects
+unfinished version 2 scripts before it starts the sandbox.
+
+Declare a `ToolNamespace` with `pending: true` on the extension before its tools arrive.
+Use `namespace` for one group or `namespaces` for several. The first declaration wins.
+The section lists an empty pending group as connecting. A script can already call
+`tools.Docs.Search(...)` for `docs__search`. Install the updated extension with the tools
+and clear `pending` when registration ends, including after a connection failure.
+A missing tool waits up to one minute while its namespace is pending.
+
+The start record fixes the tool declarations and pending names. Custom sandboxes must
+pass those names to the script engine. Each live `api()` lookup reads the agent for the current task phase.
+A registry change can wake a nested call while that agent still has the earlier catalog.
+After restart, a new lookup can see newly installed tools. Replay uses the saved answer
+for each previous lookup.
 
 When a nested tool without a structured result schema reports `truncated`, codemode
 adds a `nested_output_truncated` warning to the outer result. The script receives
@@ -544,7 +558,7 @@ Examples 18 and 19 retain their library print and event scenarios without CLI ex
 Most tests use fake models and temporary directories. The compile-only spec-usage test
 checks public Swift API shapes and marks TypeScript-only forms.
 
-The [v1.9.1 spec](https://github.com/earendil-works/pi/blob/v1.9.1/packages/durable/docs/spec.md)
+The [v1.10.0 spec](https://github.com/earendil-works/pi/blob/v1.10.0/packages/durable/docs/spec.md)
 is the current upstream reference. This README describes the tested Swift surface.
 Use the [v1.8.0 spec](https://github.com/earendil-works/pi/blob/v1.8.0/packages/durable/docs/spec.md)
 for the earlier release's behavior.

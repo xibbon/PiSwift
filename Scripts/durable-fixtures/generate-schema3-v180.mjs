@@ -6,12 +6,15 @@ import { join } from 'node:path';
 import { mirrorV170 } from './mirror-v170.mjs';
 import { mirrorV180 } from './mirror-v180.mjs';
 import { mirrorV190 } from './mirror-v190.mjs';
+import { mirrorV1100 } from './mirror-v1100.mjs';
 import { readRecordedCalls } from './sqlite-fixtures.mjs';
 import { calls, checkIdentities, compareWriters, corruptions, damage, snapshot, writes } from './schema3-case.mjs';
 import { buildLegacySwift } from './schema3-legacy.mjs';
 import { prepareCodemodeRuns, prepareStoredResults, verifyCodemodeRuns, verifyStoredResults } from './schema3-stored-results.mjs';
 
-const [mode, supplied] = process.argv.slice(2);
+const [request, supplied] = process.argv.slice(2);
+const v1100 = ['--prepare-codemode-v1100', '--verify-codemode-v1100'].includes(request);
+const mode = v1100 ? request.slice(0, -'-v1100'.length) : request;
 const verifySwiftV4 = mode === '--verify-codemode-v190';
 if (!verifySwiftV4 && !['--check', '--prepare', '--verify', '--prepare-codemode', '--verify-codemode'].includes(mode)) {
   throw new Error('Unknown schema-3 fixture mode: ' + mode);
@@ -24,7 +27,7 @@ const plan = [];
 const guard = 'CHECK constraint failed: an indexed string holds a lone surrogate or NUL, which plain text cannot keep';
 const newer = 'SQLite schema version 3 is newer than supported version 2';
 const oldSource = await mirrorV170();
-const newSource = verifySwiftV4 ? await mirrorV190() : await mirrorV180();
+const newSource = v1100 ? await mirrorV1100() : verifySwiftV4 ? await mirrorV190() : await mirrorV180();
 
 async function tagged(source) {
   const { BACKGROUND_CONTEXT: context } = await source.import('packages/chord/src/context/index.ts');
