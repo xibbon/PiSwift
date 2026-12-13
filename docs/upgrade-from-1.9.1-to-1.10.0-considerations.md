@@ -1,7 +1,7 @@
 # Upgrade from 1.9.1 to 1.10.0: considerations for the team that upgrades the Agent
 
 **Applies to:** an application that embeds PiSwift, MiniTui or PiSwiftTui (for example Xogot) and moves from the port of `pi-mono` v1.9.1 to the port of v1.10.0 (tag `23b38e60d`, 2026-12-12).
-**State on 2026-12-12:** the port is complete and local (not pushed). PiSwift `d24979d` plus this document, PiSwiftTui `e360f2b`, MiniTui `98170d7`. All 9,295 tests pass (PiSwift 7,208, PiSwiftTui 1,196, MiniTui 891). The iOS builds of PiSwiftCodingAgent, PiSwiftCodingAgentDurable, PiSwiftDurableJSC, PiSwiftMCP, PiMCPAdapter and PiSwiftCodemodeDiscovery pass. The durable fixture matrix has 0 gaps, the catalog verifier has zero differences, and the MCP conformance driver has no regressions.
+**State on 2026-12-13:** the port is complete and local (not pushed). PiSwift `45b61bf` (with the review fixes RV1, section 2.5) plus this document, PiSwiftTui `e360f2b`, MiniTui `98170d7`. After RV1, 9,305 tests ran (PiSwift 7,218, PiSwiftTui 1,196, MiniTui 891) and all pass except one older intermittent durable test (`HarnessH6FacadeTests.settledSubmissionWaitAdmittedBeforeCloseStillReturns`, which also fails in 1.9.1; it passed in two more full runs). The iOS builds of PiSwiftCodingAgent, PiSwiftCodingAgentDurable, PiSwiftDurableJSC, PiSwiftMCP, PiMCPAdapter and PiSwiftCodemodeDiscovery pass. The durable fixture matrix has 0 gaps, the catalog verifier has zero differences, and the MCP conformance driver has no regressions (both before RV1).
 
 The main feature of this release is **pending namespaces**: a group of tools that is still arriving (for example the tools of an MCP server that is still connecting) is listed as "connecting", and a codemode script can call its tools before they exist. The call waits for the tool, for one minute at most. The other changes are smaller: catalog updates, an Anthropic option, path and cache-notice fixes, and faster MiniTui rendering. The order reports are in `intake-v1.10.0/orders/<ID>-report.md`. The other records are `sync-plan.md` (section "v1.10.0 Upgrade Plan", decisions X1–X9), `follow-ups.md` §30 and `Porting-Guide.md` §7.23.
 
@@ -54,6 +54,16 @@ Session files and settings do not change. The durable tool task record (`pi.tool
 - **Context files and extensions:** a context file or an extension reached through two paths (a symlink, `..`) is loaded once. The reported path keeps the spelling that was selected.
 - **Cache-miss notice:** the "model changed" reason compares the served model ids, so a router no longer gives a false model-switch reason.
 - **Edit and write tools:** calls to the same file share one queue also through path aliases. A cancelled call reports the abort after the write in progress is complete.
+
+### 2.5 Review fixes (RV1, after the closeout)
+
+- Classic hooks (`options.hooks`, hook bundles) and extensions share one pending map per load, so codemode sees a pending namespace that a classic hook declares.
+- An extension whose factory fails no longer leaves its pending namespaces listed as connecting (Swift-only; upstream keeps them until readiness settles).
+- While an MCP server is pending, a script can call a tool by its full name also when `createMcpToolName` shortened it (more than 64 characters). Swift-only: upstream has the same limit.
+- A reconnect no longer makes a waiting script call fail: the call follows the newer attempt. A disable ends the wait with `MCP server "<name>" is disabled.`
+- A second `session_start` in one runtime (RPC new, switch, fork) hides the previous session's MCP tools and closes their connections.
+- Enabling a server that is already connected keeps its connection (Swift-only; upstream starts a new connection), so tool list changes and exposure changes keep working.
+- The warning "MCP tools are only reachable…" now shows once per session.
 
 ## 3. Anthropic
 
