@@ -217,19 +217,21 @@ func c1McpCollidingToolNamesRouteIndependently(_ reverse: Bool) async throws {
 
 @Test(.timeLimit(.minutes(1)), arguments: [McpExposure.codemode, .deferred])
 func c1McpFirstPromptStartsDiscoveryBeforeBackgroundConnect(_ exposure: McpExposure) async throws {
-    let gate = LockedState(false)
-    let fixture = C1McpFixture(gate: gate)
-    await fixture.start()
-    let (runtime, api, active) = c1Runtime([c1Entry("slow", exposure: exposure)], fixtures: ["slow": fixture])
-    await runtime.start(context: c1Context())
-    await runtime.waitForFirstPrompt(context: c1Context())
-    #expect(active.withLock { $0 } == [exposure == .codemode ? CODEMODE_TOOL_NAME : TOOL_SEARCH_TOOL_NAME])
-    #expect(api.tools["mcp__slow__search"] == nil)
-    #expect(await runtime.serversSection()?.contains("- mcp__slow (\(exposure == .codemode ? "codemode" : "tool_search"))") == true)
-    gate.withLock { $0 = true }
-    try await runtime.waitForServers()
-    #expect(api.tools["mcp__slow__search"] != nil)
-    await runtime.shutdown(); await fixture.close()
+    let peer = MC1Peer()
+    let host = MC1Harness([peer], entry: c1Entry("slow", exposure: exposure))
+    let session = try await host.session()
+    #expect(session.getActiveToolNames().contains(exposure == .codemode ? CODEMODE_TOOL_NAME : TOOL_SEARCH_TOOL_NAME))
+    session.setActiveToolsByName(session.getActiveToolNames() + [CODEMODE_TOOL_NAME])
+    try await session.prompt("go")
+    let sections = try #require(c1SystemMessages(session).first?.sections)
+    #expect(sections["codemode"]?.contains("- mcp__slow (connecting: its tools are not listed yet; a call to one by name waits for it)") == true)
+    #expect(sections[MCP_SERVERS_SECTION] == nil)
+    #expect(!session.getAllTools().contains { $0.name == "mcp__slow__search" })
+    let entry = try host.pending()
+    peer.release.fire()
+    try await entry.ready.value
+    #expect(session.getAllTools().contains { $0.name == "mcp__slow__search" })
+    await mc1Shutdown(session)
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [false, true])
@@ -260,49 +262,43 @@ func c1McpFirstPromptWaitsForConfiguredDirectTools(_ override: Bool) async throw
     await runtime.shutdown(); await fixture.close()
 }
 
-// v1.9.0 agent-session-mcp.test.ts:889–912, “waits for the servers a codemode script names (%s)”.
-@Test(.timeLimit(.minutes(1)), arguments: ["tools.mcp__slow_docs__search({})", "tools.mcp.slow_docs.search({})",
-    "tools.MCP__Slow_Docs__Search({})", "api()", "searchTools('docs')", "describeNamespace('slow-docs')", "describeTool('x')", "ALL_TOOLS"])
-func c1McpCodemodeWaitsForServersUsedByScript(_ code: String) async throws {
-    let gate = LockedState(false)
-    let fixture = C1McpFixture(gate: gate)
-    await fixture.start()
-    let (runtime, api, _) = c1Runtime([c1Entry("slow-docs")], fixtures: ["slow-docs": fixture])
-    await runtime.start(context: c1Context())
-    let finished = LockedState(false), entered = LockedState(false)
-    let wait = Task {
-        entered.withLock { $0 = true }
-        try await runtime.toolCall(event: ToolCallEvent(toolName: CODEMODE_TOOL_NAME, toolCallId: "wait", input: ["code": AnyCodable(code)]), context: c1Context())
-        finished.withLock { $0 = true }
-    }
-    #expect(try await c1Eventually { await fixture.methods().contains("initialize") })
-    #expect(try await c1Eventually { entered.withLock { $0 } })
-    #expect(!finished.withLock { $0 })
-    gate.withLock { $0 = true }
-    try await wait.value
-    #expect(api.tools["mcp__slow_docs__search"] != nil)
-    await runtime.shutdown(); await fixture.close()
+@Test(.timeLimit(.minutes(1)), arguments: ["tools.mcp__slow_docs__search", "tools.mcp.slow_docs.search",
+    "tools.MCP__Slow_Docs__Search"])
+func c1McpCodemodeWaitsForServersUsedByScript(_ call: String) async throws {
+    let peer = MC1Peer()
+    let session = try await MC1Harness([peer], entry: c1Entry("slow-docs")).session()
+    let running = MC1Signal()
+    let unsubscribe = mc1ObserveRunning(session, running)
+    defer { unsubscribe() }
+    let prompt = Task { try await mc1Run("return await \(call)({query:'q'})", in: session) }
+    try await running.wait()
+    #expect(await peer.fixture.calledTools().isEmpty)
+    peer.release.fire()
+    try await prompt.value
+    #expect(try c1ScriptResult(session).contains("q guide"))
+    #expect(await peer.fixture.calledTools() == ["search"])
+    await mc1Shutdown(session)
 }
 
 @Test(.timeLimit(.minutes(1))) func c1McpCodemodeWaitsOnlyForNamedServer() async throws {
-    let firstGate = LockedState(false), secondGate = LockedState(false)
-    let first = C1McpFixture(gate: firstGate), second = C1McpFixture(gate: secondGate)
-    await first.start(); await second.start()
-    let (runtime, api, _) = c1Runtime([c1Entry("first"), c1Entry("second")], fixtures: ["first": first, "second": second])
-    await runtime.start(context: c1Context())
-    let wait = Task { try await runtime.toolCall(event: ToolCallEvent(toolName: CODEMODE_TOOL_NAME, toolCallId: "one", input: ["code": AnyCodable("tools.mcp__first__search({})")]), context: c1Context()) }
-    #expect(try await c1Eventually {
-        let firstStarted = await first.methods().contains("initialize")
-        let secondStarted = await second.methods().contains("initialize")
-        return firstStarted && secondStarted
-    })
-    firstGate.withLock { $0 = true }
-    try await wait.value
-    #expect(api.tools["mcp__first__search"] != nil)
-    #expect(api.tools["mcp__second__search"] == nil)
-    secondGate.withLock { $0 = true }
-    try await runtime.waitForServers()
-    await runtime.shutdown(); await first.close(); await second.close()
+    let first = MC1Peer(), second = MC1Peer()
+    let lookup = MC1Signal()
+    let options = McpExtensionOptions(loadConfig: { _ in .init(servers: [c1Entry("first"), c1Entry("second")]) },
+        createTransport: { entry, _, _ in entry.name == "first" ? first : second },
+        credentials: McpOAuthCredentialStore(backend: InMemoryAuthStorageBackend()))
+    let session = try await c1ScriptSession(entry: c1Entry("first"), fixture: first.fixture, mcpOptions: options)
+    _ = await session.hookRunner?.emit(SessionStartEvent())
+    let unsubscribe = mc1ObserveRunning(session, lookup)
+    defer { unsubscribe() }
+    try await second.entered.wait()
+    let prompt = Task { try await mc1Run("return await tools.mcp__first__search({query:'q'})", in: session) }
+    try await lookup.wait()
+    first.release.fire()
+    try await prompt.value
+    #expect(try c1ScriptResult(session).contains("q guide"))
+    #expect(!session.getAllTools().contains { $0.name == "mcp__second__search" })
+    await mc1Shutdown(session)
+    #expect(second.closed.withLock { $0 })
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [TOOL_SEARCH_TOOL_NAME, LIST_MCP_RESOURCES_TOOL, LIST_MCP_RESOURCE_TEMPLATES_TOOL, READ_MCP_RESOURCE_TOOL])
@@ -381,7 +377,7 @@ private func c1SystemMessages(_ session: AgentSession) -> [SystemMessage] {
     session.sessionManager.buildSessionProjection().messages.compactMap(\.transcriptSystemMessage)
 }
 
-// v1.9.0 agent-session-mcp.test.ts:831–841, “lists a server before it connects and appends its summary with the next prompt”.
+// v1.10.0 agent-session-mcp.test.ts:824–848, “lists a server as connecting before it connects and appends its summary with the next prompt”.
 @Test(.timeLimit(.minutes(1))) func c1McpServerSectionAppendsSummaryAtNextPrompt() async throws {
     let gate = LockedState(false)
     let fixture = C1McpFixture(instructions: "Slow docs.\nMore.", gate: gate)
@@ -392,8 +388,8 @@ private func c1SystemMessages(_ session: AgentSession) -> [SystemMessage] {
     try await session.prompt("first")
     let initial = c1SystemMessages(session)
     #expect(initial.count == 1)
-    #expect(initial.first?.sections?.entries.contains { $0.name == "codemode" } == false)
-    #expect(initial.first?.sections?[MCP_SERVERS_SECTION]?.contains("- mcp__slow (codemode)\n") == true)
+    #expect(initial.first?.sections?.entries.contains { $0.name == MCP_SERVERS_SECTION } == false)
+    #expect(initial.first?.sections?["codemode"]?.contains("\n- mcp__slow (connecting: its tools are not listed yet; a call to one by name waits for it)") == true)
     gate.withLock { $0 = true }
     #expect(try await c1Eventually { session.getAllTools().contains { $0.name == "mcp__slow__search" } })
     try await session.prompt("second")
@@ -401,8 +397,7 @@ private func c1SystemMessages(_ session: AgentSession) -> [SystemMessage] {
     let systems = c1SystemMessages(session)
     #expect(systems.count == 2)
     let patch = try #require(systems.last?.sections)
-    #expect(Set(patch.entries.map(\.name)) == [MCP_SERVERS_SECTION, "codemode"])
-    #expect(patch.entries.contains(.init(name: MCP_SERVERS_SECTION, value: nil)))
+    #expect(patch.entries.map(\.name) == ["codemode"])
     #expect(patch["codemode"]?.contains("\n- mcp__slow: Slow docs.\n") == true)
     #expect(patch["codemode"]?.contains("More.") == false)
     let patchIndex = try #require(messages.lastIndex { $0.transcriptSystemMessage != nil })
@@ -411,7 +406,7 @@ private func c1SystemMessages(_ session: AgentSession) -> [SystemMessage] {
     _ = await runner.emit(SessionShutdownEvent(reason: .quit)); await fixture.close()
 }
 
-// v1.9.0 agent-session-mcp.test.ts:844–857, “waits for servers with direct tools before listing the servers”.
+// v1.10.0 agent-session-mcp.test.ts:850–865, “lists a server with direct tools as connecting while the first prompt waits for it”.
 @Test(.timeLimit(.minutes(1))) func c1McpDirectWaitFinishesBeforeServerSectionIsBuilt() async throws {
     let gate = LockedState(false)
     let fixture = C1McpFixture(tools: ["search", "shot"], instructions: "Slow docs.", gate: gate)
@@ -422,13 +417,19 @@ private func c1SystemMessages(_ session: AgentSession) -> [SystemMessage] {
     let runner = try #require(session.hookRunner)
     defer { session.dispose() }
     _ = await runner.emit(SessionStartEvent())
+    let declared = LockedState<[String]>([])
+    session.agent.streamFn = { model, context, _ in
+        declared.withLock { $0 = getCurrentTools(context.messages).map(\.name) }
+        return c1PromptResponse(model)
+    }
     let prompt = Task { try await session.prompt("first") }
     #expect(try await c1Eventually { afterCodemode.entered.withLock { $0 } })
     gate.withLock { $0 = true }
     try await prompt.value
     let sections = try #require(c1SystemMessages(session).first?.sections)
-    #expect(sections[MCP_SERVERS_SECTION]?.contains("- mcp__slow (codemode): Slow docs.") == true)
-    #expect(!sections.entries.contains { $0.name == "codemode" })
+    #expect(!sections.entries.contains { $0.name == MCP_SERVERS_SECTION })
+    #expect(sections["codemode"]?.contains("- mcp__slow (connecting: its tools are not listed yet; a call to one by name waits for it)") == true)
+    #expect(declared.withLock { $0.contains("mcp__slow__search") })
     _ = await runner.emit(SessionShutdownEvent(reason: .quit)); await fixture.close()
 }
 
@@ -807,36 +808,37 @@ private func c1ObservePrompt() -> (hook: InlineExtension, entered: LockedState<B
     await fixture.close()
 }
 
-// v1.9.0 agent-session-mcp.test.ts:889–912, “waits for the servers a codemode script names (%s)”.
-@Test(.timeLimit(.minutes(1)), arguments: ["tools.mcp__slow__search", "tools.mcp.slow.search", "tools.MCP__Slow__Search"])
+// v1.10.0 agent-session-mcp.test.ts:897–925.
+@Test(.timeLimit(.minutes(1)), arguments: ["tools.mcp__slow__search", "tools.mcp.slow.search",
+    "tools.mcp__slow.search", "tools.MCP__Slow__Search", "tools.MCP.Slow.Search"])
 func c1McpScriptWaitsForNamedServer(_ call: String) async throws {
     let gate = LockedState(false), otherGate = LockedState(false)
     let slow = C1McpFixture(gate: gate, parameterNames: ["search": "query"])
     let other = C1McpFixture(gate: otherGate)
     await slow.start()
     await other.start()
-    let entered = LockedState(false)
-    let observer = InlineExtension(name: "observe-call") { api in
-        api.on("tool_call") { (event: ToolCallEvent, _) in
-            if event.toolName == CODEMODE_TOOL_NAME { entered.withLock { $0 = true } }
-            return nil
-        }
-    }
-    let session = try await c1ScriptSession(entry: c1Entry("slow"), fixture: slow, extensions: [observer],
+    let session = try await c1ScriptSession(entry: c1Entry("slow"), fixture: slow,
                                             otherServers: [(c1Entry("query"), other)])
     defer { session.dispose() }
+    let running = MC1Signal()
+    let unsubscribe = mc1ObserveRunning(session, running)
+    defer { unsubscribe() }
     _ = await session.hookRunner?.emit(SessionStartEvent())
     let code = "return (await \(call)({ query: \"q\" })).structuredContent;"
     c1QueueToolCalls([ToolCall(id: "call-search", name: CODEMODE_TOOL_NAME, arguments: ["code": AnyCodable(code)])], in: session)
     let prompt = Task { try await session.prompt("go") }
-    #expect(try await c1Eventually { entered.withLock { $0 } })
+    try await running.wait()
     #expect(!session.getAllTools().contains { $0.name == "mcp__slow__search" })
     gate.withLock { $0 = true }
-    #expect(try await c1Eventually { await slow.calledTools() == ["search"] })
+    try await prompt.value
+    #expect(await slow.calledTools() == ["search"])
     // The argument name "query" also occurs in the script. Its server must stay pending.
     #expect(!session.getAllTools().contains { $0.name == "mcp__query__search" })
     otherGate.withLock { $0 = true }
-    try await prompt.value
+    let rows = try mc1Rows(session)
+    #expect(rows.count == 1)
+    #expect(rows.first?["name"] as? String == "mcp__slow__search")
+    #expect(rows.first?["status"] as? String == "ok")
     let line = try #require(c1ScriptResult(session).components(separatedBy: "\n").last)
     #expect(try JSONDecoder().decode([String: [String]].self, from: Data(line.utf8)) == ["hits": ["q guide", "q faq"]])
     #expect(await slow.callsWithArguments() == [#"search:{"query":"q"}"#])

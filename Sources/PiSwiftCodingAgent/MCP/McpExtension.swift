@@ -6,6 +6,7 @@ import AppKit
 #endif
 
 public struct McpExtensionOptions: Sendable {
+    var signInHTTP: any McpOAuthHTTPClient = McpURLSessionOAuthHTTPClient()
     public var agentDir: URL
     public var loadConfig: (@Sendable (HookContext) -> LoadedMcpConfig)?
     public var createTransport: McpTransportFactory
@@ -81,7 +82,8 @@ private struct BuiltinMcpServer: Sendable {
     var connection: McpServerConnection?
     var registeredConfig: McpServerConfig?
     var demotedToolNames: [String] = []
-    var readyComplete = false
+    var connectionAttempt: UUID?
+    var registrationError: HookAPIError?
     var attempt = UUID()
     var readyTask: Task<Void, Never>?
     var closing: Task<Void, Never>?
@@ -132,7 +134,7 @@ public actor McpBuiltinRuntime {
     private var tokensAtSignIn: [String: String] = [:]
     private var serverMessages: [String: String] = [:]
     private var work: [UUID: McpWork] = [:]
-    private var menuChanges: [UUID: AsyncStream<Void>.Continuation] = [:]
+    private var changeObservers: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     public init(api: HookAPI, options: McpExtensionOptions) {
         self.api = api; self.options = options
@@ -160,6 +162,11 @@ public actor McpBuiltinRuntime {
         servers = [:]
         serverNames = []
         serverMessages = [:]
+        serverTools = [:]
+        toolOwners = [:]
+        definitions = [:]
+        tokensAtSignIn = [:]
+        resourceExposure = nil
         for entry in configuredEntries {
             if servers[entry.name] == nil { serverNames.append(entry.name) }
             servers[entry.name] = BuiltinMcpServer(entry: entry)
@@ -172,10 +179,12 @@ public actor McpBuiltinRuntime {
         let current = generation
         await ensureDiscoveryActive(context)
         guard generation == current, sessionActive else { return }
+        // Declare pending namespaces before session_start returns.
+        let tasks = orderedServers.filter { $0.entry.config.isEnabled }.map { startConnection($0.entry.name) }
         startup = Task { [weak self] in
             guard let self else { return }
-            await Task.yield()
-            await self.connectEnabled(context: context, generation: current)
+            for task in tasks { await task.value }
+            await self.finishStartup(context: context, generation: current)
         }
     }
 
@@ -205,11 +214,11 @@ public actor McpBuiltinRuntime {
     }
 
     private func changed() {
-        for continuation in menuChanges.values { continuation.yield(()) }
+        for continuation in changeObservers.values { continuation.yield(()) }
     }
 
-    private func stopMenuChanges(_ id: UUID) {
-        menuChanges.removeValue(forKey: id)?.finish()
+    private func stopObserving(_ id: UUID) {
+        changeObservers.removeValue(forKey: id)?.finish()
     }
 
     private func liveMenu(_ ui: any McpUi,
@@ -217,10 +226,10 @@ public actor McpBuiltinRuntime {
         let id = UUID()
         let (changes, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         continuation.onTermination = { [weak self] _ in
-            Task { await self?.stopMenuChanges(id) }
+            Task { await self?.stopObserving(id) }
         }
-        menuChanges[id] = continuation
-        defer { stopMenuChanges(id) }
+        changeObservers[id] = continuation
+        defer { stopObserving(id) }
         return await ui.menu(build: build, changes: changes)
     }
 
@@ -240,77 +249,88 @@ public actor McpBuiltinRuntime {
         sessionActive && generation == current && servers[name]?.attempt == attempt
     }
 
-    private func startConnection(_ name: String) -> Task<Void, Never> {
-        let attempt = UUID()
-        let current = generation
-        let closing = servers[name]?.closing
-        servers[name]?.attempt = attempt
-        servers[name]?.readyComplete = false
-        serverMessages.removeValue(forKey: name)
-        let task = trackAction { [weak self] in
-            await closing?.value
-            await self?.openServer(name, attempt: attempt, generation: current)
-        }
-        servers[name]?.readyTask = task
-        changed()
-        return task
-    }
-
-    private func openServer(_ name: String, attempt: UUID, generation current: Int) async {
-        guard isCurrent(name, attempt: attempt, generation: current),
-              let server = servers[name], server.entry.config.isEnabled else { return }
-        let connection = makeConnection(server.entry)
-        servers[name]?.connection = connection
-        servers[name]?.demotedToolNames = []
-        servers[name]?.closing = nil
-        changed()
-        _ = try? await connection.connect()
-        connectionReady(connection, attempt: attempt, generation: current)
-    }
-
-    private func connectEnabled(context: HookContext, generation current: Int) async {
-        guard generation == current, sessionActive else { return }
-        let tasks = orderedServers.filter { $0.entry.config.isEnabled }.map { startConnection($0.entry.name) }
-        for task in tasks { await task.value }
+    private func finishStartup(context: HookContext, generation current: Int) async {
         guard generation == current, sessionActive else { return }
         startupComplete = true
+        changed()
         await ensureDiscoveryActive(context)
         guard generation == current, sessionActive else { return }
         await reportProblems(context)
     }
 
-    private func connectionReady(_ connection: McpServerConnection, attempt: UUID, generation current: Int) {
-        guard isCurrent(connection.name, attempt: attempt, generation: current),
-              servers[connection.name]?.connection === connection else { return }
-        servers[connection.name]?.readyComplete = true
-        changed()
+    private func startConnection(_ name: String) -> Task<Void, Never> {
+        beginAttempt(name, reconnecting: nil, after: servers[name]?.closing)
     }
 
     private func reconnect(_ name: String) -> Task<Void, Never>? {
         guard let server = servers[name], server.entry.config.isEnabled,
               let connection = server.connection else { return nil }
-        let previous = server.readyTask
+        return beginAttempt(name, reconnecting: connection, after: server.readyTask)
+    }
+
+    private func beginAttempt(_ name: String, reconnecting connection: McpServerConnection?,
+                              after previous: Task<Void, Never>?) -> Task<Void, Never> {
         let attempt = UUID()
         let current = generation
         servers[name]?.attempt = attempt
-        servers[name]?.readyComplete = false
         serverMessages.removeValue(forKey: name)
-        let task = trackAction { [weak self] in
+        let ready = Task<Void, any Error> { [weak self] in
             await previous?.value
-            await self?.reconnectServer(connection, attempt: attempt, generation: current)
+            guard let self else { throw CancellationError() }
+            try await self.openServer(name, reconnecting: connection, attempt: attempt, generation: current)
+        }
+        if let entry = servers[name]?.entry, hasIndirectTools(entry),
+           connection == nil || serverTools[name, default: []].isEmpty {
+            api.registerPendingNamespace(serverNamespace(entry), ready: ready)
+        }
+        // Command and startup waiters read failures from the connection. Only
+        // the namespace propagates the failure to a script that captured it.
+        let task = trackAction { [weak self] in
+            _ = await ready.result
+            await self?.connectionReady(name, attempt: attempt, generation: current)
         }
         servers[name]?.readyTask = task
         changed()
         return task
     }
 
-    private func reconnectServer(_ connection: McpServerConnection, attempt: UUID, generation current: Int) async {
-        guard isCurrent(connection.name, attempt: attempt, generation: current) else { return }
-        // Connection state and error report failures, including required sign-ins.
-        _ = try? await connection.reconnect()
-        guard isCurrent(connection.name, attempt: attempt, generation: current) else { return }
-        serverMessages.removeValue(forKey: connection.name)
-        connectionReady(connection, attempt: attempt, generation: current)
+    private func openServer(_ name: String, reconnecting existing: McpServerConnection?,
+                            attempt: UUID, generation current: Int) async throws {
+        guard isCurrent(name, attempt: attempt, generation: current),
+              let server = servers[name], server.entry.config.isEnabled,
+              server.connection === existing else { throw CancellationError() }
+        let connection = existing ?? makeConnection(server.entry)
+        servers[name]?.connectionAttempt = attempt
+        servers[name]?.registrationError = nil
+        if existing == nil {
+            servers[name]?.connection = connection
+            servers[name]?.demotedToolNames = []
+            servers[name]?.closing = nil
+            changed()
+            try? await connection.connect()
+        } else {
+            try? await connection.reconnect()
+        }
+        // connect and reconnect await onTools, including dynamic registration.
+        let state = await connection.state
+        let error = await connection.error
+        guard isCurrent(name, attempt: attempt, generation: current),
+              servers[name]?.connection === connection else { throw CancellationError() }
+        if state == .failed {
+            let firstLine = (error ?? "unknown error").unicodeScalars.prefix { $0 != "\n" }
+            throw McpRuntimeError.connectionFailed(String(firstLine))
+        }
+        if state == .needsAuth {
+            throw McpRuntimeError.connectionFailed("it needs a sign-in (/mcp login \(name))")
+        }
+        if let failure = servers[name]?.registrationError { throw failure }
+    }
+
+    private func connectionReady(_ name: String, attempt: UUID, generation current: Int) async {
+        guard isCurrent(name, attempt: attempt, generation: current) else { return }
+        servers[name]?.readyTask = nil
+        serverMessages.removeValue(forKey: name)
+        changed()
         await ensureDiscoveryActive()
     }
 
@@ -327,11 +347,12 @@ public actor McpBuiltinRuntime {
 
     private func connectionChanged(_ connection: McpServerConnection) async {
         let name = connection.name
+        let current = generation
         guard sessionActive, let server = servers[name], server.entry.config.isEnabled,
-              let current = server.connection, current === connection else { return }
+              server.connection === connection, server.connectionAttempt == server.attempt else { return }
         let state = await connection.state
         let url = await connection.oauthURL
-        guard isCurrent(name, attempt: server.attempt, generation: generation),
+        guard isCurrent(name, attempt: server.attempt, generation: current),
               servers[name]?.connection === connection else { return }
         if state == .needsAuth, let url, tokensAtSignIn[name] == nil {
             tokensAtSignIn[name] = storedTokens(name: name, url: url)
@@ -349,14 +370,14 @@ public actor McpBuiltinRuntime {
 
     private func registerTools(_ connection: McpServerConnection) async {
         let name = connection.name
+        let session = generation
+        guard let attempt = servers[name]?.connectionAttempt else { return }
         let tools = await connection.tools
         let instructions = await connection.instructions
-        guard sessionActive, let server = servers[name], server.entry.config.isEnabled,
+        guard isCurrent(name, attempt: attempt, generation: session),
+              let server = servers[name], server.entry.config.isEnabled,
               server.connection === connection else { return }
-        let description = mcpListingSummary(server.entry, instructions: instructions)
-        let namespace = ToolNamespace(name: mcpNamespace(name),
-            description: description.isEmpty ? nil : description, instructions: instructions,
-            aliases: [name])
+        let namespace = serverNamespace(server.entry, instructions: instructions)
         let plain = Set(tools.map(\.name)).map { PiSwiftMCP.createMcpToolName(server: name, tool: $0) }
         let collisions = Dictionary(grouping: plain, by: { $0 }).filter { $0.value.count > 1 }
         let previous = serverTools[name] ?? []
@@ -380,8 +401,12 @@ public actor McpBuiltinRuntime {
                 },
                 readableResources: { [weak self] in await self?.hasVisibleResources(name) ?? false })
             definition.allowsModelDeclaration = !demoted
+            if case .failure(let error) = api.registerTool(definition) {
+                servers[name]?.registrationError = error
+                current.remove(toolName)
+                continue
+            }
             definitions[toolName] = definition
-            _ = api.registerTool(definition)
         }
         servers[name]?.demotedToolNames = demotedToolNames
         serverTools[name] = current
@@ -443,10 +468,13 @@ public actor McpBuiltinRuntime {
     }
 
     private func syncResourceTools() async {
+        let current = generation
         var exposures: Set<McpExposure> = []
         for server in orderedServers where await hasVisibleResources(server.entry.name) {
+            guard servers[server.entry.name]?.attempt == server.attempt else { return }
             exposures.insert(server.entry.config.effectiveExposure)
         }
+        guard generation == current, sessionActive else { return }
         let next = [McpExposure.direct, .codemode, .deferred].first(where: exposures.contains) ?? .hidden
         if next == resourceExposure || (resourceExposure == nil && next == .hidden) { return }
         let wasDirect = resourceExposure == .direct
@@ -489,9 +517,34 @@ public actor McpBuiltinRuntime {
         }
     }
 
+    // Check and subscribe in one actor turn. One buffered change suffices because
+    // each wake reads the current attempts, including any queued reconnect.
+    private func waitWhile(signal: CancellationToken? = nil, timeout: Duration? = nil,
+                           _ pending: () -> Bool) async {
+        guard pending() else { return }
+        let id = UUID()
+        let (events, observer) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        changeObservers[id] = observer
+        let removeAbort = signal?.onCancel { observer.finish() }
+        let timer = timeout.map { delay in
+            Task {
+                try await Task.sleep(for: delay)
+                observer.finish()
+            }
+        }
+        defer {
+            timer?.cancel()
+            removeAbort?()
+            stopObserving(id)
+        }
+        for await _ in events {
+            if !pending() { return }
+        }
+    }
+
     private func hasPendingServers(names: Set<String>?) -> Bool {
         orderedServers.contains {
-            $0.entry.config.isEnabled && !$0.readyComplete && (names == nil || names!.contains($0.entry.name))
+            $0.entry.config.isEnabled && $0.readyTask != nil && (names == nil || names!.contains($0.entry.name))
         }
     }
 
@@ -500,10 +553,10 @@ public actor McpBuiltinRuntime {
     public func waitForServers(names: [String]? = nil, signal: CancellationToken? = nil) async throws {
         let selected = names.map(Set.init)
         let current = generation
-        while current == generation && hasPendingServers(names: selected) {
-            if signal?.isCancelled == true { return }
-            try await Task.sleep(for: .milliseconds(10))
+        await waitWhile(signal: signal) {
+            current == generation && hasPendingServers(names: selected)
         }
+        try Task.checkCancellation()
     }
 
     public func waitForFirstPrompt(context: HookContext) async {
@@ -513,11 +566,11 @@ public actor McpBuiltinRuntime {
             $0.entry.config.isEnabled && configuredMcpExposures($0.entry).contains(.direct)
         }.map { $0.entry.name })
         guard !direct.isEmpty else { return }
-        let deadline = ContinuousClock.now + .milliseconds(max(0, options.startupWaitMs))
-        while hasPendingServers(names: direct) && ContinuousClock.now < deadline {
-            if context.signal?.isCancelled == true || Task.isCancelled { return }
-            do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
+        let current = generation
+        await waitWhile(signal: context.signal, timeout: .milliseconds(max(0, options.startupWaitMs))) {
+            generation == current && hasPendingServers(names: direct)
         }
+        guard generation == current, context.signal?.isCancelled != true, !Task.isCancelled else { return }
         if hasPendingServers(names: direct) {
             await context.ui.notify("MCP servers are still connecting; their tools become available once connected.", .info)
         }
@@ -549,13 +602,11 @@ public actor McpBuiltinRuntime {
         guard let tool = api.getAllTools().first(where: { $0.name == event.toolName }) else { return }
         let names: [String]
         if let reach = tool.reachesTools?(event.input) {
-            // Built-in script reach includes argument names and values. Only a
-            // namespace in the source identifies a server for that tool.
-            let allowAliases = !isCodemodeTool(tool)
-            let tools = allowAliases ? api.getAllTools() : []
+            if case .words([]) = reach { return }
+            let tools = api.getAllTools()
             names = orderedServers.filter { server in
                 let owned = tools.filter { toolOwners[$0.name]?.split(separator: "\0").first.map(String.init) == server.entry.name }
-                return mcpReachNeedsServer(reach, server: server.entry.name, tools: owned, allowAliases: allowAliases)
+                return mcpReachNeedsServer(reach, server: server.entry.name, tools: owned)
             }.map { $0.entry.name }
         } else if [LIST_MCP_RESOURCES_TOOL, LIST_MCP_RESOURCE_TEMPLATES_TOOL, READ_MCP_RESOURCE_TOOL].contains(tool.name) {
             names = serverNames
@@ -564,12 +615,17 @@ public actor McpBuiltinRuntime {
     }
 
     public func turnStart(context: HookContext) async {
+        let current = generation
+        var attempts: [Task<Void, Never>] = []
         for (name, oldToken) in tokensAtSignIn {
             guard let connection = servers[name]?.connection, let url = await connection.oauthURL,
-                  storedTokens(name: name, url: url) != oldToken else { continue }
+                  sessionActive, generation == current, servers[name]?.connection === connection,
+                  tokensAtSignIn[name] == oldToken, storedTokens(name: name, url: url) != oldToken else { continue }
             tokensAtSignIn.removeValue(forKey: name)
-            await reconnect(name)?.value
+            if let task = reconnect(name) { attempts.append(task) }
         }
+        for task in attempts { await task.value }
+        guard generation == current, sessionActive else { return }
         await ensureDiscoveryActive(context)
     }
 
@@ -759,10 +815,7 @@ public actor McpBuiltinRuntime {
             await runManager(ui)
             return
         }
-        while !startupComplete {
-            guard sessionActive, generation == current, !Task.isCancelled else { return }
-            do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
-        }
+        await waitWhile { generation == current && !startupComplete }
         guard sessionActive, generation == current, !Task.isCancelled else { return }
         guard parts.count <= 2 else { await context.ui.notify("Usage: /mcp, /mcp login [server], /mcp logout [server], /mcp reconnect [server]", .warning); return }
         guard let action = parts.first else {
@@ -812,6 +865,7 @@ public actor McpBuiltinRuntime {
                 },
                 none: "No enabled MCP server to reconnect."), let connection = server.connection else { return }
             do {
+                guard sessionActive, generation == current, servers[server.entry.name]?.connection === connection else { return }
                 await reconnect(server.entry.name)?.value
                 guard sessionActive, generation == current else { return }
                 if let error = await reconnectFailure(connection) { throw McpRuntimeError.connectionFailed(error) }
@@ -955,11 +1009,14 @@ public actor McpBuiltinRuntime {
             } else { prompt = presenter }
             try await signInMcpServer(name: server.entry.name, serverURL: url, credentials: credentials,
                 settings: try connection.oauthSettings(), challenge: await connection.challenge,
-                presenter: prompt, clientMetadataDocumentURL: options.clientMetadataDocumentURL)
+                presenter: prompt, clientMetadataDocumentURL: options.clientMetadataDocumentURL,
+                http: options.signInHTTP)
             try Task.checkCancellation()
             guard isCurrent(server.entry.name, attempt: server.attempt, generation: current),
                   servers[server.entry.name]?.connection === connection else { return "Sign-in cancelled." }
             await connection.clearOAuthChallenge()
+            guard isCurrent(server.entry.name, attempt: server.attempt, generation: current),
+                  servers[server.entry.name]?.connection === connection else { return "Sign-in cancelled." }
             let ready = reconnect(server.entry.name)
             let reconnectAttempt = servers[server.entry.name]?.attempt
             await ready?.value
@@ -1061,7 +1118,7 @@ public actor McpBuiltinRuntime {
             server.attempt = attempt
             server.connection = nil
             server.demotedToolNames = []
-            server.readyComplete = true
+            server.readyTask = nil
             servers[name] = server
             let closing = trackAction { [weak self] in
                 await withTaskGroup(of: Void.self) { group in
@@ -1119,12 +1176,15 @@ public func createMcpExtension(options: McpExtensionOptions = .init()) -> Inline
             return nil
         }
         api.on("before_agent_start") { (event: BeforeAgentStartEvent, context) in
-            // Take the snapshot before the wait. A server that connects during the
-            // wait first appears in the codemode section on the next prompt.
-            let listed: [String] = event.sections[CODEMODE_TOOL_NAME] == nil ? [] : api.getAllTools().compactMap { tool in
-                tool.exposure == .codemode || tool.exposure == .deferred ? tool.namespace?.name : nil
+            // Snapshot before the first prompt waits for direct tools.
+            var listed: Set<String> = []
+            if event.sections[CODEMODE_TOOL_NAME] != nil {
+                listed.formUnion(api.getPendingNamespaces().map(\.namespace.name))
+                listed.formUnion(api.getAllTools().compactMap { tool in
+                    tool.exposure == .codemode || tool.exposure == .deferred ? tool.namespace?.name : nil
+                })
             }
-            let section = await runtime.beforeAgentStart(listedNamespaces: Set(listed), context: context)
+            let section = await runtime.beforeAgentStart(listedNamespaces: listed, context: context)
             return BeforeAgentStartEventResult(sections: [MCP_SERVERS_SECTION: section])
         }
         api.on("tool_call") { (event: ToolCallEvent, context) in

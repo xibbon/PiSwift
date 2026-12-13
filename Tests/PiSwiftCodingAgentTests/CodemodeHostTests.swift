@@ -759,9 +759,9 @@ private struct HostWeakProbe: Sendable {
     #expect(calls.withLock { $0 } == ["api", "api", "api", "describeTool", "searchTools", "describeNamespace", "searchTools"])
 }
 
-@Test func cc2DiscoveryReachMatchesSourceChains() throws {
+@Test func cc2DiscoveryReachIgnoresSourceChains() throws {
     let reach = try #require(createCodemodeToolDefinition().reachesTools)
-    #expect(reach(["code": AnyCodable("return await api \n ('docs')")]) == .all)
-    #expect(reach(["code": AnyCodable("return tools . mcp. docs . search()")]) == .words(["return", "tools__mcp__docs__search"]))
-    #expect(reach(["code": AnyCodable("api myapi() api_name other_api()")]) == .words(["api", "myapi", "api_name", "other_api"]))
+    #expect(reach(["code": AnyCodable("return await api \n ('docs')")]) == .words([]))
+    #expect(reach(["code": AnyCodable("return tools . mcp. docs . search()")]) == .words([]))
+    #expect(reach(["code": AnyCodable("api myapi() api_name other_api()")]) == .words([]))
 }

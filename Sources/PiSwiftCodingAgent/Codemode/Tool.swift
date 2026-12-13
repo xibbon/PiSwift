@@ -149,28 +149,6 @@ public func prepareCodemodeLoadout(_ loadout: ToolLoadout,
     return ToolLoadoutChanges(descriptions: descriptions)
 }
 
-// ECMAScript uses ASCII words and includes the byte order mark in whitespace.
-private let scriptWord = "[A-Za-z0-9_]"
-private let scriptSpace = #"[\t-\r\p{Zs}\u2028\u2029\uFEFF]*"#
-private let scriptDot = scriptSpace + #"\."# + scriptSpace
-private let discoveryPattern = try! NSRegularExpression(
-    pattern: #"(?<!\#(scriptWord))(?:api\#(scriptSpace)\(|(?:searchTools|describeNamespace|describeTool|ALL_TOOLS)(?!\#(scriptWord)))"#)
-private let chainPattern = try! NSRegularExpression(pattern: #"\#(scriptWord)+(?:\#(scriptDot)\#(scriptWord)+)*"#)
-private let dotPattern = try! NSRegularExpression(pattern: scriptDot)
-
-private func codemodeScriptReach(_ input: [String: AnyCodable]) -> ToolReach {
-    guard let code = input["code"]?.value as? String else { return .words([]) }
-    let range = NSRange(code.startIndex..., in: code)
-    if discoveryPattern.firstMatch(in: code, range: range) != nil { return .all }
-    let source = code as NSString
-    let words = chainPattern.matches(in: code, range: range).map { match in
-        let chain = source.substring(with: match.range)
-        return dotPattern.stringByReplacingMatches(in: chain, range: NSRange(chain.startIndex..., in: chain),
-                                                   withTemplate: "__")
-    }
-    return .words(words)
-}
-
 public func createCodemodeToolDefinition(options: CodemodeToolOptions = .init()) -> CustomTool {
     CustomTool(
         name: CODEMODE_TOOL_NAME,
@@ -194,7 +172,8 @@ public func createCodemodeToolDefinition(options: CodemodeToolOptions = .init())
         exposure: .modelOnly,
         defaultActive: false,
         prepareLoadout: { loadout in prepareCodemodeLoadout(loadout, options: options) },
-        reachesTools: { codemodeScriptReach($0) })
+        // Keep the callback for auto-activation. Each nested call waits on its namespace.
+        reachesTools: { _ in .words([]) })
 }
 
 /// Create a standalone tool with the same script description as the registered tool.

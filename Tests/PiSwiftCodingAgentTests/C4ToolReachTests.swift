@@ -4,23 +4,21 @@ import PiSwiftAI
 import PiSwiftAgent
 @testable import PiSwiftCodingAgent
 
-// v1.3.0: coding-agent/src/extensions/codemode/tool.ts getScriptReach.
+// v1.10.0 coding-agent/src/extensions/codemode/tool.ts:257–259.
 @Test(arguments: ["searchTools", "describeNamespace", "describeTool", "ALL_TOOLS"])
-func c4CodemodeDiscoveryReachesAllTools(_ name: String) throws {
+func c4CodemodeDiscoveryNeedsNoToolsAtStart(_ name: String) throws {
     let reaches = try #require(createCodemodeToolDefinition().reachesTools)
-    #expect(reaches(["code": AnyCodable("await \(name)('docs')")]) == .all)
-    #expect(reaches(["code": AnyCodable("// \(name)")]) == .all)
-    #expect(reaches(["code": AnyCodable("'\(name)'")]) == .all)
-    #expect(reaches(["code": AnyCodable("é\(name)é")]) == .all)
-    #expect(reaches(["code": AnyCodable("_\(name) \(name)2")]) == .words(["_" + name, name + "2"]))
+    #expect(reaches(["code": AnyCodable("await \(name)('docs')")]) == .words([]))
+    #expect(reaches(["code": AnyCodable("// \(name)")]) == .words([]))
+    #expect(reaches(["code": AnyCodable("'\(name)'")]) == .words([]))
+    #expect(reaches(["code": AnyCodable("é\(name)é")]) == .words([]))
+    #expect(reaches(["code": AnyCodable("_\(name) \(name)2")]) == .words([]))
 }
 
-@Test func c4CodemodeReachUsesSourceWords() throws {
+@Test func c4CodemodeReachIgnoresSourceWords() throws {
     let reaches = try #require(createCodemodeToolDefinition().reachesTools)
-    // v1.9.0 extensions/codemode/tool.ts:233–245. A dotted chain contributes one word.
-    #expect(reaches(["code": AnyCodable("await tools.mcp__docs__search({}); tools[\"mcp__docs__\" + name];")]) ==
-            .words(["await", "tools__mcp__docs__search", "tools", "mcp__docs__", "name"]))
-    #expect(reaches(["code": AnyCodable("éabc💡123_abc abc")]) == .words(["abc", "123_abc", "abc"]))
+    #expect(reaches(["code": AnyCodable("await tools.mcp__docs__search({}); tools[\"mcp__docs__\" + name];")]) == .words([]))
+    #expect(reaches(["code": AnyCodable("éabc💡123_abc abc")]) == .words([]))
     #expect(reaches(["code": AnyCodable("?!")]) == .words([]))
     #expect(reaches([:]) == .words([]))
     for value in [AnyCodable(7), AnyCodable(true), AnyCodable(["searchTools"]), AnyCodable(NSNull())] {

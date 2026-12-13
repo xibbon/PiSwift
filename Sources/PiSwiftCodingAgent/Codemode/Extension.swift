@@ -8,6 +8,7 @@ public enum CodemodeSearchResultDetail: String, Sendable {
 }
 
 public struct CodemodeExtensionOptions: Sendable {
+    var pendingWait: Duration?
     public var mode: CodemodeMode?
     public var inlineBudget: Double?
     public var searchResultDetail: CodemodeSearchResultDetail
@@ -83,6 +84,7 @@ public func createCodemodeExtension(options: CodemodeExtensionOptions = .init())
             recordDiscoveryCall: options.recordDiscoveryCall,
             getListedTools: { listed.withLock { $0 } },
             getPendingNamespaces: { api.getPendingNamespaces() })
+        if let wait = options.pendingWait { toolOptions.pendingWait = wait }
         toolOptions.getDiscoveryTools = { api.getAllTools() }
         _ = api.registerTool(createCodemodeToolDefinition(options: toolOptions))
         api.on("before_agent_start") { [toolOptions] (_: BeforeAgentStartEvent, _) in
