@@ -7,6 +7,7 @@ public struct PendingNamespace: Sendable {
     /// Completes after tool registration or throws the connection error.
     public let ready: Task<Void, any Error>
     let completion: NamespaceCompletion
+    let owner: UUID
 }
 
 /// A task has no synchronous result query. Keep its outcome for discovery and
@@ -49,7 +50,11 @@ final class PendingNamespaceRegistry: Sendable {
 
     func snapshot() -> [PendingNamespace] { entries.withLock { $0 } }
 
-    func register(_ namespace: ToolNamespace, ready: Task<Void, any Error>) {
+    func remove(owner: UUID) {
+        entries.withLock { $0.removeAll { $0.owner == owner } }
+    }
+
+    func register(_ namespace: ToolNamespace, ready: Task<Void, any Error>, owner: UUID) {
         let completion = NamespaceCompletion()
         entries.withLock { entries in
             let shared = Task { [weak self] in
@@ -58,7 +63,7 @@ final class PendingNamespaceRegistry: Sendable {
                 completion.settle(result)
                 try result.get()
             }
-            let entry = PendingNamespace(namespace: namespace, ready: shared, completion: completion)
+            let entry = PendingNamespace(namespace: namespace, ready: shared, completion: completion, owner: owner)
             if let index = entries.firstIndex(where: { $0.namespace.name.utf8.elementsEqual(namespace.name.utf8) }) {
                 entries[index] = entry
             } else {

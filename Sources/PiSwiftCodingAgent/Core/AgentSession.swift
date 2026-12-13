@@ -2370,6 +2370,10 @@ public final class AgentSession: Sendable {
         }
     }
 
+    func mcpUnshortenedName(for name: String) -> String? {
+        state.withLock { $0.toolDefinitions[name]?.mcpUnshortenedName }
+    }
+
     /// The tools reachable through a tool's context. Model-only and hidden tools never run here.
     public func getCallableTools() -> [AgentTool] {
         let active = Set(getActiveToolNames())
@@ -2835,6 +2839,7 @@ public final class AgentSession: Sendable {
         let result = await reloadHook()
 
         // 4. Swap. Returns the paths that were dropped so the caller can log them.
+        result.activatePendingNamespaces?()
         let dropped = hookRunner.replaceExtensionHooks(result.hooks)
         for hook in result.hooks {
             for error in hook.toolRegistrationErrors {

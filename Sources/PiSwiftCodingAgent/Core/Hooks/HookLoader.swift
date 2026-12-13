@@ -66,7 +66,8 @@ private func discoverHooksInDir(_ dir: String) -> [String] {
     return hooks
 }
 
-private func loadHook(_ hookPath: String, cwd: String, eventBus: EventBus) -> (hook: LoadedHook?, error: String?) {
+private func loadHook(_ hookPath: String, cwd: String, eventBus: EventBus,
+                      pendingNamespaces: LockedState<PendingNamespaceRegistry>?) -> (hook: LoadedHook?, error: String?) {
     let resolvedPath = resolveHookPath(hookPath, cwd: cwd)
     guard FileManager.default.fileExists(atPath: resolvedPath) else {
         return (nil, "Hook not found")
@@ -84,7 +85,7 @@ private func loadHook(_ hookPath: String, cwd: String, eventBus: EventBus) -> (h
             return (nil, "Bundle principal class must conform to HookPlugin")
         }
 
-        let api = HookAPI(events: eventBus, hookPath: hookPath)
+        let api = HookAPI(events: eventBus, hookPath: hookPath, classicPendingNamespaces: pendingNamespaces)
         api.setExecCwd(cwd)
         let plugin = principal.init()
         plugin.register(api)
@@ -147,12 +148,17 @@ private func loadHook(_ hookPath: String, cwd: String, eventBus: EventBus) -> (h
 }
 
 public func loadHooks(_ paths: [String], cwd: String, eventBus: EventBus? = nil) -> LoadHooksResult {
+    loadHooks(paths, cwd: cwd, eventBus: eventBus, pendingNamespaces: nil)
+}
+
+private func loadHooks(_ paths: [String], cwd: String, eventBus: EventBus?,
+                       pendingNamespaces: LockedState<PendingNamespaceRegistry>?) -> LoadHooksResult {
     var hooks: [LoadedHook] = []
     var errors: [HookLoadError] = []
     let resolvedEventBus = eventBus ?? createEventBus()
 
     for path in paths {
-        let result = loadHook(path, cwd: cwd, eventBus: resolvedEventBus)
+        let result = loadHook(path, cwd: cwd, eventBus: resolvedEventBus, pendingNamespaces: pendingNamespaces)
         if let error = result.error {
             errors.append(HookLoadError(path: path, error: error))
             continue
@@ -170,6 +176,13 @@ public func discoverAndLoadHooks(
     _ cwd: String,
     _ agentDir: String = getAgentDir(),
     _ eventBus: EventBus? = nil
+) -> LoadHooksResult {
+    discoverAndLoadHooks(configuredPaths, cwd, agentDir, eventBus, pendingNamespaces: nil)
+}
+
+func discoverAndLoadHooks(
+    _ configuredPaths: [String], _ cwd: String, _ agentDir: String, _ eventBus: EventBus?,
+    pendingNamespaces: LockedState<PendingNamespaceRegistry>?
 ) -> LoadHooksResult {
     var allPaths: [String] = []
     var seen: Set<String> = []
@@ -192,5 +205,5 @@ public func discoverAndLoadHooks(
 
     addPaths(configuredPaths)
 
-    return loadHooks(allPaths, cwd: cwd, eventBus: eventBus)
+    return loadHooks(allPaths, cwd: cwd, eventBus: eventBus, pendingNamespaces: pendingNamespaces)
 }

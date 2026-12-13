@@ -520,7 +520,7 @@ private func handleTool(_ call: CodemodeRuntimeCall, declared: AgentTool?, pendi
                 return failure(codemodeNotStartedMessage)
             }
             let tools = pending.toolsUnder(entry.namespace.name, in: context)
-            guard let resolved = findToolNamed(tools, name: call.name, by: \.name) else {
+            guard let resolved = pending.resolve(call.name, tools: tools, in: context) else {
                 throw CodemodeBridgeError.message(pending.unavailable(call.name, entry: entry, tools: tools))
             }
             tool = resolved

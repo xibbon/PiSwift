@@ -364,6 +364,7 @@ public struct LoadExtensionsResult: Sendable {
     /// Errors encountered during loading
     public let errors: [ExtensionLoadError]
     public let warnings: [ResourceDiagnostic]
+    var activatePendingNamespaces: (@Sendable () -> Void)?
 
     public init(hooks: [LoadedHook] = [], errors: [ExtensionLoadError] = [], warnings: [ResourceDiagnostic] = []) {
         self.hooks = hooks

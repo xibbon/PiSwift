@@ -463,10 +463,11 @@ public func loadSettings(cwd: String? = nil, agentDir: String? = nil) -> Setting
     )
 }
 
-private func createLoadedHooksFromDefinitions(_ definitions: [HookDefinition], eventBus: EventBus) -> [LoadedHook] {
+private func createLoadedHooksFromDefinitions(_ definitions: [HookDefinition], eventBus: EventBus,
+                                              pendingNamespaces: LockedState<PendingNamespaceRegistry>) -> [LoadedHook] {
     definitions.map { definition in
         let path = definition.path ?? "<inline>"
-        let api = HookAPI(events: eventBus, hookPath: path)
+        let api = HookAPI(events: eventBus, hookPath: path, classicPendingNamespaces: pendingNamespaces)
         api.setExecCwd(FileManager.default.currentDirectoryPath)
         definition.factory(api)
         return LoadedHook(
@@ -625,16 +626,20 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
 
     let resolvedResourceLoader = resourceLoader!
 
+    let toolRegistrationRegistry = ToolRegistrationRegistry(collisionPolicy: options.toolNameCollisionPolicy)
+    let classicPendingNamespaces = LockedState(toolRegistrationRegistry.pendingNamespaces)
     var allLoadedHooks: [LoadedHook] = []
     var extensionDiagnostics: [ResourceDiagnostic] = []
 
     if let hooks = options.hooks {
         if !hooks.isEmpty {
-            allLoadedHooks = createLoadedHooksFromDefinitions(hooks, eventBus: eventBus)
+            allLoadedHooks = createLoadedHooksFromDefinitions(hooks, eventBus: eventBus,
+                                                             pendingNamespaces: classicPendingNamespaces)
         }
     } else {
         let hookPaths = settingsManager.getHooks() + (options.additionalHookPaths ?? [])
-        let loadResult = discoverAndLoadHooks(hookPaths, cwd, agentDir, eventBus)
+        let loadResult = discoverAndLoadHooks(hookPaths, cwd, agentDir, eventBus,
+                                              pendingNamespaces: classicPendingNamespaces)
         time("discoverAndLoadHooks")
         extensionDiagnostics += loadResult.errors.map {
             ResourceDiagnostic(type: "error", message: "Failed to load hook \"\($0.path)\": \($0.error)", path: $0.path)
@@ -693,8 +698,7 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
 
     // Every load starts with the built-in and custom tool names, so extensions see the same owners.
     let startupCustomTools = customToolsResult.tools
-    let makeToolRegistrationRegistry: @Sendable () -> (ToolRegistrationRegistry, HookAPIError?) = {
-        let registry = ToolRegistrationRegistry(collisionPolicy: options.toolNameCollisionPolicy)
+    let seedToolRegistrationRegistry: @Sendable (ToolRegistrationRegistry) -> HookAPIError? = { registry in
         for name in builtInToolNames {
             _ = registry.register(name: name, ownerPath: BUILTIN_PATH_PREFIX + name, kind: .fixed)
         }
@@ -705,10 +709,9 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
                 firstError = firstError ?? error
             }
         }
-        return (registry, firstError)
+        return firstError
     }
-    let (toolRegistrationRegistry, customToolCollision) = makeToolRegistrationRegistry()
-    if let customToolCollision {
+    if let customToolCollision = seedToolRegistrationRegistry(toolRegistrationRegistry) {
         throw customToolCollision
     }
     let loadInlineExtensions: @Sendable (ToolRegistrationRegistry) -> LoadExtensionsResult = { registry in
@@ -753,7 +756,8 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
     // resolution is repeated inside discoverAndLoadExtensions so it picks up newly-installed
     // SDKs too.
     let reloadExtensionsHook: @Sendable () async -> LoadExtensionsResult = {
-        let (registry, _) = makeToolRegistrationRegistry()
+        let registry = ToolRegistrationRegistry(collisionPolicy: options.toolNameCollisionPolicy)
+        _ = seedToolRegistrationRegistry(registry)
         let fileExtensions = await discoverAndLoadExtensions(
             extensionPaths,
             cwd,
@@ -765,9 +769,13 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
         )
         let inlineExtensions = loadInlineExtensions(registry)
         let replaced = omitReplacedExtensions(fileExtensions.hooks + inlineExtensions.hooks)
-        return LoadExtensionsResult(hooks: replaced.hooks,
+        var result = LoadExtensionsResult(hooks: replaced.hooks,
             errors: fileExtensions.errors + inlineExtensions.errors,
             warnings: fileExtensions.warnings + inlineExtensions.warnings + replaced.warnings)
+        result.activatePendingNamespaces = {
+            classicPendingNamespaces.withLock { $0 = registry.pendingNamespaces }
+        }
+        return result
     }
 
     // Always create a HookRunner — even with zero hooks at startup, /reload can add
@@ -931,6 +939,7 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
             clientIdentityProvider: clientIdentityProvider
         )
         context.liveTools = { session?.getCallableTools() ?? [] }
+        context.mcpUnshortenedName = { session?.mcpUnshortenedName(for: $0) }
         return context
     }
     let wrappedCustomTools = wrapCustomTools(customToolsResult.tools, contextFactory: getCustomToolContext)

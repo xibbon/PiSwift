@@ -2364,7 +2364,8 @@ public enum HookAPIError: LocalizedError, Sendable {
 }
 
 public final class HookAPI: Sendable {
-    private let pendingNamespaces: PendingNamespaceRegistry
+    private let pendingNamespaces: LockedState<PendingNamespaceRegistry>
+    private let pendingNamespaceOwner = UUID()
     private let toolRegistrationRegistry: ToolRegistrationRegistry?
     /// True for a built-in extension that another extension can replace.
     private let replaceable: Bool
@@ -2389,7 +2390,10 @@ public final class HookAPI: Sendable {
     }
 
     func invalidateAfterLoadFailure() {
-        loadFailure.withLock { $0 = .inactive(hookPath) }
+        loadFailure.withLock { failure in
+            failure = .inactive(hookPath)
+            pendingNamespaces.withLock { $0.remove(owner: pendingNamespaceOwner) }
+        }
         toolRegistrationRegistry?.rollback(transaction: toolRegistrationTransaction)
         isLoading.withLock { $0 = false }
         mcpServerRegistry?.unregisterAll(extensionPath: hookPath)
@@ -2648,13 +2652,19 @@ public final class HookAPI: Sendable {
         set { state.withLock { $0.hookPath = newValue } }
     }
 
-    public init(events: EventBus = createEventBus(), hookPath: String? = nil,
-                toolRegistrationRegistry: ToolRegistrationRegistry? = nil, replaceable: Bool = false) {
+    public convenience init(events: EventBus = createEventBus(), hookPath: String? = nil,
+                            toolRegistrationRegistry: ToolRegistrationRegistry? = nil, replaceable: Bool = false) {
+        self.init(events: events, hookPath: hookPath, toolRegistrationRegistry: toolRegistrationRegistry,
+                  replaceable: replaceable, classicPendingNamespaces: nil)
+    }
+
+    init(events: EventBus, hookPath: String?, toolRegistrationRegistry: ToolRegistrationRegistry? = nil,
+         replaceable: Bool = false, classicPendingNamespaces: LockedState<PendingNamespaceRegistry>?) {
         self.toolRegistrationRegistry = toolRegistrationRegistry
-        // Both loaders supply the registry before the session binds runtime
-        // handlers. Reload creates a new registry but reuses the event bus.
-        self.pendingNamespaces = toolRegistrationRegistry?.pendingNamespaces
-            ?? (events as? EventBusImpl)?.pendingNamespaces ?? PendingNamespaceRegistry()
+        // Classic hooks stay loaded across an extension reload. The SDK moves
+        // them to the new load's map when it replaces the extensions.
+        self.pendingNamespaces = classicPendingNamespaces ?? LockedState(toolRegistrationRegistry?.pendingNamespaces
+            ?? (events as? EventBusImpl)?.pendingNamespaces ?? PendingNamespaceRegistry())
         self.replaceable = replaceable
         self.mcpServerRegistry = (events as? EventBusImpl)?.mcpServers
         let trackedEventBus = TrackedEventBus(events)
@@ -2931,14 +2941,14 @@ public final class HookAPI: Sendable {
         -> Result<Void, HookAPIError> {
         loadFailure.withLock { failure in
             if let failure { return .failure(failure) }
-            pendingNamespaces.register(namespace, ready: ready)
+            pendingNamespaces.withLock { $0.register(namespace, ready: ready, owner: pendingNamespaceOwner) }
             return .success(())
         }
     }
 
     /// Return the namespaces that are still pending, in registration order.
     public func getPendingNamespaces() -> [PendingNamespace] {
-        loadFailure.withLock { $0 == nil ? pendingNamespaces.snapshot() : [] }
+        loadFailure.withLock { $0 == nil ? pendingNamespaces.withLock { $0.snapshot() } : [] }
     }
 
     public func setActiveTools(_ toolNames: [String]) {

@@ -18,8 +18,16 @@ struct ScriptPending: Sendable {
     func toolsUnder(_ namespace: String, in context: CustomToolContext) -> [AgentTool] {
         let prefix = (namespace + "__").utf8
         return getCodemodeCallableTools(context.liveTools?() ?? context.tools).filter {
-            $0.name.utf8.starts(with: prefix)
+            $0.name.utf8.starts(with: prefix) ||
+                context.mcpUnshortenedName?($0.name)?.utf8.starts(with: prefix) == true
         }
+    }
+
+    func resolve(_ name: String, tools: [AgentTool], in context: CustomToolContext) -> AgentTool? {
+        if let tool = findToolNamed(tools, name: name, by: \.name) { return tool }
+        guard let originalName = context.mcpUnshortenedName else { return nil }
+        let originals = tools.compactMap { tool in originalName(tool.name).map { (name: $0, tool: tool) } }
+        return findToolNamed(originals, name: name, by: \.name)?.tool
     }
 
     func unavailable(_ name: String, entry: PendingNamespace, tools: [AgentTool]) -> String {

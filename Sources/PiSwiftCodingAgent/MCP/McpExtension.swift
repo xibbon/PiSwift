@@ -77,6 +77,23 @@ private struct McpCommandPresenter: McpSignInPresenter {
     func cancel() async { await base.cancel() }
 }
 
+/// Reconnects can replace the producer while a script still awaits the first
+/// attempt. Keep the same readiness until the current producer finishes.
+private final class McpPendingConnection: Sendable {
+    let ready: Task<Void, any Error>
+    private let completion: AsyncThrowingStream<Void, any Error>.Continuation
+
+    init() {
+        let (events, completion) = AsyncThrowingStream<Void, any Error>.makeStream()
+        self.completion = completion
+        ready = Task { for try await _ in events {} }
+    }
+
+    func finish(_ error: (any Error)? = nil) { completion.finish(throwing: error) }
+
+    deinit { completion.finish(throwing: CancellationError()) }
+}
+
 private struct BuiltinMcpServer: Sendable {
     var entry: McpServerEntry
     var connection: McpServerConnection?
@@ -86,6 +103,7 @@ private struct BuiltinMcpServer: Sendable {
     var registrationError: HookAPIError?
     var attempt = UUID()
     var readyTask: Task<Void, Never>?
+    var pendingConnection: McpPendingConnection?
     var closing: Task<Void, Never>?
 }
 
@@ -119,6 +137,7 @@ public actor McpBuiltinRuntime {
     private var projectConfig: String?
     private var overridden: [String] = []
     private var startup: Task<Void, Never>?
+    private var sessionClosing: Task<Void, Never>?
     private var startupComplete = true
     private var waitedForStartup = false
     private var sessionActive = false
@@ -143,6 +162,9 @@ public actor McpBuiltinRuntime {
     }
 
     public func start(context: HookContext) async {
+        let current = generation + 1
+        await endSession(hideToolsForRestart: true)
+        guard generation == current else { return }
         modelRegistry = context.modelRegistry
         let loaded = options.loadConfig?(context) ?? loadMcpConfig(
             agentDir: options.agentDir, cwd: URL(fileURLWithPath: context.cwd, isDirectory: true),
@@ -155,18 +177,9 @@ public actor McpBuiltinRuntime {
         waitedForStartup = false
         startupComplete = false
         sessionCwd = URL(fileURLWithPath: context.cwd, isDirectory: true)
-        generation += 1
         sessionActive = true
         let registered = registeredServers()
         overridden = registered.overridden
-        servers = [:]
-        serverNames = []
-        serverMessages = [:]
-        serverTools = [:]
-        toolOwners = [:]
-        definitions = [:]
-        tokensAtSignIn = [:]
-        resourceExposure = nil
         for entry in configuredEntries {
             if servers[entry.name] == nil { serverNames.append(entry.name) }
             servers[entry.name] = BuiltinMcpServer(entry: entry)
@@ -176,7 +189,6 @@ public actor McpBuiltinRuntime {
             servers[server.entry.name] = server
         }
         changed()
-        let current = generation
         await ensureDiscoveryActive(context)
         guard generation == current, sessionActive else { return }
         // Declare pending namespaces before session_start returns.
@@ -274,20 +286,25 @@ public actor McpBuiltinRuntime {
         let current = generation
         servers[name]?.attempt = attempt
         serverMessages.removeValue(forKey: name)
-        let ready = Task<Void, any Error> { [weak self] in
-            await previous?.value
-            guard let self else { throw CancellationError() }
-            try await self.openServer(name, reconnecting: connection, attempt: attempt, generation: current)
-        }
-        if let entry = servers[name]?.entry, hasIndirectTools(entry),
+        if let server = servers[name], server.pendingConnection == nil, hasIndirectTools(server.entry),
            connection == nil || serverTools[name, default: []].isEmpty {
-            api.registerPendingNamespace(serverNamespace(entry), ready: ready)
+            let pending = McpPendingConnection()
+            servers[name]?.pendingConnection = pending
+            api.registerPendingNamespace(serverNamespace(server.entry), ready: pending.ready)
         }
-        // Command and startup waiters read failures from the connection. Only
-        // the namespace propagates the failure to a script that captured it.
+        // The next attempt waits for this action, which can finish even if
+        // the shared namespace readiness is still waiting for that attempt.
         let task = trackAction { [weak self] in
-            _ = await ready.result
-            await self?.connectionReady(name, attempt: attempt, generation: current)
+            await previous?.value
+            guard let self else { return }
+            let failure: (any Error)?
+            do {
+                try await self.openServer(name, reconnecting: connection, attempt: attempt, generation: current)
+                failure = nil
+            } catch {
+                failure = error
+            }
+            await self.connectionReady(name, attempt: attempt, generation: current, failure: failure)
         }
         servers[name]?.readyTask = task
         changed()
@@ -326,8 +343,11 @@ public actor McpBuiltinRuntime {
         if let failure = servers[name]?.registrationError { throw failure }
     }
 
-    private func connectionReady(_ name: String, attempt: UUID, generation current: Int) async {
+    private func connectionReady(_ name: String, attempt: UUID, generation current: Int,
+                                 failure: (any Error)?) async {
         guard isCurrent(name, attempt: attempt, generation: current) else { return }
+        servers[name]?.pendingConnection?.finish(failure)
+        servers[name]?.pendingConnection = nil
         servers[name]?.readyTask = nil
         serverMessages.removeValue(forKey: name)
         changed()
@@ -401,6 +421,8 @@ public actor McpBuiltinRuntime {
                 },
                 readableResources: { [weak self] in await self?.hasVisibleResources(name) ?? false })
             definition.allowsModelDeclaration = !demoted
+            let fullName = "\(namespace.name)__\(tool.name)"
+            if fullName.utf16.count > toolName.utf16.count { definition.mcpUnshortenedName = fullName }
             if case .failure(let error) = api.registerTool(definition) {
                 servers[name]?.registrationError = error
                 current.remove(toolName)
@@ -410,12 +432,7 @@ public actor McpBuiltinRuntime {
         }
         servers[name]?.demotedToolNames = demotedToolNames
         serverTools[name] = current
-        for withdrawn in previous.subtracting(current) {
-            if var definition = definitions[withdrawn] {
-                definition.exposure = .hidden
-                _ = api.registerTool(definition)
-            }
-        }
+        hideToolDefinitions(previous.subtracting(current))
         await syncResourceTools()
         changed()
     }
@@ -441,13 +458,17 @@ public actor McpBuiltinRuntime {
         }
     }
 
-    private func hideTools(_ name: String) async {
-        for tool in serverTools[name] ?? [] {
+    private func hideToolDefinitions(_ names: some Sequence<String>) {
+        for tool in names {
             if var definition = definitions[tool] {
                 definition.exposure = .hidden
                 _ = api.registerTool(definition)
             }
         }
+    }
+
+    private func hideTools(_ name: String) async {
+        hideToolDefinitions(serverTools[name] ?? [])
         serverTools[name] = []
         await syncResourceTools()
     }
@@ -476,6 +497,10 @@ public actor McpBuiltinRuntime {
         }
         guard generation == current, sessionActive else { return }
         let next = [McpExposure.direct, .codemode, .deferred].first(where: exposures.contains) ?? .hidden
+        setResourceExposure(next)
+    }
+
+    private func setResourceExposure(_ next: McpExposure) {
         if next == resourceExposure || (resourceExposure == nil && next == .hidden) { return }
         let wasDirect = resourceExposure == .direct
         resourceExposure = next
@@ -510,10 +535,11 @@ public actor McpBuiltinRuntime {
             active.append(TOOL_SEARCH_TOOL_NAME)
         }
         if active != previous { api.setActiveTools(active) }
-        if !(hasCodemode && active.contains(CODEMODE_TOOL_NAME)) && !(hasSearch && active.contains(TOOL_SEARCH_TOOL_NAME)) && !warnedUnreachable {
+        if !(hasCodemode && active.contains(CODEMODE_TOOL_NAME)) &&
+            !(hasSearch && active.contains(TOOL_SEARCH_TOOL_NAME)), !warnedUnreachable, let context {
             warnedUnreachable = true
-            if let context { await context.ui.notify(
-                "MCP tools are only reachable from the codemode or tool_search tool, but neither is active\(needsCodemode && hasCodemode && !autoEnableCodemode ? " (autoEnableCodemode is false)" : ""); they cannot be called.", .warning) }
+            await context.ui.notify(
+                "MCP tools are only reachable from the codemode or tool_search tool, but neither is active\(needsCodemode && hasCodemode && !autoEnableCodemode ? " (autoEnableCodemode is false)" : ""); they cannot be called.", .warning)
         }
     }
 
@@ -641,14 +667,18 @@ public actor McpBuiltinRuntime {
         for server in removed {
             guard sessionActive, generation == current else { return }
             servers.removeValue(forKey: server.entry.name)
+            server.pendingConnection?.finish(CancellationError())
             serverNames.removeAll { $0 == server.entry.name }
             serverMessages.removeValue(forKey: server.entry.name)
-            await hideTools(server.entry.name)
-            await withTaskGroup(of: Void.self) { group in
-                if let connection = server.connection { group.addTask { await connection.close() } }
-                if let ready = server.readyTask { group.addTask { await ready.value } }
-                if let closing = server.closing { group.addTask { await closing.value } }
+            let closing = trackAction {
+                await withTaskGroup(of: Void.self) { group in
+                    if let connection = server.connection { group.addTask { await connection.close() } }
+                    if let ready = server.readyTask { group.addTask { await ready.value } }
+                    if let closing = server.closing { group.addTask { await closing.value } }
+                }
             }
+            await hideTools(server.entry.name)
+            await closing.value
         }
         guard sessionActive, generation == current else { return }
         var added: [String] = []
@@ -671,23 +701,47 @@ public actor McpBuiltinRuntime {
     }
 
     public func shutdown() async {
+        await endSession(hideToolsForRestart: false)
+    }
+
+    private func endSession(hideToolsForRestart: Bool) async {
         sessionActive = false
         generation += 1
+        let current = generation
         startupComplete = true
         let starting = startup
+        startup = nil
         starting?.cancel()
         let pending = Array(work.values)
+        work.removeAll()
         for item in pending { item.cancelSignIn() }
         let connections = orderedServers.compactMap(\.connection)
+        for server in orderedServers { server.pendingConnection?.finish(CancellationError()) }
+        if hideToolsForRestart {
+            hideToolDefinitions(serverTools.values.joined())
+            setResourceExposure(.hidden)
+            serverTools = [:]
+            toolOwners = [:]
+            definitions = [:]
+            tokensAtSignIn = [:]
+            resourceExposure = nil
+        }
         servers = [:]
         serverNames = []
         serverMessages = [:]
         changed()
-        await withTaskGroup(of: Void.self) { group in
-            for connection in connections { group.addTask { await connection.close() } }
-            for item in pending { group.addTask { await item.wait() } }
+        let previous = sessionClosing
+        let closing = Task {
+            await previous?.value
+            await withTaskGroup(of: Void.self) { group in
+                for connection in connections { group.addTask { await connection.close() } }
+                for item in pending { group.addTask { await item.wait() } }
+            }
+            await starting?.value
         }
-        await starting?.value
+        sessionClosing = closing
+        await closing.value
+        if generation == current { sessionClosing = nil }
     }
 
     private func reportProblems(_ context: HookContext, only: Set<String>? = nil) async {
@@ -1103,13 +1157,20 @@ public actor McpBuiltinRuntime {
                 patch: McpServerConfigPatch(enabled: enabled), override: override != nil) }
             catch { return "Could not update \(path): \(error.localizedDescription)" }
         }
+        let alreadyEnabled = server.entry.config.isEnabled
         server.entry.override = override
         server.entry.config.enabled = enabled
         serverMessages.removeValue(forKey: name)
         if enabled {
             servers[name] = server
-            _ = startConnection(name)
+            if !alreadyEnabled || (server.connection == nil && server.readyTask == nil) {
+                _ = startConnection(name)
+            } else {
+                changed()
+            }
         } else {
+            server.pendingConnection?.finish(McpRuntimeError.connectionFailed("MCP server \"\(name)\" is disabled."))
+            server.pendingConnection = nil
             let connection = server.connection
             let previous = server.readyTask
             let oldClosing = server.closing

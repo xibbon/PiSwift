@@ -119,6 +119,7 @@ public struct CustomToolContext: Sendable {
     public var sendMessage: HookSendMessageHandler
     public var tools: [AgentTool]
     var liveTools: (@Sendable () -> [AgentTool])?
+    var mcpUnshortenedName: (@Sendable (String) -> String?)?
     public var toolCallId: String?
     public var signal: CancellationToken?
     private var nestedToolExecute: NestedToolExecute?
@@ -174,6 +175,7 @@ public struct CustomToolContext: Sendable {
     ) {
         self.tools = tools
         self.liveTools = nil
+        self.mcpUnshortenedName = nil
         self.nestedToolExecute = execute
     }
 
@@ -341,6 +343,7 @@ public struct CustomTool: Sendable {
     public var exposure: ToolExposure?
     /// A saved active name can outlive the schema that made it declarable.
     var allowsModelDeclaration = true
+    var mcpUnshortenedName: String?
     public var namespace: ToolNamespace?
     public var annotations: ToolAnnotations?
     public var defaultActive: Bool?
