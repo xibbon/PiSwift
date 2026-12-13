@@ -65,6 +65,33 @@ unwraps the opaque API pointer into a typed `HookAPI`.
 | `pi.getActiveTools()` / `pi.getAllTools()` / `pi.setActiveTools([names])` | Tool roster control |
 | `pi.exec(cmd, args, options:)` | Shell out without spawning a tool call |
 
+### Tool exposure
+
+Use `.codemode` for a tool that scripts can call. Use `.deferred` to list only its namespace in the prompt.
+
+### pi.registerPendingNamespace(_:ready:) / pi.getPendingNamespaces()
+
+Declare a [namespace](#tool-exposure) whose tools are still coming, for example the tools of a server that is still starting. The tools must be named `<namespace.name>__<tool>`. The namespace is pending until `ready` settles: it resolves once the tools are registered, or rejects with why they will not come. Declaring the same name again replaces the earlier declaration. `pi.getPendingNamespaces()` returns the pending ones as `{ namespace, ready }`.
+
+```swift
+let lab = ToolNamespace(name: "lab", description: "Lab tools")
+let ready = Task<Void, any Error> {
+    for var tool in try await startServer() {
+        tool.name = "lab__" + tool.name
+        tool.exposure = .codemode
+        tool.namespace = lab
+        try pi.registerTool(tool).get()
+    }
+}
+try pi.registerPendingNamespace(lab, ready: ready).get()
+```
+
+While a pending namespace has none of its tools, the `codemode` section lists it as `connecting`. A script may call its tools before they are registered (`tools.lab__run(...)`, `tools.lab.run(...)`, `tools.Lab.Run(...)`): the call shows as running and waits until the namespace stops being pending, a minute at most, then runs the tool of that name, or the one tool of the namespace whose name differs only in case and punctuation. Otherwise it fails, saying whether the namespace failed (the rejection's message), is still connecting, or has no such tool. `api()`, `searchTools()`, `describeTool()`, and `describeNamespace()` wait the same way for the pending namespaces they name; a search across namespaces answers right away and lists those still connecting.
+
+All readers share the same readiness task. Do not cancel it when one script stops. After a reload or session replacement, use the new API to register again.
+
+In upstream v1.10.0, the built-in MCP extension uses this API. The MCP extension declares each server with `codemode` or `deferred` tools pending while it connects without tools registered. The Swift MCP extension still waits before a script starts.
+
 ## What `ctx.ui` gives you
 
 `ctx.ui` is `@MainActor`-isolated, so call its methods from inside an `await`

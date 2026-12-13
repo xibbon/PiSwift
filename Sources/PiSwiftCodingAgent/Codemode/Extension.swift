@@ -81,16 +81,19 @@ public func createCodemodeExtension(options: CodemodeExtensionOptions = .init())
             inlineEnumValueLimit: options.inlineEnumValueLimit,
             searchResultDetail: options.searchResultDetail,
             recordDiscoveryCall: options.recordDiscoveryCall,
-            getListedTools: { listed.withLock { $0 } })
+            getListedTools: { listed.withLock { $0 } },
+            getPendingNamespaces: { api.getPendingNamespaces() })
         toolOptions.getDiscoveryTools = { api.getAllTools() }
         _ = api.registerTool(createCodemodeToolDefinition(options: toolOptions))
         api.on("before_agent_start") { [toolOptions] (_: BeforeAgentStartEvent, _) in
             let active = Set(api.getActiveTools())
+            let pending = active.contains(CODEMODE_TOOL_NAME) ? api.getPendingNamespaces() : []
             let tools = api.getAllTools()
             let direct = tools.filter { $0.exposure == .direct && active.contains($0.name) }
             listed.withLock { $0 = Set(direct.map(\.name)) }
             let section = active.contains(CODEMODE_TOOL_NAME)
-                ? createCodemodeSection(tools, active: active, mode: toolOptions.getMode?() ?? .on,
+                ? createCodemodeSection(tools, pending: pending, active: active,
+                                        mode: toolOptions.getMode?() ?? .on,
                                         budget: toolOptions.getInlineBudget?() ?? defaultCodemodeInlineBudget,
                                         options: toolOptions)
                 : nil

@@ -2364,6 +2364,7 @@ public enum HookAPIError: LocalizedError, Sendable {
 }
 
 public final class HookAPI: Sendable {
+    private let pendingNamespaces: PendingNamespaceRegistry
     private let toolRegistrationRegistry: ToolRegistrationRegistry?
     /// True for a built-in extension that another extension can replace.
     private let replaceable: Bool
@@ -2650,6 +2651,10 @@ public final class HookAPI: Sendable {
     public init(events: EventBus = createEventBus(), hookPath: String? = nil,
                 toolRegistrationRegistry: ToolRegistrationRegistry? = nil, replaceable: Bool = false) {
         self.toolRegistrationRegistry = toolRegistrationRegistry
+        // Both loaders supply the registry before the session binds runtime
+        // handlers. Reload creates a new registry but reuses the event bus.
+        self.pendingNamespaces = toolRegistrationRegistry?.pendingNamespaces
+            ?? (events as? EventBusImpl)?.pendingNamespaces ?? PendingNamespaceRegistry()
         self.replaceable = replaceable
         self.mcpServerRegistry = (events as? EventBusImpl)?.mcpServers
         let trackedEventBus = TrackedEventBus(events)
@@ -2712,8 +2717,10 @@ public final class HookAPI: Sendable {
     }
 
     func disposeRuntime() {
+        let inactive = HookAPIError.inactive(hookPath)
+        loadFailure.withLock { $0 = inactive }
         state.withLock {
-            $0.usageRuntimeError = .inactive($0.hookPath)
+            $0.usageRuntimeError = inactive
             $0.appendUsageHandler = nil
         }
         trackedEventBus.dispose()
@@ -2912,6 +2919,26 @@ public final class HookAPI: Sendable {
 
     public func getAllTools() -> [ToolInfo] {
         getAllToolsHandler()
+    }
+
+    /// Declare a namespace whose tools are still coming. Name each tool
+    /// `<namespace.name>__<tool>` and register it before `ready` completes.
+    /// Throw the connection error if the tools cannot be registered.
+    /// Codemode shows the namespace as connecting until tools appear. A call
+    /// can wait up to one minute. A new declaration replaces the previous one.
+    @discardableResult
+    public func registerPendingNamespace(_ namespace: ToolNamespace, ready: Task<Void, any Error>)
+        -> Result<Void, HookAPIError> {
+        loadFailure.withLock { failure in
+            if let failure { return .failure(failure) }
+            pendingNamespaces.register(namespace, ready: ready)
+            return .success(())
+        }
+    }
+
+    /// Return the namespaces that are still pending, in registration order.
+    public func getPendingNamespaces() -> [PendingNamespace] {
+        loadFailure.withLock { $0 == nil ? pendingNamespaces.snapshot() : [] }
     }
 
     public func setActiveTools(_ toolNames: [String]) {

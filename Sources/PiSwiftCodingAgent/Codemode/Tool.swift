@@ -44,6 +44,8 @@ public struct CodemodeToolOptions: Sendable {
     /// The active direct tools at the start of the last prompt. Nil means all active direct tools.
     public var getListedTools: (@Sendable () -> Set<String>?)?
     var getDiscoveryTools: (@Sendable () -> [ToolInfo])?
+    var getPendingNamespaces: (@Sendable () -> [PendingNamespace])?
+    var pendingWait: Duration = .milliseconds(60_000)
     /// A test can supply a model runtime without a full session.
     public var modelRuntime: (any CodemodeModelRuntime)?
 
@@ -66,7 +68,9 @@ public struct CodemodeToolOptions: Sendable {
                 lateCallWindow: Duration = .seconds(60),
                 searchResultDetail: CodemodeSearchResultDetail = .full,
                 recordDiscoveryCall: (@Sendable (String) -> Void)? = nil,
-                getListedTools: (@Sendable () -> Set<String>?)? = nil) {
+                getListedTools: (@Sendable () -> Set<String>?)? = nil,
+                getPendingNamespaces: (@Sendable () -> [PendingNamespace])? = nil) {
+        self.getPendingNamespaces = getPendingNamespaces
         self.models = models
         self.searchResultDetail = searchResultDetail
         self.recordDiscoveryCall = recordDiscoveryCall
@@ -105,7 +109,8 @@ private func describeScripts(models: Bool) -> String {
 }
 
 /// Capture the tools and namespaces that scripts can use at the start of this prompt.
-func createCodemodeSection(_ tools: [ToolInfo], active: Set<String>, mode: CodemodeMode, budget: Double,
+func createCodemodeSection(_ tools: [ToolInfo], pending: [PendingNamespace] = [],
+                           active: Set<String>, mode: CodemodeMode, budget: Double,
                            options: CodemodeToolOptions = .init()) -> String? {
     let hidden = Set(tools.lazy.filter {
         mode == .only && $0.exposure == .direct && active.contains($0.name)
@@ -113,17 +118,7 @@ func createCodemodeSection(_ tools: [ToolInfo], active: Set<String>, mode: Codem
     let listed = tools.filter { $0.exposure == .codemode || $0.exposure == .deferred || hidden.contains($0.name) }
 
     // JavaScript Map keeps the first position and the last record for each name.
-    var namespaces: [DiscoveryNamespace] = []
-    var positions: [Data: Int] = [:]
-    for namespace in listed.compactMap(\.namespace) {
-        let key = Data(namespace.name.utf8)
-        if let position = positions[key] {
-            namespaces[position] = codemodeDiscoveryNamespace(namespace)
-        } else {
-            positions[key] = namespaces.count
-            namespaces.append(codemodeDiscoveryNamespace(namespace))
-        }
-    }
+    let namespaces = codemodeNamespaces(listed, pending: pending, keepFirst: false)
     let declarations = listed.filter { $0.exposure != .deferred }.map {
         codemodeDiscoveryTool($0, omitInlineOutputSchemas: options.omitInlineOutputSchemas,
                               inlineEnumValueLimit: options.inlineEnumValueLimit)

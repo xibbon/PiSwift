@@ -13,6 +13,8 @@ public protocol EventBusController: EventBus {
 }
 
 public final class EventBusImpl: Sendable, EventBusController {
+    // Standalone loaders can share a bus without a tool registry.
+    let pendingNamespaces = PendingNamespaceRegistry()
     public let mcpServers = McpServerRegistry()
     private let state = LockedState([String: [(UUID, EventBusHandler)]]())
 

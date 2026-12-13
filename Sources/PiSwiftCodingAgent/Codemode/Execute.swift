@@ -287,6 +287,8 @@ private actor CodemodeCallState {
     private var rejectedIDs: Set<String> = []
     private var nativeCallIndexes: Set<Int> = []
     private var rowByCallID: [Int: Int] = [:]
+    private var nextCallID = 1
+    private var waitingStarts: [Int: CheckedContinuation<Void, Never>] = [:]
     private var notStartedCallIDs: Set<Int> = []
     private var lateRecordCount = 0
     private let recordLateCall: (@Sendable (String, CodemodeNestedCall) -> Void)?
@@ -329,12 +331,29 @@ private actor CodemodeCallState {
         return calls.count - 1
     }
 
-    func startTool(callID: Int, name: String, args: String) -> Int {
-        let index = start(id: "\(toolCallId)/?", name: name, args: args)
+    /// The bridge numbers tool and global calls together. Its callback tasks
+    /// can arrive out of order. Publish rows in script order before a later
+    /// tool can release an earlier wait. Execution itself stays concurrent.
+    func startCall(_ call: CodemodeRuntimeCall, ordered: Bool) async -> Int {
+        if ordered && !closed {
+            if call.id > nextCallID {
+                await withCheckedContinuation { waitingStarts[call.id] = $0 }
+            }
+            nextCallID += 1
+            waitingStarts.removeValue(forKey: nextCallID)?.resume()
+        }
+        guard call.target == .tool else { return -1 }
+        let index = start(id: "\(toolCallId)/?", name: call.name, args: call.argsJSON ?? "")
         if index >= 0 {
-            rowByCallID[callID] = index
+            rowByCallID[call.id] = index
         }
         return index
+    }
+
+    func renameTool(index: Int, name: String) {
+        guard !closed, !calls[index].name.utf8.elementsEqual(name.utf8) else { return }
+        calls[index].name = name
+        publish()
     }
 
     /// Marks the row as dispatched to a native tool or model. A row that was never dispatched
@@ -432,6 +451,8 @@ private actor CodemodeCallState {
             _ = appendRejected(call)
         }
         closed = true
+        for waiter in waitingStarts.values { waiter.resume() }
+        waitingStarts.removeAll()
         for index in calls.indices where calls[index].status == .running {
             if nativeCallIndexes.contains(index) {
                 calls[index].status = .outcomeUnknown
@@ -473,14 +494,16 @@ private func failure(_ message: String) -> CodemodeRuntimeReply {
 
 private let codemodeNotStartedMessage = "Execution ended before the tool call started"
 
-private func handleTool(_ call: CodemodeRuntimeCall, tool: AgentTool?, context: CustomToolContext?,
+private func handleTool(_ call: CodemodeRuntimeCall, declared: AgentTool?, pending: ScriptPending,
+                        context: CustomToolContext?,
                         state: CodemodeCallState, options: CodemodeToolOptions) async -> CodemodeRuntimeReply {
-    guard let tool, let context else { return failure("Tool calls need a session") }
+    guard let context else { return failure("Tool calls need a session") }
+    let entry = call.pendingNamespace.flatMap { pending.named([$0]).first }
     let started = Date()
     let argsJSON = call.argsJSON ?? "{}"
-    let index = await state.startTool(callID: call.id, name: tool.name, args: call.argsJSON ?? "")
+    let index = await state.startCall(call, ordered: !pending.entries.isEmpty)
     guard index >= 0 else {
-        await state.recordNotStarted(callID: call.id, name: tool.name, args: call.argsJSON ?? "")
+        await state.recordNotStarted(callID: call.id, name: call.name, args: call.argsJSON ?? "")
         return failure(codemodeNotStartedMessage)
     }
     guard !call.signal.isCancelled else {
@@ -488,6 +511,25 @@ private func handleTool(_ call: CodemodeRuntimeCall, tool: AgentTool?, context: 
         return failure(codemodeNotStartedMessage)
     }
     do {
+        let tool: AgentTool
+        if let entry {
+            do {
+                try await pending.waitFor([entry], signal: call.signal)
+            } catch {
+                await state.cancelBeforeDispatch(index: index)
+                return failure(codemodeNotStartedMessage)
+            }
+            let tools = pending.toolsUnder(entry.namespace.name, in: context)
+            guard let resolved = findToolNamed(tools, name: call.name, by: \.name) else {
+                throw CodemodeBridgeError.message(pending.unavailable(call.name, entry: entry, tools: tools))
+            }
+            tool = resolved
+            await state.renameTool(index: index, name: tool.name)
+        } else if let declared {
+            tool = declared
+        } else {
+            throw CodemodeBridgeError.message("Tool calls need a session")
+        }
         // Prepare and validate once here, so every host sees schema failures before dispatch.
         let args: [String: AnyCodable]
         do {
@@ -559,21 +601,19 @@ private struct ExecutionCatalog: Sendable {
     let versions: [Data: String]
     let summaries: [Data: String]?
 
-    init(_ tools: [ToolInfo], detail: CodemodeSearchResultDetail) {
+    init(_ tools: [ToolInfo], pending: [PendingNamespace], detail: CodemodeSearchResultDetail) {
         if detail == .summary {
             summaries = Dictionary(tools.map { (Data($0.name.utf8), toolSearchSummaryDescription($0.description)) },
                                    uniquingKeysWith: { _, last in last })
         } else {
             summaries = nil
         }
-        var namespaces: [DiscoveryNamespace] = []
+        let namespaces = codemodeNamespaces(tools, pending: pending, keepFirst: true)
         var versions: [Data: String] = [:]
         var seen = Set<Data>()
-        for tool in tools {
-            guard let namespace = tool.namespace else { continue }
+        for namespace in tools.compactMap(\.namespace) + pending.map(\.namespace) {
             let key = Data(namespace.name.utf8)
             if seen.insert(key).inserted {
-                namespaces.append(codemodeDiscoveryNamespace(namespace))
                 versions[key] = namespace.version
             }
         }
@@ -602,7 +642,7 @@ private struct ExecutionCatalog: Sendable {
 }
 
 private func handleGlobal(_ call: CodemodeRuntimeCall, discovery: @Sendable () -> ExecutionCatalog,
-                          options: CodemodeToolOptions,
+                          pending: ScriptPending, options: CodemodeToolOptions,
                           modelRuntime: (any CodemodeModelRuntime)?, sessionId: String?, state: CodemodeCallState,
                           limit: ClassifyLimit, clientIdentityProvider: ClientIdentityProvider? = nil) async -> CodemodeRuntimeReply {
     do {
@@ -611,6 +651,9 @@ private func handleGlobal(_ call: CodemodeRuntimeCall, discovery: @Sendable () -
             guard case .array(let values) = try OrderedJSON.parse(call.argsJSON ?? "[]") else {
                 return failure("Invalid global arguments")
             }
+            let named = namedNamespaces(discovery().catalog, global: global, args: values)
+                .filter(\.pending).map(\.name)
+            try await pending.waitFor(pending.named(named), signal: call.signal)
             return try discovery().reply(to: global, args: values)
         }
         let args = try arguments(call.argsJSON ?? "[]")
@@ -739,7 +782,11 @@ public func executeCodemode(toolCallId: String, params: [String: AnyCodable],
     } catch {
         throw CodemodeSourceError((options.validationErrorPrefix ?? "") + error.localizedDescription)
     }
-    let callable = context.map { getCodemodeCallableTools($0.tools) } ?? []
+    // A concurrent registration publishes its tool before readiness settles.
+    // Capture pending first so the tool is in at least one of these snapshots.
+    let pending = ScriptPending(entries: context == nil ? [] : options.getPendingNamespaces?() ?? [],
+                                timeout: options.pendingWait)
+    let callable = context.map { getCodemodeCallableTools($0.liveTools?() ?? $0.tools) } ?? []
     // This check covers the sandbox identifiers, so the sandbox does not do it again.
     if options.collisionPolicy == .reject, let collision = codemodeToolIdentifierCollision(callable.map(\.name)) {
         throw CodemodeSourceError((options.validationErrorPrefix ?? "") + collision)
@@ -747,13 +794,21 @@ public func executeCodemode(toolCallId: String, params: [String: AnyCodable],
     let runtimeTools = codemodeCallableInfo(callable, options: options, includeNamespaces: false).map { tool in
         CodemodeRuntimeTool(name: tool.name, description: PiSwiftCodemodeDiscovery.renderToolSample(codemodeDiscoveryTool(tool)))
     }
-    let cached = LockedState<ExecutionCatalog?>(nil)
+    let cached = LockedState<(remaining: Int, catalog: ExecutionCatalog)?>(nil)
     let discovery: @Sendable () -> ExecutionCatalog = {
         cached.withLock { current in
-            if let current { return current }
-            let tools = codemodeCallableInfo(callable, options: options, includeNamespaces: true)
-            let catalog = ExecutionCatalog(tools, detail: options.searchResultDetail)
-            current = catalog
+            let remaining = pending.stillPending
+            if let current, current.remaining == remaining.count { return current.catalog }
+            var available = callable
+            if let context, !pending.entries.isEmpty {
+                let known = Set(callable.map { Data($0.name.utf8) })
+                for name in pending.names {
+                    available += pending.toolsUnder(name, in: context).filter { !known.contains(Data($0.name.utf8)) }
+                }
+            }
+            let tools = codemodeCallableInfo(available, options: options, includeNamespaces: true)
+            let catalog = ExecutionCatalog(tools, pending: remaining, detail: options.searchResultDetail)
+            current = (remaining.count, catalog)
             return catalog
         }
     }
@@ -772,6 +827,7 @@ public func executeCodemode(toolCallId: String, params: [String: AnyCodable],
     let byName = Dictionary(callable.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
     let result = await JSCCodemodeEngine.execute(
         code: parsed.code, tools: runtimeTools, globals: globals,
+        pendingNamespaces: pending.names,
         store: context.map { readCodemodeStore($0.sessionManager.getBranch()) } ?? [:],
         timeoutMs: timeoutMs, signal: signal, forceWatchdog: forceWatchdog,
         // An abandoned JavaScriptCore thread retains this closure. It must not retain the call state.
@@ -786,14 +842,18 @@ public func executeCodemode(toolCallId: String, params: [String: AnyCodable],
         onCall: { call in
             switch call.target {
             case .tool:
-                return await handleTool(call, tool: byName[call.name], context: context, state: state, options: options)
+                return await handleTool(call, declared: byName[call.name], pending: pending,
+                                        context: context, state: state, options: options)
             case .global:
-                return await handleGlobal(call, discovery: discovery, options: options,
+                if !pending.entries.isEmpty { _ = await state.startCall(call, ordered: true) }
+                return await handleGlobal(call, discovery: discovery, pending: pending, options: options,
                                           modelRuntime: modelRuntime, sessionId: sessionId, state: state, limit: limit,
                                           clientIdentityProvider: context?.clientIdentityProvider)
             }
         })
-    let unfinishedTools = context == nil ? [] : result.unfinishedCalls.filter { $0.target == .tool && byName[$0.name] != nil }
+    let unfinishedTools = context == nil ? [] : result.unfinishedCalls.filter {
+        $0.target == .tool && (byName[$0.name] != nil || $0.pendingNamespace != nil)
+    }
     let final = await state.complete(rejected: result.rejectedCalls, unfinished: unfinishedTools)
     if result.usedWatchdog {
         // The thread can still try calls. Keep their records for a limited time only.

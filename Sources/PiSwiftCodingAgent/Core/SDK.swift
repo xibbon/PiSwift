@@ -902,7 +902,7 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
         let agent = agentBox.withLock { $0 }
         let session = sessionBox.withLock { $0 }
         let sendMessageHandler = sendMessageHandlerBox.withLock { $0 }
-        return CustomToolContext(
+        var context = CustomToolContext(
             sessionManager: sessionManager,
             modelRegistry: modelRegistry,
             model: agent?.state.model,
@@ -930,6 +930,8 @@ public func createAgentSession(_ options: CreateAgentSessionOptions = CreateAgen
             },
             clientIdentityProvider: clientIdentityProvider
         )
+        context.liveTools = { session?.getCallableTools() ?? [] }
+        return context
     }
     let wrappedCustomTools = wrapCustomTools(customToolsResult.tools, contextFactory: getCustomToolContext)
         .filter { !excludedTools.matches($0.name) }

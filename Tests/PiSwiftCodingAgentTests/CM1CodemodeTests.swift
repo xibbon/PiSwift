@@ -194,6 +194,7 @@ private let cm1Questions = "{q:{type:'bool',instructions:'Broken?',criteria:{tru
     #expect(docs.contains("| `api(...args)` |"))
     #expect(docs.contains("(`tools.Bash` is `tools.bash`)"))
     #expect(docs.contains("## Find tools"))
+    #expect(docs.contains(#"A namespace whose tools are still coming, such as an MCP server that is still connecting, is listed as `connecting` while none of its tools are there: scripts can call its tools by name in any spelling (`tools.mcp__blender__render(...)`, `tools.MCP.Blender.Render(...)`), and the call waits for the server, a minute at most. A lookup that names such a namespace (`api("blender")`, `describeNamespace("blender")`) waits for it the same way; a search across namespaces answers right away and names the namespaces it could not search yet."#))
     #expect(docs.contains("estimated tokens, default 0"))
     #expect(docs.contains(#"return await api("github", { query: "latest release" })"#))
     #expect(links.count == 5)

@@ -118,6 +118,7 @@ public struct CustomToolContext: Sendable {
     public var events: EventBus
     public var sendMessage: HookSendMessageHandler
     public var tools: [AgentTool]
+    var liveTools: (@Sendable () -> [AgentTool])?
     public var toolCallId: String?
     public var signal: CancellationToken?
     private var nestedToolExecute: NestedToolExecute?
@@ -172,6 +173,7 @@ public struct CustomToolContext: Sendable {
         tools: [AgentTool], execute: @escaping NestedToolExecute
     ) {
         self.tools = tools
+        self.liveTools = nil
         self.nestedToolExecute = execute
     }
 

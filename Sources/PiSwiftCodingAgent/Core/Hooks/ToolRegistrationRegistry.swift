@@ -38,6 +38,8 @@ func toolRegistrationCollision(name: String, ownerPath: String, exposure: ToolEx
 
 /// Shared by extension factories during one session load.
 public final class ToolRegistrationRegistry: Sendable {
+    let pendingNamespaces = PendingNamespaceRegistry()
+
     /// Who owns a name during load.
     enum OwnerKind: Sendable {
         /// A built-in tool or a custom tool.

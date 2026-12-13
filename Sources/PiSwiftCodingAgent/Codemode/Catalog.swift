@@ -6,8 +6,37 @@ import PiSwiftCodemodeDiscovery
 private let textResultSchema = DiscoverySchema(.object([("type", .string("string"))]))
 
 func codemodeDiscoveryNamespace(_ namespace: ToolNamespace) -> DiscoveryNamespace {
+    codemodeDiscoveryNamespace(namespace, pending: false)
+}
+
+private func codemodeDiscoveryNamespace(_ namespace: ToolNamespace, pending: Bool) -> DiscoveryNamespace {
     DiscoveryNamespace(name: namespace.name, description: namespace.description,
-                       instructions: namespace.instructions, aliases: namespace.aliases)
+                       instructions: namespace.instructions, aliases: namespace.aliases, pending: pending)
+}
+
+/// The section keeps the last known record. Discovery keeps the first.
+/// In both cases a pending declaration adds only the flag to a known record.
+func codemodeNamespaces(_ tools: [ToolInfo], pending: [PendingNamespace], keepFirst: Bool) -> [DiscoveryNamespace] {
+    var names: [Data] = []
+    var records: [Data: ToolNamespace] = [:]
+    for namespace in tools.compactMap(\.namespace) {
+        let key = Data(namespace.name.utf8)
+        if records[key] == nil { names.append(key) }
+        else if keepFirst { continue }
+        records[key] = namespace
+    }
+    var connecting = Set<Data>()
+    for entry in pending {
+        let key = Data(entry.namespace.name.utf8)
+        connecting.insert(key)
+        if records[key] == nil {
+            names.append(key)
+            records[key] = entry.namespace
+        }
+    }
+    return names.compactMap { key in
+        records[key].map { codemodeDiscoveryNamespace($0, pending: connecting.contains(key)) }
+    }
 }
 
 func codemodeDiscoveryTool(_ tool: ToolInfo, omitInlineOutputSchemas: Bool = false,
