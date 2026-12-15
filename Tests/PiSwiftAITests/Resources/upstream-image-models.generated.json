@@ -2431,5 +2431,506 @@
       "provider": "openrouter",
       "type": "image"
     }
+  },
+  "radius": {
+    "flux-3-1-image": {
+      "api": "pi-image",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "imageOutput": 1.8,
+        "input": 0,
+        "output": 0,
+        "perImage": {
+          "bySize": {
+            "1.5k": 0.042,
+            "1k": 0.03,
+            "2.5k": 0.13,
+            "2k": 0.06,
+            "3.5k": 0.203,
+            "4k": 0.28
+          },
+          "default": 0.03
+        }
+      },
+      "enabled": true,
+      "id": "flux-3-1-image",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Black Forest Labs",
+      "name": "FLUX 3.1 Image",
+      "output": [
+        "image"
+      ],
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "image"
+    },
+    "flux-3-image": {
+      "api": "pi-image",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "imageOutput": 9.82,
+        "input": 0,
+        "output": 0,
+        "perImage": {
+          "bySize": {
+            "768": 0.041,
+            "1.5k": 0.07,
+            "1k": 0.048,
+            "2k": 0.1,
+            "4k": 0.607
+          },
+          "default": 0.048
+        }
+      },
+      "enabled": true,
+      "id": "flux-3-image",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Black Forest Labs",
+      "name": "FLUX 3 Image",
+      "output": [
+        "image"
+      ],
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "image"
+    },
+    "flux-3-image-klein": {
+      "api": "pi-image",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "imageOutput": 1.92,
+        "input": 0,
+        "output": 0,
+        "perImage": {
+          "bySize": {
+            "768": 0.008,
+            "1.5k": 0.011,
+            "1k": 0.009,
+            "2k": 0.014,
+            "4k": 0.036
+          },
+          "default": 0.009
+        }
+      },
+      "enabled": true,
+      "id": "flux-3-image-klein",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Black Forest Labs",
+      "name": "FLUX 3 Image Klein",
+      "output": [
+        "image"
+      ],
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "image"
+    },
+    "gemini-3-pro-image": {
+      "api": "pi-image",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "cost": {
+        "cacheRead": 0.2,
+        "cacheWrite": 0.375,
+        "imageOutput": 120,
+        "input": 2,
+        "output": 12
+      },
+      "enabled": true,
+      "id": "gemini-3-pro-image",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Google",
+      "name": "Nano Banana Pro",
+      "output": [
+        "image",
+        "text"
+      ],
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "image"
+    },
+    "gemini-3.1-flash-image": {
+      "api": "pi-image",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "imageOutput": 60,
+        "input": 0.5,
+        "output": 3
+      },
+      "enabled": true,
+      "id": "gemini-3.1-flash-image",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Google",
+      "name": "Nano Banana 2",
+      "output": [
+        "image",
+        "text"
+      ],
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "image"
+    },
+    "gemini-3.1-flash-lite-image": {
+      "api": "pi-image",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "imageOutput": 30,
+        "input": 0.25,
+        "output": 1.5
+      },
+      "enabled": true,
+      "id": "gemini-3.1-flash-lite-image",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Google",
+      "name": "Nano Banana 2 Lite",
+      "output": [
+        "image",
+        "text"
+      ],
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "image"
+    },
+    "gemini-nano-banana-2.1": {
+      "api": "pi-image",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "imageOutput": 30,
+        "input": 1.5,
+        "output": 7.5
+      },
+      "enabled": true,
+      "id": "gemini-nano-banana-2.1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Google",
+      "name": "Nano Banana 2.1",
+      "output": [
+        "image",
+        "text"
+      ],
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "image"
+    },
+    "gemini-nano-banana-3": {
+      "api": "pi-image",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "imageOutput": 30,
+        "input": 1.5,
+        "output": 7.5
+      },
+      "enabled": true,
+      "id": "gemini-nano-banana-3",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Google",
+      "name": "Nano Banana 3",
+      "output": [
+        "image",
+        "text"
+      ],
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "image"
+    },
+    "gpt-5.4-image-2": {
+      "api": "pi-image",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "cost": {
+        "cacheRead": 2,
+        "cacheWrite": 0,
+        "imageOutput": 30,
+        "input": 8,
+        "output": 15
+      },
+      "enabled": true,
+      "id": "gpt-5.4-image-2",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "name": "GPT-5.4 Image 2",
+      "output": [
+        "image",
+        "text"
+      ],
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "image"
+    },
+    "gpt-image-2.6-flare": {
+      "api": "pi-image",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "cost": {
+        "cacheRead": 2,
+        "cacheWrite": 10,
+        "imageOutput": 30,
+        "input": 8,
+        "output": 8
+      },
+      "enabled": true,
+      "id": "gpt-image-2.6-flare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "name": "GPT Image 2.6 Flare",
+      "output": [
+        "image"
+      ],
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "image"
+    },
+    "gpt-image-2.6-sunburst": {
+      "api": "pi-image",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "cost": {
+        "cacheRead": 2,
+        "cacheWrite": 10,
+        "imageOutput": 30,
+        "input": 8,
+        "output": 8
+      },
+      "enabled": true,
+      "id": "gpt-image-2.6-sunburst",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "name": "GPT Image 2.6 Sunburst",
+      "output": [
+        "image"
+      ],
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "image"
+    }
   }
 }

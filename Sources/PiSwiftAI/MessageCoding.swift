@@ -59,6 +59,21 @@ public func messageToOrderedJSON(_ message: Message) -> OrderedJSON {
     }
 }
 
+/// Encode a `TranscriptContext` for the canonical `pi-messages` wire payload.
+/// Omits `"details"` on tool results when `details` is `nil` without altering
+/// `messageToJSONObject` or `messageToOrderedJSON` (used by sessions and durable).
+public func transcriptContextToOrderedJSON(_ context: TranscriptContext) -> OrderedJSON {
+    let encodedMessages = context.messages.map { message -> OrderedJSON in
+        let ordered = messageToOrderedJSON(message)
+        if case .toolResult(let result) = message, result.details == nil,
+           case .object(let members) = ordered {
+            return .object(members.filter { $0.0 != "details" })
+        }
+        return ordered
+    }
+    return .object([("messages", .array(encodedMessages))])
+}
+
 public func messageFromJSONObject(_ dict: [String: Any], ordered: OrderedJSON? = nil) -> Message? {
     guard let role = dict["role"] as? String else { return nil }
     switch role {

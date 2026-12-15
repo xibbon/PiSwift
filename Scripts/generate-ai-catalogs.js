@@ -6,12 +6,8 @@ const path = require("path");
 const repoRoot = path.resolve(__dirname, "..");
 const outputRoot = process.env.PI_CATALOG_OUTPUT_DIR ? path.resolve(process.env.PI_CATALOG_OUTPUT_DIR) : repoRoot;
 const upstreamRoot = path.resolve(repoRoot, "../pi-mono/packages/ai/src");
-const ignoredProviders = new Set([
-  // PiSwift has no Radius client for pi-messages, pi-decision or pi-image.
-  // Skip its per-image prices: cost.perImage.default and cost.perImage.bySize
-  // for 768, 1k, 1.5k, 2k, 2.5k, 3.5k and 4k.
-  "radius",
-]);
+const ignoredProviders = new Set([]);
+const radiusGatewayMetadataKeys = ["lab", "enabled", "providers", "free"];
 
 function readUpstreamSource(file) {
   return fs.readFileSync(path.join(upstreamRoot, file), "utf8");
@@ -136,6 +132,7 @@ function apiCase(api) {
     "google-gemini-cli": "googleGeminiCli",
     "google-vertex": "googleVertex",
     "mistral-conversations": "mistralConversations",
+    "pi-messages": "piMessages",
   };
   if (!cases[api]) throw new Error(`Unknown api: ${api}`);
   return `.${cases[api]}`;
@@ -145,6 +142,7 @@ function imagesApiCase(api) {
   const cases = {
     "openrouter-chat-images": "openrouterChatImages",
     "openrouter-images": "openrouterImages",
+    "pi-image": "piImage",
   };
   if (!cases[api]) throw new Error(`Unknown images api: ${api}`);
   return `.${cases[api]}`;
@@ -155,6 +153,7 @@ function classifierApiCase(api) {
     "typesafe-system-one": "typesafeSystemOne",
     "cloudflare-workers-ai-system-one": "cloudflareWorkersAISystemOne",
     "openai-decisions": "openAIDecisions",
+    "pi-decision": "piDecision",
   };
   if (!cases[api]) throw new Error(`Unknown classifier api: ${api}`);
   return `.${cases[api]}`;
@@ -408,13 +407,18 @@ function appendModelListMetadata(args, model) {
 }
 
 function swiftModel(model) {
-  const allowed = new Set(["type", "id", "name", "rank", "label", "api", "provider", "baseUrl", "reasoning", "input", "inputLimits", "cost", "promptCache", "contextWindow", "maxTokens", "samplingParams", "headers", "compat", "thinkingLevelMap"]);
+  const allowed = new Set([
+    "type", "id", "name", "rank", "label", "api", "provider", "baseUrl", "reasoning",
+    "input", "inputLimits", "cost", "promptCache", "contextWindow", "maxTokens",
+    "samplingParams", "headers", "compat", "thinkingLevelMap",
+    ...(model.provider === "radius" ? radiusGatewayMetadataKeys : []),
+  ]);
   for (const key of Object.keys(model)) {
     if (!allowed.has(key)) throw new Error(`Unmapped model field ${model.provider}/${model.id}: ${key}`);
   }
   if (model.type !== "chat") throw new Error(`Expected chat model ${model.provider}/${model.id}`);
   if (model.samplingParams !== undefined) throw new Error(`Unmapped samplingParams for ${model.provider}/${model.id}`);
-  const cost = costLiteral(model.cost);
+  const cost = costLiteral(model.cost, model.provider);
   const args = [
     `id: ${swiftString(model.id)}`,
     `name: ${swiftString(model.name)}`,
@@ -488,7 +492,11 @@ function promptCacheLiteral(value) {
 }
 
 function swiftImageModel(model) {
-  assertKeys(model, ["type", "id", "name", "rank", "label", "api", "provider", "baseUrl", "input", "inputLimits", "output", "cost", "headers"], "image model");
+  const allowed = [
+    "type", "id", "name", "rank", "label", "api", "provider", "baseUrl", "input", "inputLimits", "output", "cost", "headers",
+    ...(model.provider === "radius" ? radiusGatewayMetadataKeys : []),
+  ];
+  assertKeys(model, allowed, "image model");
   if (model.type !== "image") throw new Error(`Expected image model ${model.provider}/${model.id}`);
   const args = [
     `id: ${swiftString(model.id)}`,
@@ -498,7 +506,7 @@ function swiftImageModel(model) {
     `baseUrl: ${swiftString(model.baseUrl)}`,
     `input: ${modelInputArray(model.input)}`,
     `output: ${modelInputArray(model.output)}`,
-    `cost: ${costLiteral(model.cost)}`,
+    `cost: ${costLiteral(model.cost, model.provider)}`,
   ];
   const headers = headersLiteral(model.headers);
   if (headers) args.push(`headers: ${headers}`);
@@ -508,7 +516,11 @@ function swiftImageModel(model) {
 }
 
 function swiftClassifierModel(model) {
-  assertKeys(model, ["type", "id", "name", "rank", "label", "api", "provider", "baseUrl", "input", "cost", "contextWindow", "headers", "compat"], "classifier model");
+  const allowed = [
+    "type", "id", "name", "rank", "label", "api", "provider", "baseUrl", "input", "cost", "contextWindow", "headers", "compat",
+    ...(model.provider === "radius" ? radiusGatewayMetadataKeys : []),
+  ];
+  assertKeys(model, allowed, "classifier model");
   if (model.type !== "classifier") throw new Error(`Expected classifier model ${model.provider}/${model.id}`);
   const args = [
     `id: ${swiftString(model.id)}`,
@@ -517,7 +529,7 @@ function swiftClassifierModel(model) {
     `provider: ${swiftString(model.provider)}`,
     `baseUrl: ${swiftString(model.baseUrl)}`,
     `input: ${modelInputArray(model.input)}`,
-    `cost: ${costLiteral(model.cost)}`,
+    `cost: ${costLiteral(model.cost, model.provider)}`,
     `contextWindow: ${model.contextWindow}`,
   ];
   const headers = headersLiteral(model.headers);
@@ -663,6 +675,16 @@ if (require.main === module && process.argv.includes("--self-test")) {
       assert.deepEqual(fixture.test.sample, model);
     }
   }
+  for (const [emit, fields] of [
+    [swiftModel, { type: "chat", api: "pi-messages", provider: "radius", reasoning: true, contextWindow: 1024, maxTokens: 256, lab: "Anthropic", enabled: true, providers: [], free: false }],
+    [swiftImageModel, { type: "image", api: "pi-image", provider: "radius", output: ["image"], lab: "BFL", enabled: true, providers: [], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, perImage: { default: 0.03 } } }],
+    [swiftClassifierModel, { type: "classifier", api: "pi-decision", provider: "radius", contextWindow: 1024, lab: "TypeSafe", enabled: true, providers: [] }],
+  ]) {
+    const rendered = emit({ ...base, ...fields });
+    assert.ok(rendered.includes("api: .pi"), fields.type);
+  }
+  assert.throws(() => swiftModel({ ...base, type: "chat", api: "openai-responses", reasoning: false, contextWindow: 1024, maxTokens: 256, lab: "Nope" }), /Unmapped model field/);
+  assert.throws(() => swiftImageModel({ ...base, type: "image", api: "openrouter-images", output: ["image"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, perImage: { default: 0.03 } } }), /Unmapped cost field: perImage/);
   console.log("Catalog self-test passed.");
 } else if (require.main === module) {
   const catalogs = loadCatalogs();
@@ -683,8 +705,12 @@ if (require.main === module && process.argv.includes("--self-test")) {
 
 module.exports = { swiftClassifierModel, compatLiteral, enumValue };
 
-function costLiteral(cost) {
-  assertKeys(cost, ["input", "output", "cacheRead", "cacheWrite", "imageOutput", "tiers"], "cost");
+function costLiteral(cost, provider) {
+  const allowed = [
+    "input", "output", "cacheRead", "cacheWrite", "imageOutput", "tiers",
+    ...(provider === "radius" ? ["perImage"] : []),
+  ];
+  assertKeys(cost, allowed, "cost");
   const imageOutput = cost.imageOutput === undefined ? "" : `, imageOutput: ${cost.imageOutput}`;
   return cost.tiers?.length
     ? `ModelCost(input: ${cost.input}, output: ${cost.output}, cacheRead: ${cost.cacheRead}, cacheWrite: ${cost.cacheWrite}${imageOutput}, tiers: [${cost.tiers.map((tier) => `ModelCostTier(inputTokensAbove: ${tier.inputTokensAbove}, input: ${tier.input}, output: ${tier.output}, cacheRead: ${tier.cacheRead}, cacheWrite: ${tier.cacheWrite})`).join(", ")}])`

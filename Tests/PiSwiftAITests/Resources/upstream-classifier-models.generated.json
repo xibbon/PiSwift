@@ -1618,6 +1618,211 @@
       "type": "classifier"
     }
   },
+  "radius": {
+    "clef": {
+      "api": "pi-decision",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 65537,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.24,
+        "output": 0
+      },
+      "enabled": true,
+      "id": "clef",
+      "input": [
+        "text",
+        "image"
+      ],
+      "lab": "Cloudflare",
+      "name": "Clef",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "classifier"
+    },
+    "clef-flash": {
+      "api": "pi-decision",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 24576,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.038,
+        "output": 0
+      },
+      "enabled": true,
+      "id": "clef-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "lab": "Cloudflare",
+      "name": "Clef Flash",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "classifier"
+    },
+    "gemini-decision-1": {
+      "api": "pi-decision",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.1,
+        "output": 0
+      },
+      "enabled": true,
+      "id": "gemini-decision-1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "lab": "Google",
+      "name": "Gemini Decision 1",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "classifier"
+    },
+    "gpt-6-luna-decisions": {
+      "api": "pi-decision",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.1,
+        "output": 0
+      },
+      "enabled": true,
+      "id": "gpt-6-luna-decisions",
+      "input": [
+        "text",
+        "image"
+      ],
+      "lab": "OpenAI",
+      "name": "GPT 6 Luna Decisions",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "classifier"
+    },
+    "jev": {
+      "api": "pi-decision",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.042,
+        "output": 0
+      },
+      "enabled": true,
+      "id": "jev",
+      "input": [
+        "text",
+        "image"
+      ],
+      "lab": "TypeSafe",
+      "name": "Jev",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "classifier"
+    },
+    "microsoft-decision-1.1": {
+      "api": "pi-decision",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 32768,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.042,
+        "output": 0
+      },
+      "enabled": true,
+      "id": "microsoft-decision-1.1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "lab": "Microsoft",
+      "name": "Decision 1.1",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "classifier"
+    },
+    "pplx-decider-flash": {
+      "api": "pi-decision",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0.01,
+        "output": 0
+      },
+      "enabled": true,
+      "id": "pplx-decider-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "lab": "Perplexity",
+      "name": "Decider Flash",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "type": "classifier"
+    }
+  },
   "typesafe": {
     "jev-latest": {
       "api": "typesafe-system-one",

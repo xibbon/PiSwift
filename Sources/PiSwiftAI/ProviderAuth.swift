@@ -237,6 +237,7 @@ public func getBuiltinProviderAuth() -> [ProviderAuthDescriptor] {
         ("qwen-token-plan-cn", "Qwen Token Plan Team CN", "Qwen Token Plan Team CN API key", ["QWEN_TOKEN_PLAN_TEAM_CN_API_KEY", "QWEN_TOKEN_PLAN_CN_API_KEY"]),
         ("qwen-token-plan-individual", "Qwen Token Plan Individual", "Qwen Token Plan Individual API key", ["QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY", "QWEN_TOKEN_PLAN_API_KEY"]),
         ("qwen-token-plan-individual-cn", "Qwen Token Plan Individual CN", "Qwen Token Plan Individual CN API key", ["QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY", "QWEN_TOKEN_PLAN_CN_API_KEY"]),
+        ("radius", "Radius", "Radius API key", ["RADIUS_API_KEY"]),
         ("together", "Together", "Together API key", ["TOGETHER_API_KEY"]),
         ("typesafe", "TypeSafe", "TypeSafe API key", ["TYPESAFE_API_KEY"]),
         ("vercel-ai-gateway", "Vercel AI Gateway", "Vercel AI Gateway API key", ["AI_GATEWAY_API_KEY"]),

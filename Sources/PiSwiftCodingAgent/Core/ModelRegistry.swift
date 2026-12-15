@@ -400,10 +400,22 @@ private struct ProviderOverride: Sendable {
     var baseUrl: String?
     var headers: ProviderHeaders?
     var apiKey: String?
+    var oauth: String?
     var compat: OpenAICompat?
     var classifierCompat: SystemOneCompat?
     var authHeader: Bool = false
     var modelHeaders: [String: ProviderHeaders] = [:]
+}
+
+private struct CustomRadiusGateway: Sendable, Equatable {
+    let id: String
+    let name: String
+    let gateway: String
+}
+
+private func normalizeCustomRadiusGateway(_ baseUrl: String) -> String {
+    let stripped = baseUrl.replacingOccurrences(of: #"/v1/?$"#, with: "", options: .regularExpression)
+    return normalizeRadiusGatewayUrl(stripped)
 }
 
 private struct ModelOverride: Sendable {
@@ -630,6 +642,17 @@ private struct ModelsConfigValidation {
             // The existing provider-name check keeps its public error text.
             strings(provider, keys: ["baseUrl", "apiKey", "api"], path: path, nonempty: true)
             booleans(provider, keys: ["authHeader"], path: path)
+            if let oauthValue = provider["oauth"] {
+                if let oauthString = oauthValue as? String {
+                    if oauthString != "radius" {
+                        error("\(path).oauth", "must be \"radius\"")
+                    } else if (provider["baseUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                        error("\(path).baseUrl", "\"baseUrl\" is required when \"oauth\" is set")
+                    }
+                } else {
+                    error("\(path).oauth", "must be string")
+                }
+            }
             if let compat = provider["compat"] { classifierCompat(compat, path: "\(path).compat") }
             if let value = provider["models"] {
                 if let models = value as? [Any] {
@@ -844,6 +867,9 @@ public final class ModelRegistry: Sendable {
     /// Wait for OAuth refresh writes that have already started. Does not refresh credentials.
     public func settleCredentialWrites() async { await authStorage.settled() }
     private let modelsDir: String?
+    private let modelsStore: any ModelsStore
+    private let remoteHTTPClient: any ProviderHTTPClient
+    private let now: @Sendable () -> Double
     private let networkEnabled: Bool
     /// Read for each request. Request identity fields take precedence.
     public let clientIdentityProvider: ClientIdentityProvider?
@@ -860,6 +886,8 @@ public final class ModelRegistry: Sendable {
         var configuredProviderOverrides: [String: ProviderOverride] = [:]
         var configuredModelOverrides: [String: [String: ModelOverride]] = [:]
         var configuredProviders: [String: AnyCodable] = [:]
+        var customRadiusGateways: [String: CustomRadiusGateway] = [:]
+        var invalidatedStoreProviderIds: Set<String> = []
         var dynamicModelsBySource: [String: [String: [Model]]] = [:]
         var dynamicNonChatModelsBySource: [String: [String: [AnyModel]]] = [:]
         var remoteModelsByProvider: [String: [AnyModel]] = [:]
@@ -874,6 +902,11 @@ public final class ModelRegistry: Sendable {
         var storedAuthResolution: [String: Bool] = [:]
         var storedAuthSequence: [String: Int] = [:]
         var githubCopilotSupportedModelIds: Set<String>?
+
+        func suppressesBuiltInRadiusBaseline() -> Bool {
+            guard let override = customRadiusGateways[RADIUS_PROVIDER_ID] else { return false }
+            return override.gateway != normalizeRadiusGatewayUrl(DEFAULT_RADIUS_GATEWAY)
+        }
     }
 
     public convenience init(_ authStorage: AuthStorage, _ modelsDir: String? = nil, clientIdentityProvider: ClientIdentityProvider? = nil) {
@@ -900,6 +933,9 @@ public final class ModelRegistry: Sendable {
     ) {
         self.authStorage = authStorage
         self.modelsDir = modelsDir
+        self.modelsStore = modelsStore
+        self.remoteHTTPClient = remoteHTTPClient
+        self.now = now
         self.networkEnabled = networkEnabled
         self.clientIdentityProvider = clientIdentityProvider
         self.authStorage.setFallbackResolver({ [weak self] provider in
@@ -909,7 +945,7 @@ public final class ModelRegistry: Sendable {
             guard let self, let value = self.requestConfiguration(provider: provider).key else { return false }
             return isConfigValueConfigured(value)
         })
-        loadModels()
+        loadModels(isReload: false)
         // Literal and environment-backed stored keys are checkable without running a command.
         // A command-backed key stays unresolved until an asynchronous availability refresh.
         for (provider, credential) in authStorage.getAll() {
@@ -920,6 +956,9 @@ public final class ModelRegistry: Sendable {
 
         let sources = getProviders().map { provider -> ModelsRefreshSource in
             let providerId = provider.rawValue
+            if provider == .radius {
+                return makeRadiusRefreshSource(providerId: providerId, gateway: DEFAULT_RADIUS_GATEWAY)
+            }
             let personalize: PersonalizeCatalog?
             if provider == .openrouter {
                 personalize = { catalog, context in
@@ -963,10 +1002,92 @@ public final class ModelRegistry: Sendable {
         let catalogs = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
         let standardCatalogs = catalogs.filter { $0.key != KnownProvider.googleAIUltra.rawValue }
         refreshCoordinator.withLock {
-            $0 = ModelCatalogRefreshCoordinator(store: modelsStore, registeredSources: {
-                authStorage.googleAIUltraClient == nil ? standardCatalogs : catalogs
+            $0 = ModelCatalogRefreshCoordinator(store: modelsStore, registeredSources: { [weak self] in
+                var active = authStorage.googleAIUltraClient == nil ? standardCatalogs : catalogs
+                guard let self else { return active }
+                let customGateways = self.state.withLock { $0.customRadiusGateways }
+                for (id, custom) in customGateways {
+                    active[id] = self.makeRadiusRefreshSource(providerId: id, gateway: custom.gateway)
+                }
+                return active
             })
         }
+    }
+
+    private func makeRadiusRefreshSource(providerId: String, gateway: String) -> ModelsRefreshSource {
+        let radiusCatalog = RadiusCatalogProvider(
+            providerId: providerId,
+            gateway: gateway,
+            httpClient: remoteHTTPClient,
+            now: now,
+            readStoredOAuthCredential: { [authStorage] in
+                if case .oauth(let cred) = authStorage.get(providerId) { return cred }
+                return nil
+            },
+            isInvalidated: { [weak self] in
+                self?.state.withLock { $0.invalidatedStoreProviderIds.contains(providerId) } ?? false
+            },
+            replaceCatalog: { [weak self] models in
+                self?.setRemoteCatalogModels(models, providerId: providerId)
+            }
+        )
+        return ModelsRefreshSource(
+            id: providerId,
+            readStoredCredential: { [authStorage] in
+                storedCredentialString(authStorage.get(providerId))
+            },
+            resolveCredential: { [weak self, authStorage] signal in
+                if let self {
+                    return await self.resolveRadiusRefreshCredential(providerId: providerId, signal: signal)
+                }
+                return await authStorage.getApiKey(providerId, signal: signal)
+            },
+            refreshAuth: .credential,
+            hasConfiguredAuth: { [weak self] in
+                self?.hasConfiguredAuth(provider: providerId) ?? false
+            },
+            baseUrl: { [weak self] in
+                self?.refreshBaseUrl(providerId: providerId)
+            },
+            refresh: radiusCatalog.refresh
+        )
+    }
+
+    private func resolveRadiusRefreshCredential(providerId: String, signal: CancellationToken) async -> String? {
+        await authStorage.getStoredAuth(
+            providerId,
+            requiring: nil,
+            minimumOAuthValidityMs: nil,
+            signal: signal,
+            includeFallback: true,
+            env: nil,
+            customOAuthRefresh: customOAuthRefresh(for: providerId),
+            fallbackEnvVars: fallbackEnvVars(for: providerId)
+        )?.apiKey
+    }
+
+    private func customRadiusGateway(for provider: String) -> CustomRadiusGateway? {
+        state.withLock { $0.customRadiusGateways[provider] }
+    }
+
+    private func customOAuthRefresh(for provider: String) -> CustomOAuthRefresh? {
+        guard let gateway = customRadiusGateway(for: provider) else { return nil }
+        let httpClient = remoteHTTPClient
+        return CustomOAuthRefresh(
+            refresh: { credentials, signal in
+                try await refreshRadiusOAuthToken(
+                    gateway: gateway.gateway,
+                    refreshToken: credentials.refresh,
+                    httpClient: httpClient,
+                    signal: signal
+                )
+            },
+            toAuth: { StoredRequestAuth(apiKey: $0.access) }
+        )
+    }
+
+    private func fallbackEnvVars(for provider: String) -> [String] {
+        customRadiusGateway(for: provider) != nil ? ["RADIUS_API_KEY"] : []
     }
 
     /// Returns configured compatibility values, including custom keys that the typed
@@ -1000,17 +1121,40 @@ public final class ModelRegistry: Sendable {
             $0.githubCopilotSupportedModelIds = nil
         }
         customProviderApiKeys.withLock { $0 = [:] }
-        loadModels()
+        loadModels(isReload: true)
+
+        var deleteErrors: [String: any Error] = [:]
+        let invalidated = state.withLock { Array($0.invalidatedStoreProviderIds).sorted() }
+        for providerId in invalidated {
+            if options.signal?.isCancelled == true || Task.isCancelled {
+                return ModelsRefreshResult(aborted: true, errors: deleteErrors)
+            }
+            do {
+                try await modelsStore.delete(providerId: providerId, signal: options.signal)
+                state.withLock { _ = $0.invalidatedStoreProviderIds.remove(providerId) }
+            } catch {
+                if options.signal?.isCancelled == true || Task.isCancelled {
+                    return ModelsRefreshResult(aborted: true, errors: deleteErrors)
+                }
+                deleteErrors[providerId] = error
+            }
+        }
+
         for provider in authStorage.list().sorted() {
             await refreshProviderAuthStatus(provider)
         }
-        let result: ModelsRefreshResult
+        var result: ModelsRefreshResult
         if let coordinator = refreshCoordinator.withLock({ $0 }) {
             var effectiveOptions = options
             effectiveOptions.allowNetwork = effectiveOptions.allowNetwork && networkEnabled
             result = await coordinator.refresh(effectiveOptions)
         } else {
             result = ModelsRefreshResult(aborted: options.signal?.isCancelled == true)
+        }
+        if !deleteErrors.isEmpty {
+            for (providerId, error) in deleteErrors where result.errors[providerId] == nil {
+                result.errors[providerId] = error
+            }
         }
         return result
     }
@@ -1039,7 +1183,16 @@ public final class ModelRegistry: Sendable {
             if requiresUltraOAuth(provider) {
                 resolved = false
             } else {
-                resolved = await authStorage.getApiKey(provider, includeFallback: false)?.isEmpty == false
+                resolved = await authStorage.getStoredAuth(
+                    provider,
+                    requiring: nil,
+                    minimumOAuthValidityMs: nil,
+                    signal: nil,
+                    includeFallback: false,
+                    env: nil,
+                    customOAuthRefresh: nil,
+                    fallbackEnvVars: fallbackEnvVars(for: provider)
+                )?.apiKey?.isEmpty == false
             }
         case .oauth:
             // Catalog refresh must not refresh or replace an expired OAuth login.
@@ -1072,16 +1225,27 @@ public final class ModelRegistry: Sendable {
                 let builtin = builtins[id]
                 let config = state.configuredProviderOverrides[id]
                 let extensionConfig = extensions[id]
-                let oauth = builtin?.oauth
+                let customRadius = state.customRadiusGateways[id]
+                let displayName = extensionConfig?.name ?? config?.name ?? builtin?.name ?? id
+                let oauth: OAuthProviderInfo?
+                if customRadius != nil {
+                    oauth = OAuthProviderInfo(id: .radius, name: displayName, available: true, isSubscription: false)
+                } else {
+                    oauth = builtin?.oauth
+                }
                 var apiKey = builtin?.apiKey
-                // Upstream fabricates a method for a custom provider, or for an
-                // OAuth-only provider with a configured API key.
-                if apiKey == nil && (oauth == nil || extensionConfig?.apiKey != nil || config?.apiKey != nil) {
+                if customRadius != nil && apiKey == nil {
+                    apiKey = ApiKeyAuthMethod(
+                        name: "Radius API key",
+                        envVars: ["RADIUS_API_KEY"],
+                        login: envApiKeyLogin(name: "Radius API key")
+                    )
+                } else if apiKey == nil && (oauth == nil || extensionConfig?.apiKey != nil || config?.apiKey != nil) {
+                    // Upstream fabricates a method for a custom provider, or for an
+                    // OAuth-only provider with a configured API key.
                     apiKey = ApiKeyAuthMethod(name: "API key", envVars: [], login: envApiKeyLogin(name: "API key"))
                 }
-                return LoginProviderInfo(id: id,
-                    name: extensionConfig?.name ?? config?.name ?? builtin?.name ?? id,
-                    apiKey: apiKey, oauth: oauth)
+                return LoginProviderInfo(id: id, name: displayName, apiKey: apiKey, oauth: oauth)
             }
         }
     }
@@ -1109,6 +1273,27 @@ public final class ModelRegistry: Sendable {
         authStorage.set(provider, credential: credential)
         _ = await refresh(ModelsRefreshOptions(allowNetwork: false))
         return credential
+    }
+
+    /// Perform OAuth login for a built-in provider or a custom `models.json` `"oauth": "radius"` gateway,
+    /// store the credential under `providerId`, and refresh local model state without network requests.
+    public func loginOAuth(_ providerId: String, callbacks: OAuthLoginCallbacks) async throws {
+        if let custom = customRadiusGateway(for: providerId) {
+            let credentials = try await loginRadiusOAuth(
+                name: custom.name,
+                gateway: custom.gateway,
+                callbacks: callbacks,
+                httpClient: remoteHTTPClient
+            )
+            authStorage.set(providerId, credential: .oauth(OAuthCredential(credentials)))
+            _ = await refresh(ModelsRefreshOptions(allowNetwork: false))
+            return
+        }
+        guard let oauthProvider = OAuthProvider(rawValue: providerId) else {
+            throw ProviderLoginError.unknownProvider(providerId)
+        }
+        try await authStorage.login(oauthProvider, callbacks: callbacks)
+        _ = await refresh(ModelsRefreshOptions(allowNetwork: false))
     }
 
     /// Remove a stored API-key or OAuth credential, then refresh local state.
@@ -1365,7 +1550,13 @@ public final class ModelRegistry: Sendable {
             return state.withLock { $0.storedAuthResolution[provider] } ?? false
         }
         if let key = requestConfiguration(provider: provider).key { return isConfigValueConfigured(key, env: env) }
-        return authStorage.hasAuth(provider, env: env)
+        if authStorage.hasAuth(provider, env: env) { return true }
+        for envName in fallbackEnvVars(for: provider) {
+            if let value = getProviderEnvValue(envName, env: env), !value.isEmpty {
+                return true
+            }
+        }
+        return false
     }
 
     public func hasConfiguredAuth(_ model: Model) -> Bool {
@@ -1403,9 +1594,16 @@ public final class ModelRegistry: Sendable {
             return ProviderAuthStatus(configured: true, source: configuration.extensionKey ? "fallback" : "models_json_key")
         }
         let label = findEnvKeys(provider: provider, env: env)?.joined(separator: ", ") ?? ambientAuthSource(provider: provider, env: env)
-        return getEnvApiKey(provider: provider, env: env) != nil || label != nil
-            ? ProviderAuthStatus(configured: true, source: "environment", label: label)
-            : ProviderAuthStatus(configured: false)
+        if getEnvApiKey(provider: provider, env: env) != nil || label != nil {
+            return ProviderAuthStatus(configured: true, source: "environment", label: label)
+        }
+        let matchingFallback = fallbackEnvVars(for: provider).filter {
+            getProviderEnvValue($0, env: env)?.isEmpty == false
+        }
+        if !matchingFallback.isEmpty {
+            return ProviderAuthStatus(configured: true, source: "environment", label: matchingFallback.joined(separator: ", "))
+        }
+        return ProviderAuthStatus(configured: false)
     }
 
     public func getAll() -> [Model] {
@@ -1620,8 +1818,16 @@ public final class ModelRegistry: Sendable {
         let accountOnly = requiresUltraOAuth(provider)
         let storedAuth: StoredRequestAuth?
         do {
-            storedAuth = try await authStorage.resolveStoredAuth(provider, requiring: accountOnly ? .oauth : credentialType,
-                minimumOAuthValidityMs: minimumOAuthValidityMs, signal: signal, includeFallback: false, env: env)
+            storedAuth = try await authStorage.resolveStoredAuth(
+                provider,
+                requiring: accountOnly ? .oauth : credentialType,
+                minimumOAuthValidityMs: minimumOAuthValidityMs,
+                signal: signal,
+                includeFallback: false,
+                env: env,
+                customOAuthRefresh: customOAuthRefresh(for: provider),
+                fallbackEnvVars: fallbackEnvVars(for: provider)
+            )
         } catch is CancellationError {
             return ModelAuth(ok: false, apiKey: nil, headers: nil, error: "Authentication cancelled")
         } catch {
@@ -1750,9 +1956,18 @@ public final class ModelRegistry: Sendable {
         }
     }
 
-    public func getApiKeyForProvider(_ provider: String) async -> String? {
+    public func getApiKeyForProvider(_ provider: String, minimumOAuthValidityMs: Double? = nil) async -> String? {
         if requiresUltraOAuth(provider) { return nil }
-        let stored = await authStorage.getApiKey(provider, includeFallback: false)
+        let stored = await authStorage.getStoredAuth(
+            provider,
+            requiring: nil,
+            minimumOAuthValidityMs: minimumOAuthValidityMs,
+            signal: nil,
+            includeFallback: false,
+            env: nil,
+            customOAuthRefresh: customOAuthRefresh(for: provider),
+            fallbackEnvVars: fallbackEnvVars(for: provider)
+        )?.apiKey
         if authStorage.has(provider) || authStorage.getRuntimeApiKey(provider) != nil { return stored }
         if let key = requestConfiguration(provider: provider).key {
             return try? resolveConfigValueOrThrow(key, description: "API key for provider \"\(provider)\"")
@@ -2028,16 +2243,44 @@ public final class ModelRegistry: Sendable {
         }
     }
 
-    private func loadModels() {
+    private func loadModels(isReload: Bool = false) {
         let customResult = modelsDir.map(loadCustomModels) ?? emptyCustomModelsResult()
         if let errorMessage = customResult.errorMessage {
             state.withLock { $0.errorMessage = errorMessage }
+        }
+        var nextGateways: [String: CustomRadiusGateway] = [:]
+        for (providerId, override) in customResult.overrides where override.oauth == "radius" {
+            guard let baseUrl = override.baseUrl,
+                  !baseUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            nextGateways[providerId] = CustomRadiusGateway(
+                id: providerId,
+                name: override.name ?? providerId,
+                gateway: normalizeCustomRadiusGateway(baseUrl)
+            )
         }
         let builtInModels = loadBuiltInModels(
             overrides: customResult.overrides,
             modelOverrides: customResult.modelOverrides
         )
         state.withLock { state in
+            if isReload {
+                let previousGateways = state.customRadiusGateways
+                for (id, previous) in previousGateways {
+                    if nextGateways[id]?.gateway != previous.gateway {
+                        state.remoteModelsByProvider.removeValue(forKey: id)
+                        state.dynamicModelsBySource[remoteCatalogSourceId]?.removeValue(forKey: id)
+                        state.invalidatedStoreProviderIds.insert(id)
+                    }
+                }
+                if let radiusOverride = nextGateways[RADIUS_PROVIDER_ID],
+                   previousGateways[RADIUS_PROVIDER_ID] == nil,
+                   radiusOverride.gateway != normalizeRadiusGatewayUrl(DEFAULT_RADIUS_GATEWAY) {
+                    state.remoteModelsByProvider.removeValue(forKey: RADIUS_PROVIDER_ID)
+                    state.dynamicModelsBySource[remoteCatalogSourceId]?.removeValue(forKey: RADIUS_PROVIDER_ID)
+                    state.invalidatedStoreProviderIds.insert(RADIUS_PROVIDER_ID)
+                }
+            }
+            state.customRadiusGateways = nextGateways
             state.baseModels = builtInModels
             state.userModels = customResult.models
             state.configuredProviderOverrides = customResult.overrides
@@ -2049,16 +2292,20 @@ public final class ModelRegistry: Sendable {
 
     private func rebuildModelsLocked(_ state: inout State) {
         let includesUltra = authStorage.googleAIUltraClient != nil
-        func includesBuiltin(_ provider: String) -> Bool {
+        let suppressesBuiltInRadius = state.suppressesBuiltInRadiusBaseline()
+        func includesProvider(_ provider: String) -> Bool {
             includesUltra || provider != KnownProvider.googleAIUltra.rawValue
         }
-        var combined = includesUltra ? state.baseModels : state.baseModels.filter { includesBuiltin($0.provider) }
+        func includesBuiltinBaseline(_ provider: String) -> Bool {
+            includesProvider(provider) && !(provider == RADIUS_PROVIDER_ID && suppressesBuiltInRadius)
+        }
+        var combined = state.baseModels.filter { includesBuiltinBaseline($0.provider) }
         if let providers = state.dynamicModelsBySource[remoteCatalogSourceId] {
-            for provider in providers.keys.sorted() where includesBuiltin(provider) {
+            for provider in providers.keys.sorted() where includesProvider(provider) {
                 let configured = (providers[provider] ?? []).map {
                     applyConfiguredRemoteModel($0, state: state)
                 }
-                if provider == "openrouter", state.remoteModelsByProvider[provider]?.isEmpty == false {
+                if shouldReplaceBuiltinCatalog(provider: provider, state: state) {
                     combined.removeAll { $0.provider == provider }
                 }
                 combined = mergeCustomModels(builtInModels: combined, customModels: configured)
@@ -2095,12 +2342,12 @@ public final class ModelRegistry: Sendable {
         }
         state.models = listed
         var all = PiSwiftAI.getAllModels()
-            .filter { $0.type != .chat && includesBuiltin($0.provider) }
+            .filter { $0.type != .chat && includesBuiltinBaseline($0.provider) }
             .map { applyConfiguredNonChatModel($0, state: state) }
         // Chat overlays use the same order as the chat-only snapshot.
         all += listed.map(AnyModel.chat)
-        for provider in state.remoteModelsByProvider.keys.sorted() where includesBuiltin(provider) {
-            if provider == "openrouter", state.remoteModelsByProvider[provider]?.isEmpty == false {
+        for provider in state.remoteModelsByProvider.keys.sorted() where includesProvider(provider) {
+            if shouldReplaceBuiltinCatalog(provider: provider, state: state) {
                 all.removeAll { $0.provider == provider && $0.type != .chat }
             }
             for raw in state.remoteModelsByProvider[provider] ?? [] where raw.type != .chat {
@@ -2125,7 +2372,7 @@ public final class ModelRegistry: Sendable {
     private func applyConfiguredNonChatModel(_ model: AnyModel, state: State) -> AnyModel {
         guard let providerOverride = state.configuredProviderOverrides[model.provider] else { return model }
         let headers = mergeProviderHeaders(model.catalog.headers, providerOverride.headers)
-        let baseUrl = providerOverride.baseUrl ?? model.catalog.baseUrl
+        let baseUrl = providerOverride.oauth == "radius" ? model.catalog.baseUrl : (providerOverride.baseUrl ?? model.catalog.baseUrl)
         switch model {
         case .chat: return model
         case .image(let value):
@@ -2158,6 +2405,16 @@ public final class ModelRegistry: Sendable {
         }
     }
 
+    private func shouldReplaceBuiltinCatalog(provider: String, state: State) -> Bool {
+        if provider == RADIUS_PROVIDER_ID || state.customRadiusGateways[provider] != nil {
+            return state.remoteModelsByProvider[provider] != nil
+        }
+        if provider == "openrouter" {
+            return state.remoteModelsByProvider[provider]?.isEmpty == false
+        }
+        return false
+    }
+
     private func setRemoteCatalogModels(_ models: [AnyModel], providerId: String) {
         state.withLock { state in
             state.remoteModelsByProvider[providerId] = models
@@ -2181,7 +2438,7 @@ public final class ModelRegistry: Sendable {
             name: correctedModelName(provider: model.provider, id: model.id, name: model.name),
             api: model.api,
             provider: model.provider,
-            baseUrl: providerOverride?.baseUrl ?? model.baseUrl,
+            baseUrl: providerOverride?.oauth == "radius" ? model.baseUrl : (providerOverride?.baseUrl ?? model.baseUrl),
             reasoning: model.reasoning,
             input: model.input,
             cost: model.cost,
@@ -2227,7 +2484,7 @@ public final class ModelRegistry: Sendable {
                     name: model.name,
                     api: model.api,
                     provider: model.provider,
-                    baseUrl: override?.baseUrl ?? model.baseUrl,
+                    baseUrl: (override?.oauth == "radius" ? nil : override?.baseUrl) ?? model.baseUrl,
                     reasoning: model.reasoning,
                     input: model.input,
                     cost: model.cost,
@@ -2399,6 +2656,7 @@ public final class ModelRegistry: Sendable {
             let name = providerConfig["name"] as? String
             let baseUrl = providerConfig["baseUrl"] as? String
             let apiKey = providerConfig["apiKey"] as? String
+            let oauth = providerConfig["oauth"] as? String
             let apiOverride = providerConfig["api"] as? String
             let headers = parseProviderHeaders(providerConfig["headers"])
             let authHeader = providerConfig["authHeader"] as? Bool ?? false
@@ -2406,7 +2664,7 @@ public final class ModelRegistry: Sendable {
             let providerCompat = parseCompat(providerConfig["compat"])
 
             // Keep even a provider with only a name or modelOverrides in the login list.
-            overrides[providerName] = ProviderOverride(name: name, baseUrl: baseUrl, headers: headers, apiKey: apiKey, compat: providerCompat,
+            overrides[providerName] = ProviderOverride(name: name, baseUrl: baseUrl, headers: headers, apiKey: apiKey, oauth: oauth, compat: providerCompat,
                 classifierCompat: parseClassifierCompat(providerConfig["compat"]), authHeader: authHeader, modelHeaders: Dictionary(models.compactMap { definition in
                     guard let id = definition["id"] as? String, let values = parseProviderHeaders(definition["headers"]) else { return nil }
                     return (id, values)

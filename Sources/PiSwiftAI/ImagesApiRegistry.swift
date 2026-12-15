@@ -104,6 +104,7 @@ public func registerBuiltInImageApiProviders() {
     }
     register(.openrouterChatImages, generateChatImagesOpenRouter)
     register(.openrouterImages, generateImagesOpenRouter)
+    register(.piImage, generateImagesPiImage)
 }
 
 private let builtInImageProvidersRegistered: Bool = {

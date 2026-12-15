@@ -4386,7 +4386,7 @@ struct OAuthTests {
     @Test func oauthProviderListReturnsAllProviders() {
         let providers = getOAuthProviders()
         // Upstream v0.99.0 added Sign in with ChatGPT as an openai OAuth entry.
-        #expect(providers.count == 8)
+        #expect(providers.count == 9)
 
         let ids = providers.map { $0.id }
         #expect(ids.contains(.anthropic))
@@ -4394,6 +4394,7 @@ struct OAuthTests {
         #expect(ids.contains(.openAI))
         #expect(ids.contains(.githubCopilot))
         #expect(ids.contains(.openRouter))
+        #expect(ids.contains(.radius))
         #expect(ids.contains(.kimiCoding))
         #expect(ids.contains(.xai))
         #expect(ids.contains(.meta))
@@ -6484,6 +6485,19 @@ struct ApiRegistryTests {
     #expect(unchanged.id == nonCloudflare.id)
 }
 
+private func stripRadiusGatewayOnlyMetadata(_ upstreamModel: [String: Any], provider: String) -> [String: Any] {
+    guard provider == "radius" else { return upstreamModel }
+    var cleaned = upstreamModel
+    for key in ["lab", "enabled", "providers", "free"] {
+        cleaned.removeValue(forKey: key)
+    }
+    if var cost = cleaned["cost"] as? [String: Any] {
+        cost.removeValue(forKey: "perImage")
+        cleaned["cost"] = cost
+    }
+    return cleaned
+}
+
 @Test func generatedTextCatalogMatchesUpstreamMetadata() throws {
     let upstream = try loadJSONResource("upstream-models.generated")
     #expect(Set(ModelsData.keys) == Set(upstream.keys))
@@ -6504,18 +6518,19 @@ struct ApiRegistryTests {
                 continue
             }
             let actual = try canonicalJSONString(normalizeModel(swiftModel))
-            let expected = try canonicalJSONString(upstreamModel)
+            let expected = try canonicalJSONString(stripRadiusGatewayOnlyMetadata(upstreamModel, provider: provider))
             #expect(actual == expected, "Metadata drift for \(provider)/\(modelId)")
             compared += 1
         }
     }
 
     let allModels = getProviders().flatMap { getModels(provider: $0) }
-    #expect(getProviders().count == 42)
+    #expect(getProviders().count == 43)
     #expect(!getProviders().contains(.typesafe))
     #expect(getBuiltinProviders().contains(.typesafe))
-    #expect(allModels.count == 1650) // v1.10.0 hydration, excluding Radius
-    #expect(compared == 1650) // v1.10.0 hydration, excluding Radius
+    #expect(allModels.count == 1687) // v1.10.0 hydration, including Radius
+    #expect(compared == 1687) // v1.10.0 hydration, including Radius
+    #expect(getProviders().contains(.radius))
     #expect(getProviders().contains(.googleAIUltra))
     #expect(getProviders().contains(.antLing))
     #expect(getProviders().contains(.nvidia))
@@ -6571,7 +6586,7 @@ struct ApiRegistryTests {
                 continue
             }
             let actual = try canonicalJSONString(normalizeImageModel(swiftModel))
-            let expected = try canonicalJSONString(upstreamModel)
+            let expected = try canonicalJSONString(stripRadiusGatewayOnlyMetadata(upstreamModel, provider: provider))
             #expect(actual == expected, "Image metadata drift for \(provider)/\(modelId)")
             compared += 1
         }
@@ -6579,11 +6594,14 @@ struct ApiRegistryTests {
 
     let providers = getImageProviders()
     let models = getImageModels(provider: .openrouter)
-    #expect(providers == [.openrouter])
+    let radiusImageModels = getImageModels(provider: .radius)
+    #expect(Set(providers) == Set([.openrouter, .radius]))
     #expect(models.count == 77) // 2026-12-12 UTC hydration
-    #expect(compared == 77) // 2026-12-12 UTC hydration
+    #expect(radiusImageModels.count == 11) // 2026-12-12 UTC hydration
+    #expect(compared == 88) // 2026-12-12 UTC hydration
     #expect(models.filter { $0.api == .openrouterImages }.count == 58)
     #expect(models.filter { $0.api == .openrouterChatImages }.count == 19)
+    #expect(radiusImageModels.allSatisfy { $0.api == .piImage })
 
     let model = getImageModel(provider: .openrouter, modelId: "google/gemini-3-pro-image-preview")
     #expect(model.api == .openrouterChatImages)
@@ -6598,7 +6616,7 @@ struct ApiRegistryTests {
     #expect(Set(ClassifierModelsData.keys) == Set(upstream.keys))
     #expect(ClassifierModelsData.mapValues(\.count) == [
         "baseten": 5, "cloudflare-workers-ai": 5, "github-copilot": 2, "openai": 1,
-        "opencode": 5, "opencode-go": 3, "openrouter": 48, "typesafe": 1, "vercel-ai-gateway": 27,
+        "opencode": 5, "opencode-go": 3, "openrouter": 48, "radius": 7, "typesafe": 1, "vercel-ai-gateway": 27,
     ])
     #expect(Set(ClassifierModelsData["cloudflare-workers-ai"]?.keys.map { $0 } ?? []) == Set([
         "@cf/cloudflare/clef", "@cf/cloudflare/clef-flash", "@cf/cloudflare/clef-omni",
@@ -6632,12 +6650,13 @@ struct ApiRegistryTests {
                 expectedCompat = nil
             }
             #expect(swiftModel.compat == expectedCompat, "Classifier compat drift for \(provider)/\(modelId)")
-            #expect(try canonicalJSONString(normalizeClassifierModel(swiftModel)) == canonicalJSONString(upstreamModel),
+            #expect(try canonicalJSONString(normalizeClassifierModel(swiftModel)) == canonicalJSONString(stripRadiusGatewayOnlyMetadata(upstreamModel, provider: provider)),
                     "Classifier metadata drift for \(provider)/\(modelId)")
             compared += 1
         }
     }
-    #expect(compared == 97) // 2026-12-12 UTC hydration
+    #expect(compared == 104) // 2026-12-12 UTC hydration
+    #expect(getClassifierModel(provider: "radius", modelId: "jev")?.api == .piDecision)
     #expect(getClassifierModel(provider: "typesafe", modelId: "jev-latest")?.api == .typesafeSystemOne)
     #expect(getClassifierModel(provider: "cloudflare-workers-ai", modelId: "typesafe/jev")?.contextWindow == 32000)
 }

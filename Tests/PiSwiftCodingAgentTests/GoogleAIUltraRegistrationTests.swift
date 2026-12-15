@@ -33,7 +33,7 @@ private let ultraCredential = AuthCredential.oauth(OAuthCredential(
         #expect(login.name == "Google AI Ultra plan")
         #expect(oauth.loginLabel == "Sign in with Google (AI Ultra)")
         #expect(oauth.signedInLabel == "Google AI Ultra plan connected")
-        #expect(getOAuthProviders().count == 8)
+        #expect(getOAuthProviders().count == 9)
 
         auth.set(ultraID, credential: ultraCredential)
         #expect(Set(await registry.getAllAvailable(provider: ultraID).map(\.id)) == ids)

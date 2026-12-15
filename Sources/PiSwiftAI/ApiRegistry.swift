@@ -161,6 +161,18 @@ func googleInteractionsApi() -> ApiProvider {
     )
 }
 
+func piMessagesApi() -> ApiProvider {
+    ApiProvider(
+        api: .piMessages,
+        stream: { model, context, options in
+            var providerOptions = PiMessagesOptions(options ?? StreamOptions())
+            providerOptions.apiKey = providerOptions.apiKey ?? getEnvApiKey(provider: model.provider, env: providerOptions.env)
+            return streamPiMessages(model: model, context: context, options: providerOptions)
+        },
+        streamSimple: streamSimplePiMessages
+    )
+}
+
 /// Defaults for Anthropic Messages. An explicit request option takes precedence.
 public struct AnthropicMessagesSettings: Sendable {
     public var claudeCodeToolNames: Bool?
@@ -360,6 +372,7 @@ public func registerBuiltInProviders() {
     ), sourceId: "built-in")
 
     registerApiProvider(googleInteractionsApi(), sourceId: "built-in")
+    registerApiProvider(piMessagesApi(), sourceId: "built-in")
 
     registerApiProvider(ApiProvider(
         api: .googleGenerativeAI,

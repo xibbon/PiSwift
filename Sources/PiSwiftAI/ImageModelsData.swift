@@ -5,6 +5,7 @@ import Foundation
 
 internal let ImageModelsData: [String: [String: ImageModel]] = [
     "openrouter": providerModels_image_openrouter,
+    "radius": providerModels_image_radius,
 ]
 
 private let providerModels_image_openrouter: [String: ImageModel] = [
@@ -849,6 +850,130 @@ private let providerModels_image_openrouter: [String: ImageModel] = [
         input: [.text, .image],
         output: [.image],
         cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: 9.580838),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+]
+
+private let providerModels_image_radius: [String: ImageModel] = [
+    "flux-3-1-image": ImageModel(
+        id: "flux-3-1-image",
+        name: "FLUX 3.1 Image",
+        api: .piImage,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        output: [.image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: 1.8),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "flux-3-image": ImageModel(
+        id: "flux-3-image",
+        name: "FLUX 3 Image",
+        api: .piImage,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        output: [.image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: 9.82),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "flux-3-image-klein": ImageModel(
+        id: "flux-3-image-klein",
+        name: "FLUX 3 Image Klein",
+        api: .piImage,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        output: [.image],
+        cost: ModelCost(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: 1.92),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "gemini-3-pro-image": ImageModel(
+        id: "gemini-3-pro-image",
+        name: "Nano Banana Pro",
+        api: .piImage,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        output: [.image, .text],
+        cost: ModelCost(input: 2, output: 12, cacheRead: 0.2, cacheWrite: 0.375, imageOutput: 120),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "gemini-3.1-flash-image": ImageModel(
+        id: "gemini-3.1-flash-image",
+        name: "Nano Banana 2",
+        api: .piImage,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        output: [.image, .text],
+        cost: ModelCost(input: 0.5, output: 3, cacheRead: 0, cacheWrite: 0, imageOutput: 60),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "gemini-3.1-flash-lite-image": ImageModel(
+        id: "gemini-3.1-flash-lite-image",
+        name: "Nano Banana 2 Lite",
+        api: .piImage,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        output: [.image, .text],
+        cost: ModelCost(input: 0.25, output: 1.5, cacheRead: 0, cacheWrite: 0, imageOutput: 30),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "gemini-nano-banana-2.1": ImageModel(
+        id: "gemini-nano-banana-2.1",
+        name: "Nano Banana 2.1",
+        api: .piImage,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        output: [.image, .text],
+        cost: ModelCost(input: 1.5, output: 7.5, cacheRead: 0, cacheWrite: 0, imageOutput: 30),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "gemini-nano-banana-3": ImageModel(
+        id: "gemini-nano-banana-3",
+        name: "Nano Banana 3",
+        api: .piImage,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        output: [.image, .text],
+        cost: ModelCost(input: 1.5, output: 7.5, cacheRead: 0, cacheWrite: 0, imageOutput: 30),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "gpt-5.4-image-2": ImageModel(
+        id: "gpt-5.4-image-2",
+        name: "GPT-5.4 Image 2",
+        api: .piImage,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        output: [.image, .text],
+        cost: ModelCost(input: 8, output: 15, cacheRead: 2, cacheWrite: 0, imageOutput: 30),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "gpt-image-2.6-flare": ImageModel(
+        id: "gpt-image-2.6-flare",
+        name: "GPT Image 2.6 Flare",
+        api: .piImage,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        output: [.image],
+        cost: ModelCost(input: 8, output: 8, cacheRead: 2, cacheWrite: 10, imageOutput: 30),
+        inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
+    ),
+    "gpt-image-2.6-sunburst": ImageModel(
+        id: "gpt-image-2.6-sunburst",
+        name: "GPT Image 2.6 Sunburst",
+        api: .piImage,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        output: [.image],
+        cost: ModelCost(input: 8, output: 8, cacheRead: 2, cacheWrite: 10, imageOutput: 30),
         inputLimits: ModelInputLimits(maxRequestBytes: nil, images: ModelImageInputLimits(resize: ModelImageResizeOptions(maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80), maxPerMessage: nil, maxPerRequest: nil))
     ),
 ]

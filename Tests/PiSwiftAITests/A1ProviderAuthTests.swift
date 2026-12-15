@@ -26,12 +26,13 @@ private func a1Interaction(_ replies: [String], signal: CancellationToken? = nil
 struct A1ProviderAuthTests {
     @Test func descriptorsIncludeAllKnownLoginProvidersAndTypeSafe() {
         let descriptors = getBuiltinProviderAuth()
-        #expect(descriptors.count == 42)
+        #expect(descriptors.count == 43)
         #expect(descriptors.map(\.id) == descriptors.map(\.id).sorted())
-        #expect(Set(descriptors.map(\.id)).count == 42)
+        #expect(Set(descriptors.map(\.id)).count == 43)
         #expect(descriptors.allSatisfy { KnownProvider(rawValue: $0.id) != nil })
         #expect(descriptors.contains { $0.id == "typesafe" })
-        #expect(!descriptors.contains { ["radius", "google-gemini-cli", "google-antigravity"].contains($0.id) })
+        #expect(descriptors.contains { $0.id == "radius" })
+        #expect(!descriptors.contains { ["google-gemini-cli", "google-antigravity"].contains($0.id) })
         #expect(getBuiltinProviderAuth("openai-codex")?.apiKey == nil)
         #expect(descriptors.filter { $0.apiKey != nil }.allSatisfy { $0.apiKey?.login != nil })
         #expect(getBuiltinProviderDisplayName("openai") == "OpenAI")
@@ -48,7 +49,7 @@ struct A1ProviderAuthTests {
             #expect(descriptor.oauth?.loginLabel == matching?.loginLabel)
             #expect(descriptor.oauth?.isSubscription == matching?.isSubscription)
         }
-        #expect(providers.allSatisfy { $0.isSubscription == ($0.id != .openRouter) })
+        #expect(providers.allSatisfy { $0.isSubscription == ($0.id != .openRouter && $0.id != .radius) })
         #expect(providers.first { $0.id == .kimiCoding }?.loginLabel == "Sign in with Kimi Code")
         #expect(providers.first { $0.id == .meta }?.loginLabel == "Sign in with Meta")
         #expect(providers.first { $0.id == .openRouter }?.loginLabel == "Sign in with OpenRouter")

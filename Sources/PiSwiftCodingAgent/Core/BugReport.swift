@@ -246,7 +246,126 @@ public func appendBugReportSessionEntry(_ session: SessionManager, id: String, h
     _ = session.appendCustomEntry(BUG_REPORT_CUSTOM_ENTRY_TYPE, data)
 }
 
-/// Upload is a host concern. Radius has no implementation in the mobile library.
+/// Upload is a host concern, with `RadiusBugReportUploader` implementing the Radius gateway route.
 public protocol BugReportUploader: Sendable {
     func upload(_ bundle: BugReportBundle) async throws -> String
+}
+
+public enum BugReportUploadError: Error, LocalizedError, Sendable, Equatable {
+    case failed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .failed(let detail):
+            return "Bug report upload failed: \(detail)"
+        }
+    }
+}
+
+private func encodeBugReportMultipart(_ files: [BugReportFile], boundary: String) -> Data {
+    var body = Data()
+    for file in files {
+        let escapedName = file.name.replacingOccurrences(of: "\"", with: "\\\"")
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"\(escapedName)\"; filename=\"\(escapedName)\"\r\n".utf8))
+        body.append(Data("Content-Type: \(file.contentType)\r\n\r\n".utf8))
+        body.append(Data(file.data.utf8))
+        body.append(Data("\r\n".utf8))
+    }
+    body.append(Data("--\(boundary)--\r\n".utf8))
+    return body
+}
+
+/// Upload a bug report bundle as multipart form data to `POST <gateway>/v1/bug-reports`,
+/// anonymously or attributed to a Radius account when `token` is supplied.
+public func uploadBugReport(
+    _ bundle: BugReportBundle,
+    token: String? = nil,
+    gatewayUrl: String? = nil,
+    httpClient: (any ProviderHTTPClient)? = nil,
+    signal: CancellationToken? = nil
+) async throws -> String {
+    let resolvedGateway = normalizeRadiusGatewayUrl(gatewayUrl ?? getRadiusGatewayUrl())
+    guard let base = URL(string: resolvedGateway),
+          let scheme = base.scheme?.lowercased(),
+          (scheme == "http" || scheme == "https"),
+          let host = base.host, !host.isEmpty else {
+        throw BugReportUploadError.failed("Invalid Radius gateway URL: \(resolvedGateway)")
+    }
+    var components = URLComponents()
+    components.scheme = scheme
+    components.host = host
+    components.port = base.port
+    components.path = "/v1/bug-reports"
+    guard let url = components.url else {
+        throw BugReportUploadError.failed("Invalid bug report upload URL")
+    }
+
+    let boundary = "PiBugReport-\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+    let files = try bugReportFiles(bundle)
+    let bodyData = encodeBugReportMultipart(files, boundary: boundary)
+
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+    request.setValue(String(bodyData.count), forHTTPHeaderField: "Content-Length")
+    if let token, !token.isEmpty {
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
+    request.httpBody = bodyData
+
+    if signal?.isCancelled == true || Task.isCancelled {
+        throw StreamError.requestAborted
+    }
+    let client = httpClient ?? DefaultProviderHTTPClient()
+    let response = try await client.send(request)
+    if signal?.isCancelled == true || Task.isCancelled {
+        throw StreamError.requestAborted
+    }
+    var responseData = Data()
+    for try await chunk in response.body { responseData.append(chunk) }
+    let json = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any]
+    if (200..<300).contains(response.statusCode),
+       jsonBoolean(json?["ok"]) == true,
+       let report = json?["bug_report"] as? [String: Any],
+       let id = report["id"] as? String, !id.isEmpty {
+        return id
+    }
+    let statusText = HTTPURLResponse.localizedString(forStatusCode: response.statusCode)
+    let jsonDetail: String? = (jsonBoolean(json?["ok"]) != true)
+        ? ((json?["description"] as? String) ?? (json?["error"] as? String))
+        : nil
+    let detail = (jsonDetail?.isEmpty == false ? jsonDetail : nil)
+        ?? (!statusText.isEmpty ? statusText : String(response.statusCode))
+    throw BugReportUploadError.failed(detail)
+}
+
+public struct RadiusBugReportUploader: BugReportUploader {
+    private let resolveToken: @Sendable () async -> String?
+    private let gatewayUrl: String?
+    private let httpClient: (any ProviderHTTPClient)?
+    private let signal: CancellationToken?
+
+    public init(
+        resolveToken: @escaping @Sendable () async -> String? = { nil },
+        gatewayUrl: String? = nil,
+        httpClient: (any ProviderHTTPClient)? = nil,
+        signal: CancellationToken? = nil
+    ) {
+        self.resolveToken = resolveToken
+        self.gatewayUrl = gatewayUrl
+        self.httpClient = httpClient
+        self.signal = signal
+    }
+
+    public func upload(_ bundle: BugReportBundle) async throws -> String {
+        let token = await resolveToken()
+        return try await uploadBugReport(
+            bundle,
+            token: token,
+            gatewayUrl: gatewayUrl,
+            httpClient: httpClient,
+            signal: signal
+        )
+    }
 }

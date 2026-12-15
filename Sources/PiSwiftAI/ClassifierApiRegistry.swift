@@ -79,6 +79,11 @@ public func registerBuiltInClassifierApiProviders() {
         requestOptions.apiKey = requestOptions.apiKey ?? getEnvApiKey(provider: model.provider, env: options?.env)
         return await classifyOpenAIDecisions(model: model, context: context, options: requestOptions)
     }), sourceId: "built-in")
+    registerClassifierApiProvider(ClassifierApiProvider(api: .piDecision, classify: { model, context, options in
+        var requestOptions = options ?? ClassifierOptions()
+        requestOptions.apiKey = requestOptions.apiKey ?? getEnvApiKey(provider: model.provider, env: options?.env)
+        return await classifyPiDecision(model: model, context: context, options: requestOptions)
+    }), sourceId: "built-in")
 }
 
 private let builtInClassifierProvidersRegistered: Bool = {

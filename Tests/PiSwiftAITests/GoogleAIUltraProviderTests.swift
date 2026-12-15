@@ -18,7 +18,7 @@ private let ultraTestClient = GoogleAIUltraClient(
         #expect(oauth.isSubscription && oauth.loginLabel == "Sign in with Google (AI Ultra)")
         #expect(oauth.signedInLabel == "Google AI Ultra plan connected")
         let defaults = getOAuthProviders()
-        #expect(defaults.count == 8 && !defaults.contains { $0.id == .googleAIUltra })
+        #expect(defaults.count == 9 && !defaults.contains { $0.id == .googleAIUltra })
         #expect(getBuiltinProviderAuth(provider.id) == nil)
     }
 

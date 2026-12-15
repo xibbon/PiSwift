@@ -163,6 +163,7 @@ private func apiKeyEnvVars(provider: String) -> [String]? {
         "xai": "XAI_API_KEY",
         "meta": "META_API_KEY",
         "openrouter": "OPENROUTER_API_KEY",
+        "radius": "RADIUS_API_KEY",
         "typesafe": "TYPESAFE_API_KEY",
         "cloudflare-workers-ai": "CLOUDFLARE_API_KEY",
         "cloudflare-ai-gateway": "CLOUDFLARE_API_KEY",
@@ -254,7 +255,7 @@ private func validateHTTPClientSupport(
     case .openAICodexResponses where transport == .websocket || transport == .websocketCached:
         throw StreamError.unsupportedHTTPClient("OpenAI Codex WebSocket transport")
     case .anthropicMessages, .openAICompletions, .openAIResponses,
-         .openAICodexResponses, .azureOpenAIResponses, .mistralConversations, .bedrockConverseStream, .googleInteractions:
+         .openAICodexResponses, .azureOpenAIResponses, .mistralConversations, .bedrockConverseStream, .googleInteractions, .piMessages:
         return
     case .piVirtual:
         throw StreamError.unsupportedHTTPClient("Virtual model")

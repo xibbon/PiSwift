@@ -9,10 +9,7 @@ private struct UpstreamDefaultModelsFixture: Decodable {
     let entries: [[String]]
 }
 
-private let unsupportedDefaultModelProviders: Set<String> = [
-    // Radius is deferred. Swift has no Radius provider (upstream 9767ba275).
-    "radius",
-]
+private let unsupportedDefaultModelProviders: Set<String> = []
 
 private func upstreamDefaultModelsFixture() throws -> UpstreamDefaultModelsFixture {
     let url = try #require(Bundle.module.url(
@@ -82,7 +79,7 @@ private func defaultModelDifference(expected: [[String]], actual: [[String]]) ->
     for entry in fixture.entries where !unsupportedDefaultModelProviders.contains(entry[0]) {
         #expect(defaultModelId(forProvider: entry[0]) == entry[1])
     }
-    for provider in ["radius", "unknown-provider", "", "OpenAI", " openai", "openai "] {
+    for provider in ["unknown-provider", "", "OpenAI", " openai", "openai "] {
         #expect(defaultModelId(forProvider: provider) == nil, "Unexpected default for \(provider)")
     }
 }

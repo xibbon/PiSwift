@@ -129,9 +129,9 @@ func c2bShareDestinationFileRoundTrip(destination: SessionShareDestination) asyn
         }
         Issue.record("Forced Radius must stop sharing")
     } catch {
-        #expect(error as? SessionShareError == .radiusUnavailable)
-        #expect(error.localizedDescription == "Radius sharing is not available in this version.")
-        #expect(!error.localizedDescription.contains("/login radius"))
+        #expect(error as? SessionShareError == .radiusNotAuthenticated)
+        #expect(error.localizedDescription == "Radius authentication is not configured. Run '/login radius' first.")
+        #expect(error.localizedDescription.contains("/login radius"))
     }
     #expect(calls == 0)
 }

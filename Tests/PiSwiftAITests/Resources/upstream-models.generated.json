@@ -52628,6 +52628,1944 @@
       "type": "chat"
     }
   },
+  "radius": {
+    "claude-fable-5": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1000000,
+      "cost": {
+        "cacheRead": 1,
+        "cacheWrite": 12.5,
+        "input": 10,
+        "output": 50
+      },
+      "enabled": true,
+      "id": "claude-fable-5",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Anthropic",
+      "maxTokens": 128000,
+      "name": "Claude Fable 5",
+      "promptCache": {
+        "long": 3600,
+        "short": 300
+      },
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "vercel-ai-gateway",
+          "name": "Vercel AI Gateway",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "max": "max",
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "claude-fable-5-1": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1000000,
+      "cost": {
+        "cacheRead": 0.25,
+        "cacheWrite": 12.5,
+        "input": 10,
+        "output": 50
+      },
+      "enabled": true,
+      "id": "claude-fable-5-1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Anthropic",
+      "maxTokens": 128000,
+      "name": "Claude Fable 5.1",
+      "promptCache": {
+        "long": 3600,
+        "short": 300
+      },
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "vercel-ai-gateway",
+          "name": "Vercel AI Gateway",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "max": "max",
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "claude-fable-5-2": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1000000,
+      "cost": {
+        "cacheRead": 0.2,
+        "cacheWrite": 10,
+        "input": 8,
+        "output": 40
+      },
+      "enabled": true,
+      "id": "claude-fable-5-2",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Anthropic",
+      "maxTokens": 128000,
+      "name": "Claude Fable 5.2",
+      "promptCache": {
+        "long": 3600,
+        "short": 300
+      },
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "vercel-ai-gateway",
+          "name": "Vercel AI Gateway",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "max": "max",
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "claude-haiku-4-5": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 200000,
+      "cost": {
+        "cacheRead": 0.1,
+        "cacheWrite": 1.25,
+        "input": 1,
+        "output": 5
+      },
+      "enabled": true,
+      "id": "claude-haiku-4-5",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Anthropic",
+      "maxTokens": 64000,
+      "name": "Claude Haiku 4.5",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "vercel-ai-gateway",
+          "name": "Vercel AI Gateway",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "type": "chat"
+    },
+    "claude-haiku-5-5": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1000000,
+      "cost": {
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125,
+        "input": 0.1,
+        "output": 0.5,
+        "tiers": [
+          {
+            "cacheRead": 0.05,
+            "cacheWrite": 0.625,
+            "input": 0.5,
+            "inputTokensAbove": 100000,
+            "output": 2.5
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "claude-haiku-5-5",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Anthropic",
+      "maxTokens": 128000,
+      "name": "Claude Haiku 5.5",
+      "promptCache": {
+        "long": 3600,
+        "short": 300
+      },
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "vercel-ai-gateway",
+          "name": "Vercel AI Gateway",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "claude-opus-4-8": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1000000,
+      "cost": {
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25,
+        "input": 5,
+        "output": 25
+      },
+      "enabled": true,
+      "id": "claude-opus-4-8",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Anthropic",
+      "maxTokens": 128000,
+      "name": "Claude Opus 4.8",
+      "promptCache": {
+        "long": 3600,
+        "short": 300
+      },
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "vercel-ai-gateway",
+          "name": "Vercel AI Gateway",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "max": "max",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "claude-opus-5": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1000000,
+      "cost": {
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25,
+        "input": 5,
+        "output": 25
+      },
+      "enabled": true,
+      "id": "claude-opus-5",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Anthropic",
+      "maxTokens": 128000,
+      "name": "Claude Opus 5",
+      "promptCache": {
+        "long": 3600,
+        "short": 300
+      },
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "vercel-ai-gateway",
+          "name": "Vercel AI Gateway",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "max": "max",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "claude-opus-5-5": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1000000,
+      "cost": {
+        "cacheRead": 0.2,
+        "cacheWrite": 5,
+        "input": 4,
+        "output": 20
+      },
+      "enabled": true,
+      "id": "claude-opus-5-5",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Anthropic",
+      "maxTokens": 128000,
+      "name": "Claude Opus 5.5",
+      "promptCache": {
+        "long": 3600,
+        "short": 300
+      },
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "vercel-ai-gateway",
+          "name": "Vercel AI Gateway",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "claude-sonnet-5": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1000000,
+      "cost": {
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5,
+        "input": 2,
+        "output": 10
+      },
+      "enabled": true,
+      "id": "claude-sonnet-5",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Anthropic",
+      "maxTokens": 128000,
+      "name": "Claude Sonnet 5",
+      "promptCache": {
+        "long": 3600,
+        "short": 300
+      },
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "vercel-ai-gateway",
+          "name": "Vercel AI Gateway",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "max": "max",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "claude-sonnet-5-5": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1000000,
+      "cost": {
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5,
+        "input": 2,
+        "output": 10
+      },
+      "enabled": true,
+      "id": "claude-sonnet-5-5",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Anthropic",
+      "maxTokens": 128000,
+      "name": "Claude Sonnet 5.5",
+      "promptCache": {
+        "long": 3600,
+        "short": 300
+      },
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "vercel-ai-gateway",
+          "name": "Vercel AI Gateway",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "deepseek-v4.1-flash": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1000000,
+      "cost": {
+        "cacheRead": 0.003,
+        "cacheWrite": 0,
+        "input": 0.15,
+        "output": 0.6
+      },
+      "enabled": true,
+      "id": "deepseek-v4.1-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "DeepSeek",
+      "maxTokens": 131072,
+      "name": "DeepSeek V4.1 Flash",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": "none",
+        "xhigh": null
+      },
+      "type": "chat"
+    },
+    "gemini-3.8-flash": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.075,
+        "cacheWrite": 0,
+        "input": 0.75,
+        "output": 3.75
+      },
+      "enabled": true,
+      "id": "gemini-3.8-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Google",
+      "maxTokens": 65536,
+      "name": "Gemini 3.8 Flash",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": null,
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      },
+      "type": "chat"
+    },
+    "gemini-4-carbon": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.2,
+        "cacheWrite": 0,
+        "input": 4,
+        "output": 20
+      },
+      "enabled": true,
+      "id": "gemini-4-carbon",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Google",
+      "maxTokens": 32768,
+      "name": "Gemini 4 Carbon",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": null,
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      },
+      "type": "chat"
+    },
+    "gemini-4-hydrogen": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.075,
+        "cacheWrite": 0,
+        "input": 1.5,
+        "output": 7.5
+      },
+      "enabled": true,
+      "id": "gemini-4-hydrogen",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Google",
+      "maxTokens": 65536,
+      "name": "Gemini 4 Hydrogen",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": null,
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gemini-4-neon": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.15,
+        "cacheWrite": 0,
+        "input": 3,
+        "output": 15
+      },
+      "enabled": true,
+      "id": "gemini-4-neon",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Google",
+      "maxTokens": 65536,
+      "name": "Gemini 4 Neon",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": null,
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gemini-4-neon-fast": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.27,
+        "cacheWrite": 0,
+        "input": 5.4,
+        "output": 27
+      },
+      "enabled": true,
+      "id": "gemini-4-neon-fast",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Google",
+      "maxTokens": 65536,
+      "name": "Gemini 4 Neon Fast",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": null,
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "glm-5.3": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.26,
+        "cacheWrite": 0,
+        "input": 1.4,
+        "output": 4.4
+      },
+      "enabled": true,
+      "id": "glm-5.3",
+      "input": [
+        "text"
+      ],
+      "lab": "Z.ai",
+      "maxTokens": 128000,
+      "name": "GLM-5.3",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      },
+      "type": "chat"
+    },
+    "glm-5.3-flash": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.03,
+        "cacheWrite": 0,
+        "input": 0.15,
+        "output": 0.5
+      },
+      "enabled": true,
+      "id": "glm-5.3-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Z.ai",
+      "maxTokens": 131072,
+      "name": "GLM-5.3 Flash",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      },
+      "type": "chat"
+    },
+    "glm-5.4": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.26,
+        "cacheWrite": 0,
+        "input": 1.4,
+        "output": 4.4
+      },
+      "enabled": true,
+      "id": "glm-5.4",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Z.ai",
+      "maxTokens": 131072,
+      "name": "GLM-5.4",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      },
+      "type": "chat"
+    },
+    "gpt-5.6-luna": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 272000,
+      "cost": {
+        "cacheRead": 0.02,
+        "cacheWrite": 0.25,
+        "input": 0.2,
+        "output": 1.2,
+        "tiers": [
+          {
+            "cacheRead": 0.04,
+            "cacheWrite": 0.5,
+            "input": 0.4,
+            "inputTokensAbove": 272000,
+            "output": 1.8
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "gpt-5.6-luna",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "maxTokens": 128000,
+      "name": "GPT 5.6 Luna",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-5.6-sol": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 272000,
+      "cost": {
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25,
+        "input": 5,
+        "output": 30,
+        "tiers": [
+          {
+            "cacheRead": 1,
+            "cacheWrite": 12.5,
+            "input": 10,
+            "inputTokensAbove": 272000,
+            "output": 45
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "gpt-5.6-sol",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "maxTokens": 128000,
+      "name": "GPT 5.6 Sol",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-5.6-terra": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 272000,
+      "cost": {
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5,
+        "input": 2,
+        "output": 12,
+        "tiers": [
+          {
+            "cacheRead": 0.4,
+            "cacheWrite": 5,
+            "input": 4,
+            "inputTokensAbove": 272000,
+            "output": 18
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "gpt-5.6-terra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "maxTokens": 128000,
+      "name": "GPT 5.6 Terra",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6-astra": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 272000,
+      "cost": {
+        "cacheRead": 1,
+        "cacheWrite": 12.5,
+        "input": 10,
+        "output": 50,
+        "tiers": [
+          {
+            "cacheRead": 2,
+            "cacheWrite": 25,
+            "input": 20,
+            "inputTokensAbove": 272000,
+            "output": 75
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "gpt-6-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "maxTokens": 128000,
+      "name": "GPT 6 Astra",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6-luna": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125,
+        "input": 0.1,
+        "output": 0.5,
+        "tiers": [
+          {
+            "cacheRead": 0.02,
+            "cacheWrite": 0.25,
+            "input": 0.2,
+            "inputTokensAbove": 272000,
+            "output": 0.75
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "gpt-6-luna",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "maxTokens": 128000,
+      "name": "GPT 6 Luna",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6-sol": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5,
+        "input": 2,
+        "output": 10,
+        "tiers": [
+          {
+            "cacheRead": 0.4,
+            "cacheWrite": 5,
+            "input": 4,
+            "inputTokensAbove": 272000,
+            "output": 15
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "gpt-6-sol",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "maxTokens": 128000,
+      "name": "GPT 6 Sol",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6.1-sol": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 272000,
+      "cost": {
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5,
+        "input": 2,
+        "output": 10,
+        "tiers": [
+          {
+            "cacheRead": 0.2,
+            "cacheWrite": 5,
+            "input": 4,
+            "inputTokensAbove": 272000,
+            "output": 15
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "gpt-6.1-sol",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "maxTokens": 128000,
+      "name": "GPT 6.1 Sol",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6.1-terra": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 272000,
+      "cost": {
+        "cacheRead": 0.05,
+        "cacheWrite": 1.25,
+        "input": 1,
+        "output": 5,
+        "tiers": [
+          {
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5,
+            "input": 2,
+            "inputTokensAbove": 272000,
+            "output": 7.5
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "gpt-6.1-terra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "maxTokens": 128000,
+      "name": "GPT 6.1 Terra",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6.2-astra": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 272000,
+      "cost": {
+        "cacheRead": 0.4,
+        "cacheWrite": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cacheRead": 0.8,
+            "cacheWrite": 20,
+            "input": 16,
+            "inputTokensAbove": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "gpt-6.2-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "maxTokens": 128000,
+      "name": "GPT 6.2 Astra",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6.2-sol": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 272000,
+      "cost": {
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5,
+        "input": 2,
+        "output": 10,
+        "tiers": [
+          {
+            "cacheRead": 0.2,
+            "cacheWrite": 5,
+            "input": 4,
+            "inputTokensAbove": 272000,
+            "output": 15
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "gpt-6.2-sol",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "maxTokens": 128000,
+      "name": "GPT 6.2 Sol",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "gpt-6.3-astra": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 272000,
+      "cost": {
+        "cacheRead": 0.4,
+        "cacheWrite": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cacheRead": 0.8,
+            "cacheWrite": 20,
+            "input": 16,
+            "inputTokensAbove": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "gpt-6.3-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "OpenAI",
+      "maxTokens": 128000,
+      "name": "GPT 6.3 Astra",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "grok-4.7": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 500000,
+      "cost": {
+        "cacheRead": 0.5,
+        "cacheWrite": 0,
+        "input": 2,
+        "output": 6,
+        "tiers": [
+          {
+            "cacheRead": 1,
+            "cacheWrite": 0,
+            "input": 4,
+            "inputTokensAbove": 200000,
+            "output": 12
+          }
+        ]
+      },
+      "enabled": true,
+      "id": "grok-4.7",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "xAI",
+      "maxTokens": 450000,
+      "name": "Grok 4.7",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": null,
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "kimi-k3": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.3,
+        "cacheWrite": 0,
+        "input": 3,
+        "output": 15
+      },
+      "enabled": true,
+      "id": "kimi-k3",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Moonshot AI",
+      "maxTokens": 262144,
+      "name": "Kimi K3",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      },
+      "type": "chat"
+    },
+    "kimi-k3.1-pro": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.2,
+        "cacheWrite": 0,
+        "input": 2,
+        "output": 10
+      },
+      "enabled": true,
+      "id": "kimi-k3.1-pro",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Moonshot AI",
+      "maxTokens": 131072,
+      "name": "Kimi K3.1 Pro",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": "none",
+        "xhigh": null
+      },
+      "type": "chat"
+    },
+    "minimax-m3": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 524288,
+      "cost": {
+        "cacheRead": 0.06,
+        "cacheWrite": 0,
+        "input": 0.3,
+        "output": 1.2
+      },
+      "enabled": true,
+      "id": "minimax-m3",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "MiniMax",
+      "maxTokens": 131072,
+      "name": "MiniMax M3",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "type": "chat"
+    },
+    "minimax-m3.1-flash": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1000000,
+      "cost": {
+        "cacheRead": 0.015,
+        "cacheWrite": 0,
+        "input": 0.15,
+        "output": 0.6
+      },
+      "enabled": true,
+      "id": "minimax-m3.1-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "MiniMax",
+      "maxTokens": 524288,
+      "name": "MiniMax M3.1 Flash",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      },
+      "type": "chat"
+    },
+    "mistral-large-4": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.07,
+        "cacheWrite": 0,
+        "input": 0.7,
+        "output": 2.1
+      },
+      "enabled": true,
+      "id": "mistral-large-4",
+      "input": [
+        "text",
+        "image"
+      ],
+      "inputLimits": {
+        "images": {
+          "resize": {
+            "jpegQuality": 80,
+            "maxBytes": 4718592,
+            "maxHeight": 2000,
+            "maxWidth": 2000
+          }
+        }
+      },
+      "lab": "Mistral AI",
+      "maxTokens": 262144,
+      "name": "Mistral Large 4",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": null,
+        "max": null,
+        "medium": null,
+        "minimal": null,
+        "off": "none",
+        "xhigh": null
+      },
+      "type": "chat"
+    },
+    "recursive/flint": {
+      "api": "pi-messages",
+      "baseUrl": "https://radius.pi.dev/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0,
+        "output": 0
+      },
+      "enabled": true,
+      "free": true,
+      "id": "recursive/flint",
+      "input": [
+        "text"
+      ],
+      "lab": "Recursive",
+      "maxTokens": 235929,
+      "name": "Flint (free, trains on data)",
+      "provider": "radius",
+      "providers": [
+        {
+          "credential": "radius",
+          "id": "openrouter",
+          "name": "OpenRouter",
+          "source": "radius"
+        }
+      ],
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": null,
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      },
+      "type": "chat"
+    }
+  },
   "together": {
     "deepseek-ai/DeepSeek-V4.1-Flash": {
       "api": "openai-completions",

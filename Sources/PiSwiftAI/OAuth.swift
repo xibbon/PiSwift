@@ -19,7 +19,9 @@ public struct OAuthCredentials: Sendable, Codable, Equatable {
     /// Classifier IDs from the account catalog. `nil` means the credential has no recorded list.
     public var availableClassifierModelIds: [String]?
     public var clientId: String?
+    public var scope: String?
     public var scopes: [String]?
+    public var gatewayConfig: RadiusGatewayConfig?
     public var env: [String: String]?
     public var type: String?
     /// Private signing key for a DPoP-bound refresh token, in JSON Web Key format.
@@ -37,7 +39,9 @@ public struct OAuthCredentials: Sendable, Codable, Equatable {
         availableModelIds: [String]? = nil,
         availableClassifierModelIds: [String]? = nil,
         clientId: String? = nil,
+        scope: String? = nil,
         scopes: [String]? = nil,
+        gatewayConfig: RadiusGatewayConfig? = nil,
         env: [String: String]? = nil,
         type: String? = nil,
         dpopKey: [String: AnyCodable]? = nil,
@@ -53,7 +57,9 @@ public struct OAuthCredentials: Sendable, Codable, Equatable {
         self.availableModelIds = availableModelIds
         self.availableClassifierModelIds = availableClassifierModelIds
         self.clientId = clientId
+        self.scope = scope
         self.scopes = scopes
+        self.gatewayConfig = gatewayConfig
         self.env = env
         self.type = type
         self.dpopKey = dpopKey
@@ -73,7 +79,9 @@ public struct OAuthCredentials: Sendable, Codable, Equatable {
             availableModelIds: try fields.decodeIfPresent([String].self, forKey: .availableModelIds),
             availableClassifierModelIds: try fields.decodeIfPresent([String].self, forKey: .availableClassifierModelIds),
             clientId: try fields.decodeIfPresent(String.self, forKey: .clientId),
+            scope: try fields.decodeIfPresent(String.self, forKey: .scope),
             scopes: try fields.decodeIfPresent([String].self, forKey: .scopes),
+            gatewayConfig: try? fields.decodeIfPresent(RadiusGatewayConfig.self, forKey: .gatewayConfig),
             env: try fields.decodeIfPresent([String: String].self, forKey: .env),
             type: try fields.decodeIfPresent(String.self, forKey: .type),
             // Refresh reports a damaged key as an expired sign-in. Only a string nonce is usable.
@@ -101,6 +109,7 @@ public enum OAuthProvider: String, Sendable, CaseIterable {
     case openAICodex = "openai-codex"
     case openAI = "openai"
     case openRouter = "openrouter"
+    case radius = "radius"
     case kimiCoding = "kimi-coding"
     case xai = "xai"
     case meta = "meta"
@@ -315,6 +324,7 @@ public func getOAuthProviders() -> [OAuthProviderInfo] {
         OAuthProviderInfo(id: .openAI, name: "OpenAI (ChatGPT subscription)", available: networkAvailable, loginLabel: "Sign in with ChatGPT", isSubscription: true),
         OAuthProviderInfo(id: .githubCopilot, name: "GitHub Copilot", available: true, isSubscription: true),
         OAuthProviderInfo(id: .openRouter, name: "OpenRouter OAuth", available: true, loginLabel: "Sign in with OpenRouter", isSubscription: false),
+        OAuthProviderInfo(id: .radius, name: "Radius", available: true, isSubscription: false),
         OAuthProviderInfo(id: .kimiCoding, name: "Kimi Code (subscription)", available: true, loginLabel: "Sign in with Kimi Code", isSubscription: true),
         OAuthProviderInfo(id: .xai, name: "xAI (Grok/X subscription)", available: true, loginLabel: "Sign in with SuperGrok or X Premium", isSubscription: true),
         OAuthProviderInfo(id: .meta, name: "Meta (Muse subscription)", available: true, loginLabel: "Sign in with Meta", isSubscription: true),
@@ -351,6 +361,8 @@ public func refreshOAuthToken(
             return try await refreshOpenAIChatGPTToken(credentials, signal: signal)
         case .openRouter:
             return credentials
+        case .radius:
+            return try await refreshRadiusOAuthToken(gateway: DEFAULT_RADIUS_GATEWAY, refreshToken: credentials.refresh, signal: signal)
         case .kimiCoding:
             return try await refreshKimiCodingToken(credentials.refresh, signal: signal)
         case .xai:
@@ -1222,20 +1234,23 @@ enum OAuthDevicePollResult<Value: Sendable>: Sendable {
     case failed(String)
 }
 
-/// Shared RFC 8628 polling driver used by GitHub Copilot, xAI, and Kimi Code.
+/// Shared RFC 8628 polling driver used by GitHub Copilot, xAI, Kimi Code, and Radius.
 func pollOAuthDeviceCodeFlow<Value: Sendable>(
     intervalSeconds: Double,
     expiresInSeconds: Double?,
     signal: CancellationToken?,
     minimumIntervalMs: Int = 1,
+    initialDelay: Bool = true,
     poll: @escaping @Sendable () async throws -> OAuthDevicePollResult<Value>
 ) async throws -> Value {
     let deadline = expiresInSeconds.map { nowMs() + $0 * 1000 }
     var intervalMs = max(minimumIntervalMs, Int(floor(intervalSeconds * 1000)))
 
-    let initialRemaining = deadline.map { max(0, Int(floor($0 - nowMs()))) } ?? intervalMs
-    if initialRemaining > 0 {
-        try await sleepMs(min(intervalMs, initialRemaining), signal: signal)
+    if initialDelay {
+        let initialRemaining = deadline.map { max(0, Int(floor($0 - nowMs()))) } ?? intervalMs
+        if initialRemaining > 0 {
+            try await sleepMs(min(intervalMs, initialRemaining), signal: signal)
+        }
     }
 
     while deadline.map({ nowMs() < $0 }) ?? true {

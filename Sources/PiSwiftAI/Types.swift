@@ -27,6 +27,7 @@ public enum Api: String, Sendable, Codable {
     case googleGeminiCli = "google-gemini-cli"
     case googleVertex = "google-vertex"
     case mistralConversations = "mistral-conversations"
+    case piMessages = "pi-messages"
 }
 
 public enum ImageApi: String, Sendable, Codable {
@@ -34,18 +35,22 @@ public enum ImageApi: String, Sendable, Codable {
     case openrouterChatImages = "openrouter-chat-images"
     /// Generate images through OpenRouter's dedicated images endpoint.
     case openrouterImages = "openrouter-images"
+    /// Generate images through pi's canonical `/image` protocol.
+    case piImage = "pi-image"
 }
 
 public enum ClassifierApi: String, Sendable, Codable {
     case typesafeSystemOne = "typesafe-system-one"
     case cloudflareWorkersAISystemOne = "cloudflare-workers-ai-system-one"
     case openAIDecisions = "openai-decisions"
+    case piDecision = "pi-decision"
 }
 
 public enum KnownProvider: String, Sendable {
     case openai
     case openaiCodex = "openai-codex"
     case azure = "azure"
+    case radius = "radius"
     case antLing = "ant-ling"
     case anthropic
     case meta
@@ -230,6 +235,8 @@ public struct StreamOptions: Sendable {
     public var azureResourceName: String?
     public var azureBaseUrl: String?
     public var azureDeploymentName: String?
+    /// Ask the backend for debug metadata (e.g., `?debug=1` on `pi-messages`).
+    public var debug: Bool?
 
     public init(
         env: [String: String]? = nil,
@@ -257,7 +264,8 @@ public struct StreamOptions: Sendable {
         azureApiVersion: String? = nil,
         azureResourceName: String? = nil,
         azureBaseUrl: String? = nil,
-        azureDeploymentName: String? = nil
+        azureDeploymentName: String? = nil,
+        debug: Bool? = nil
     ) {
         self.env = env
         self.temperature = temperature
@@ -285,6 +293,7 @@ public struct StreamOptions: Sendable {
         self.azureResourceName = azureResourceName
         self.azureBaseUrl = azureBaseUrl
         self.azureDeploymentName = azureDeploymentName
+        self.debug = debug
     }
 }
 
@@ -414,6 +423,8 @@ public struct SimpleStreamOptions: Sendable {
     public var azureResourceName: String?
     public var azureBaseUrl: String?
     public var azureDeploymentName: String?
+    /// Ask the backend for debug metadata (e.g., `?debug=1` on `pi-messages`).
+    public var debug: Bool?
 
     public init(
         env: [String: String]? = nil,
@@ -445,7 +456,8 @@ public struct SimpleStreamOptions: Sendable {
         azureResourceName: String? = nil,
         azureBaseUrl: String? = nil,
         azureDeploymentName: String? = nil,
-        deferred: DeferredRequest? = nil
+        deferred: DeferredRequest? = nil,
+        debug: Bool? = nil
     ) {
         self.deferred = deferred
         self.env = env
@@ -478,6 +490,7 @@ public struct SimpleStreamOptions: Sendable {
         self.azureResourceName = azureResourceName
         self.azureBaseUrl = azureBaseUrl
         self.azureDeploymentName = azureDeploymentName
+        self.debug = debug
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 /// HTTP metadata and body used by provider retry and error formatting.
 struct JsonRequestHTTPError: LocalizedError, ProviderError, Sendable {
@@ -121,4 +122,62 @@ func postJsonRequest(label: String, url: @Sendable () throws -> URL, model: any 
             return try await group.next()!
         }
     }
+}
+
+private func finiteNonNegativeDouble(_ value: Any?) -> Double? {
+    guard let number = value as? NSNumber,
+          CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+    let raw = number.doubleValue
+    guard raw.isFinite, raw >= 0 else { return nil }
+    return raw
+}
+
+private func finiteNonNegativeInt(_ value: Any?) -> Int? {
+    guard let raw = finiteNonNegativeDouble(value) else { return nil }
+    if raw >= Double(Int.max) { return Int.max }
+    return Int(raw)
+}
+
+/// Parses a canonical pi `Usage` object returned by `pi-decision` / `pi-image` backends.
+/// Trusts a provider-reported `cost.total` when present; otherwise computes cost from the model catalog.
+func parsePiUsage(_ value: Any?, model: any CatalogModel) -> Usage? {
+    guard let raw = value as? [String: Any] else { return nil }
+    let hasTokens = finiteNonNegativeDouble(raw["input"]) != nil || finiteNonNegativeDouble(raw["output"]) != nil
+    let rawCost = raw["cost"] as? [String: Any]
+    let providerTotal = rawCost.flatMap { finiteNonNegativeDouble($0["total"]) }
+    let hasProviderCost = providerTotal != nil
+    guard hasTokens || hasProviderCost else { return nil }
+
+    let input = finiteNonNegativeInt(raw["input"]) ?? 0
+    let output = finiteNonNegativeInt(raw["output"]) ?? 0
+    let cacheRead = finiteNonNegativeInt(raw["cacheRead"]) ?? 0
+    let cacheWrite = finiteNonNegativeInt(raw["cacheWrite"]) ?? 0
+    let totalTokens = finiteNonNegativeInt(raw["totalTokens"]) ?? (input + output + cacheRead + cacheWrite)
+    let reasoning = finiteNonNegativeInt(raw["reasoning"])
+    let imageOutput = finiteNonNegativeInt(raw["imageOutput"])
+    let cacheWrite1h = finiteNonNegativeInt(raw["cacheWrite1h"])
+
+    var usage = Usage(
+        input: input,
+        output: output,
+        cacheRead: cacheRead,
+        cacheWrite: cacheWrite,
+        cacheWrite1h: cacheWrite1h,
+        reasoning: reasoning,
+        imageOutput: imageOutput,
+        totalTokens: totalTokens
+    )
+    if let rawCost, hasProviderCost {
+        usage.cost = UsageCost(
+            input: finiteNonNegativeDouble(rawCost["input"]) ?? 0,
+            output: finiteNonNegativeDouble(rawCost["output"]) ?? 0,
+            cacheRead: finiteNonNegativeDouble(rawCost["cacheRead"]) ?? 0,
+            cacheWrite: finiteNonNegativeDouble(rawCost["cacheWrite"]) ?? 0,
+            total: providerTotal ?? 0,
+            totalFromProvider: jsonBoolean(rawCost["totalFromProvider"])
+        )
+    } else {
+        calculateCost(model: model, usage: &usage)
+    }
+    return usage
 }

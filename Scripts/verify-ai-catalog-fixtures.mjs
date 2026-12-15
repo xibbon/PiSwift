@@ -9,7 +9,7 @@ const fixtures = resolve(root, 'Tests/PiSwiftAITests/Resources');
 const actual = { chat: {}, image: {}, classifier: {} };
 
 for (const file of readdirSync(data)) {
-  if (file.startsWith('.') || !file.endsWith('.json') || file === 'radius.json') continue;
+  if (file.startsWith('.') || !file.endsWith('.json')) continue;
   const groups = JSON.parse(readFileSync(resolve(data, file), 'utf8'));
   // The chat fixture keeps a bucket even for a classifier-only provider.
   actual.chat[basename(file, '.json')] = {};

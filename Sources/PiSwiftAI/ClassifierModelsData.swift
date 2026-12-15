@@ -11,6 +11,7 @@ internal let ClassifierModelsData: [String: [String: ClassifierModel]] = [
     "opencode": providerModels_classifier_opencode,
     "opencode-go": providerModels_classifier_opencode_go,
     "openrouter": providerModels_classifier_openrouter,
+    "radius": providerModels_classifier_radius,
     "typesafe": providerModels_classifier_typesafe,
     "vercel-ai-gateway": providerModels_classifier_vercel_ai_gateway,
 ]
@@ -791,6 +792,79 @@ private let providerModels_classifier_openrouter: [String: ClassifierModel] = [
         cost: ModelCost(input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0),
         contextWindow: 262144,
         compat: SystemOneCompat(imageInput: .stateImageURLs, sendImageOptInHeader: false)
+    ),
+]
+
+private let providerModels_classifier_radius: [String: ClassifierModel] = [
+    "clef": ClassifierModel(
+        id: "clef",
+        name: "Clef",
+        api: .piDecision,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        cost: ModelCost(input: 0.24, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 65537
+    ),
+    "clef-flash": ClassifierModel(
+        id: "clef-flash",
+        name: "Clef Flash",
+        api: .piDecision,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        cost: ModelCost(input: 0.038, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 24576
+    ),
+    "gemini-decision-1": ClassifierModel(
+        id: "gemini-decision-1",
+        name: "Gemini Decision 1",
+        api: .piDecision,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        cost: ModelCost(input: 0.1, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 262144
+    ),
+    "gpt-6-luna-decisions": ClassifierModel(
+        id: "gpt-6-luna-decisions",
+        name: "GPT 6 Luna Decisions",
+        api: .piDecision,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        cost: ModelCost(input: 0.1, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 1050000
+    ),
+    "jev": ClassifierModel(
+        id: "jev",
+        name: "Jev",
+        api: .piDecision,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        cost: ModelCost(input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 262144
+    ),
+    "microsoft-decision-1.1": ClassifierModel(
+        id: "microsoft-decision-1.1",
+        name: "Decision 1.1",
+        api: .piDecision,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        cost: ModelCost(input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 32768
+    ),
+    "pplx-decider-flash": ClassifierModel(
+        id: "pplx-decider-flash",
+        name: "Decider Flash",
+        api: .piDecision,
+        provider: "radius",
+        baseUrl: "https://radius.pi.dev/v1",
+        input: [.text, .image],
+        cost: ModelCost(input: 0.01, output: 0, cacheRead: 0, cacheWrite: 0),
+        contextWindow: 262144
     ),
 ]
 
