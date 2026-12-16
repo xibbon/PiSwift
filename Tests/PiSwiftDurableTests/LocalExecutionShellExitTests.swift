@@ -7,6 +7,48 @@ import PiSwiftChord
 @testable import PiSwiftDurable
 
 struct LocalExecutionShellExitTests {
+    @Test("a host that reaps the child does not invalidate saved output",
+          arguments: [ExecutionErrorCode.timeout, .aborted, .unknown, .callbackError])
+    func hostReapedChildKeepsSpill(_ expectedCode: ExecutionErrorCode) async throws {
+        let reaped = Mutex(false)
+        let hooks = LocalShellHooks(waitForChild: { pid, status, options in
+            // Reap this child as a host would, without changing SIGCHLD for other tests.
+            let result = waitpid(pid, &status, options)
+            guard result == pid else { return result }
+            reaped.withLock { $0 = true }
+            errno = ECHILD
+            return -1
+        })
+        let env = LocalExecutionEnv(cwd: FileManager.default.temporaryDirectory.path, shellHooks: hooks)
+        let controller = AbortController()
+        let expected = String(repeating: "line\n", count: 3000)
+        let received = Mutex(0)
+        var command = "i=0; while [ $i -lt 3000 ]; do echo line; i=$((i+1)); done"
+        if expectedCode != .unknown { command += "; exec sleep 60" }
+        let result = await env.exec(.shell(command), options: .init(
+            timeout: .seconds(expectedCode == .timeout ? 2 : 15),
+            onOutput: { text, _, _ in
+                let count = received.withLock { $0 += text.utf8.count; return $0 }
+                guard count == expected.utf8.count else { return }
+                if expectedCode == .aborted { controller.abort() }
+                if expectedCode == .callbackError { throw POSIXError(.EIO) }
+            },
+            spill: .init(afterBytes: defaultMaxBytes, afterLines: defaultMaxLines)),
+            context: ChordContext.background.withAbortSignal(controller.signal))
+        await env.cleanup(context: .background)
+        #expect(reaped.withLock { $0 })
+        switch result {
+        case .failure(let error):
+            defer { removeTestSpill(error.spillPath) }
+            #expect(error.code == expectedCode)
+            let path = try #require(error.spillPath)
+            #expect(try String(contentsOfFile: path, encoding: .utf8) == expected)
+        case .success(let value):
+            removeTestSpill(value.spillPath)
+            Issue.record("Expected a shell error after the host reaped the child")
+        }
+    }
+
     @Test("rechecks waitpid after the exit event is consumed", .timeLimit(.minutes(1)))
     func exitBeforeWaitable() async throws {
         struct State: Sendable {

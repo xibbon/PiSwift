@@ -3,6 +3,23 @@ import Testing
 import PiSwiftAI
 @testable import PiSwiftCodingAgent
 
+@Test func mcpServerMessagesRequireOptIn() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    for environment in [[:], ["PI_MCP_LOG": "0"], ["PI_DEBUG": "1"]] {
+        #expect(McpServerLog.configured(agentDir: directory, environment: environment) == nil)
+    }
+    let log = try #require(McpServerLog.configured(agentDir: directory, environment: ["PI_MCP_LOG": "1"]))
+    await log.write(server: "docs", params: AnyCodable(["data": "ready"]))
+    let contents = try String(contentsOf: directory.appendingPathComponent("mcp.log"), encoding: .utf8)
+    #expect(contents.contains("[docs] info ready"))
+
+    let explicit = directory.appendingPathComponent("custom.log")
+    let custom = try #require(McpServerLog.configured(agentDir: directory, logPath: explicit, environment: [:]))
+    await custom.write(server: "docs", params: AnyCodable(["data": "custom"]))
+    #expect(try String(contentsOf: explicit, encoding: .utf8).contains("[docs] info custom"))
+}
+
 @Test func mcpLogFormatsServerMessages() {
     let date = Date(timeIntervalSince1970: 0)
     let params = AnyCodable(["level": "warning", "logger": "sync", "data": "first\nsecond"])

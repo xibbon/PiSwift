@@ -272,7 +272,7 @@ struct ToolWriteBashTests {
         let diagnostic = try #require(reports.diagnostics.first)
         #expect(diagnostic.code == "full_output")
         let path = String(diagnostic.message.dropFirst("Full output: ".count))
-        defer { try? FileManager.default.removeItem(atPath: path) }
+        defer { removeTestSpill(path) }
         #expect(try await env.readTextFile(path, context: .background).get() == expected)
         let small = ToolTestReports()
         _ = try await createBashTool().execute(["command": "printf small"], small.api(env: env), .background)

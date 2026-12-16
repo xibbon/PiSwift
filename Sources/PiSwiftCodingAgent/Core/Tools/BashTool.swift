@@ -267,12 +267,18 @@ public func createBashTool(cwd: String, options: BashToolOptions? = nil) -> PiSw
             environment: options?.exposeSessionEnvironment == false ? nil : options?.sessionEnvironment?(),
             cwd: cwd
         )
-        executorOptions.outputFileWriter = options?.outputFileWriter ?? .live
-        let result: BashResult = try await executeBashWithOperations(
-            resolvedCommand,
-            operations: operations,
-            options: executorOptions
-        )
+        // Only the tool knows which path it reports in updates and in the final result.
+        executorOptions.outputFileWriter = nil
+        let result: BashResult
+        do {
+            result = try await executeBashWithOperations(resolvedCommand, operations: operations, options: executorOptions)
+        } catch {
+            state.withLock { s in
+                try? s.tempFileHandle?.close()
+                if let path = s.tempFilePath { try? FileManager.default.removeItem(atPath: path) }
+            }
+            throw error
+        }
 
         // Get final state and close temp file handle
         let (fullOutput, streamedFile): (String, OutputFileResult?) = state.withLock { s in

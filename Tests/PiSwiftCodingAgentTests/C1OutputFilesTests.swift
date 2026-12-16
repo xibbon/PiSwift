@@ -55,11 +55,47 @@ private func c1ExpectPrivateOutput(_ path: String, prefix: String, extension fil
 
 private struct C1OutputBashOperations: BashOperations {
     let chunks: [String]
+    var failAfterOutput = false
 
     func execute(_ command: String, options: BashExecutorOptions?) async throws -> BashResult {
         for chunk in chunks { options?.onChunk?(chunk) }
+        if failAfterOutput { throw POSIXError(.EIO) }
         return BashResult(output: chunks.joined(), exitCode: 0, cancelled: false, truncated: false)
     }
+}
+
+#if os(macOS)
+@Test func c1OutputFilesBashToolSavesOnlyOneCopy() async throws {
+    let output = String(repeating: "line\n", count: DEFAULT_MAX_LINES + 1)
+    let writes = LockedState(0)
+    var options = BashToolOptions(operations: SystemBashOperations())
+    options.outputFileWriter = OutputFileWriter { _, _, data in
+        writes.withLock { $0 += 1 }
+        #expect(data == Data(output.utf8))
+        return .saved("/fixture/full-output.log")
+    }
+    let tool = createBashTool(cwd: "/tmp", options: options)
+    let command = "i=0; while [ $i -le \(DEFAULT_MAX_LINES) ]; do echo line; i=$((i+1)); done"
+    let result = try await tool.execute("c1", ["command": AnyCodable(command)], nil, nil)
+    #expect(writes.withLock { $0 } == 1)
+    #expect((result.details?.value as? [String: Any])?["fullOutputPath"] as? String == "/fixture/full-output.log")
+}
+#endif
+
+@Test func c1OutputFilesBashToolDiscardsFailedStream() async throws {
+    let operations = C1OutputBashOperations(chunks: [String(repeating: "x", count: DEFAULT_MAX_BYTES + 1)],
+                                            failAfterOutput: true)
+    let tool = createBashTool(cwd: "/tmp", options: BashToolOptions(operations: operations))
+    let streamed = LockedState<String?>(nil)
+    await #expect(throws: POSIXError.self) {
+        _ = try await tool.execute("c1", ["command": AnyCodable("unused")], nil, { update in
+            let path = (update.details?.value as? [String: Any])?["fullOutputPath"] as? String
+            streamed.withLock { $0 = path }
+        })
+    }
+    let path = try #require(streamed.withLock { $0 })
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    #expect(!FileManager.default.fileExists(atPath: path))
 }
 
 // Swift's streaming spill and final line-truncation fallback map to OutputAccumulator.

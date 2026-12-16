@@ -15,6 +15,24 @@ in the sibling `../PiSwiftTui` package so this package stays suitable for mobile
 applications. See
 `AGENT_HARNESS_API_BOUNDARY.md` for the parity decision.
 
+## Temporary command output
+
+When Bash output exceeds 2,000 lines or 50 KiB, the agent shows the end of
+the output. It saves the full output in the system temporary directory.
+The classic agent uses `pi-bash-*.log`. The durable agent uses
+`tmp-*/pi-output-*.log`. Only the file owner can read or write these files.
+
+The tool result gives the path to the user and the model. Later commands
+can read the file. A saved session can refer to the same path after a
+restart. For this reason, the agent does not delete the file at exit or
+after a fixed time. The operating system can remove temporary files.
+Copy output that you need to keep. Delete the temporary file when no
+session needs it.
+
+The MCP extension saves server log messages to `mcp.log` only if you set
+`PI_MCP_LOG=1` or supply `McpExtensionOptions.logPath`. This setting does
+not affect tool results.
+
 ## Code mode host controls
 
 Hosts can set limits without changes to script source:

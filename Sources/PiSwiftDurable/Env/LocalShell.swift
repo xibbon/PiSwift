@@ -33,7 +33,11 @@ internal struct LocalShellIO: Sendable {
         }
         let path = directory + "/pi-output-" + UUID().uuidString.lowercased() + ".log"
         let fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw LocalShell.posixError(.unknown) }
+        guard fd >= 0 else {
+            let error = LocalShell.posixError(.unknown)
+            _ = rmdir(directory)
+            throw error
+        }
         return (fd, path)
     }
     var writeSpill: @Sendable (Int32, [UInt8]) throws -> Void = { fd, bytes in
@@ -129,9 +133,14 @@ private final class LocalShellSpill: Sendable {
             catch { fail(error) }
         }
     }
+
+    func discard() {
+        // Only remove the file we created and its directory if it is empty.
+        if unlink(path) == 0 { _ = rmdir((path as NSString).deletingLastPathComponent) }
+    }
 }
 
-/// macOS shell execution. Spill files are not deleted, as in upstream NodeExecutionEnv.
+/// Reported output paths stay valid after environment cleanup for subsequent tool calls.
 internal final class LocalShell: Sendable {
     private let shellPath: String?
     private let shellEnv: [String: String]?
@@ -315,7 +324,8 @@ internal final class LocalShell: Sendable {
         var stdoutEnded = false, stderrEnded = false
         var status: Int32 = 0, exited = false
         var idleSince: UInt64 = 0
-        var callbackError: ExecutionError?, spillError: ExecutionError?
+        var callbackError: ExecutionError?, processError: ExecutionError?
+        var spillCreationError: ExecutionError?
         var spill: LocalShellSpill?
         func reap(blocking: Bool = false) {
             guard !exited else { return }
@@ -325,7 +335,7 @@ internal final class LocalShell: Sendable {
             if waited == pid {
                 exited = true; process.reaped(); idleSince = DispatchTime.now().uptimeNanoseconds
             } else if waited < 0 && errno != EINTR {
-                spillError = Self.posixError(.unknown); process.kill()
+                processError = Self.posixError(.unknown); process.kill()
                 // The host can reap children through SIGCHLD. There is no remaining child to wait for.
                 exited = true; process.reaped(); idleSince = DispatchTime.now().uptimeNanoseconds
             }
@@ -360,7 +370,7 @@ internal final class LocalShell: Sendable {
             }
         }
         func preserve(_ bytes: [UInt8]) {
-            guard let thresholds = options?.spill, spillError == nil else { return }
+            guard let thresholds = options?.spill, spillCreationError == nil else { return }
             if let spill { spill.append(bytes); return }
             seenBytes += bytes.count
             seenNewlines += bytes.reduce(0) { $0 + ($1 == 10 ? 1 : 0) }
@@ -372,7 +382,7 @@ internal final class LocalShell: Sendable {
                 for chunk in prefix { writer.append(chunk) }
                 prefix.removeAll(); writer.append(bytes)
             } catch {
-                spillError = .init(.unknown, message: "Failed to preserve complete shell output: \(error)", cause: error)
+                spillCreationError = .init(.unknown, message: "Failed to preserve complete shell output: \(error)", cause: error)
                 process.kill()
             }
         }
@@ -384,7 +394,7 @@ internal final class LocalShell: Sendable {
             if count < 0 {
                 if errno != EAGAIN && errno != EINTR {
                     ended = true
-                    spillError = Self.posixError(.unknown); process.kill()
+                    processError = Self.posixError(.unknown); process.kill()
                 }
                 return false
             }
@@ -420,7 +430,7 @@ internal final class LocalShell: Sendable {
                     readFiltersDisabled = paused
                 }
             } catch {
-                spillError = .init(.unknown, message: String(describing: error), cause: error)
+                processError = .init(.unknown, message: String(describing: error), cause: error)
                 process.kill(); reap(blocking: true); break
             }
             if exited {
@@ -449,7 +459,7 @@ internal final class LocalShell: Sendable {
                     try events.wait(until: nextDeadline, onWake: hooks.loopWoke)
                     reap()
                 } catch {
-                    spillError = .init(.unknown, message: String(describing: error), cause: error)
+                    processError = .init(.unknown, message: String(describing: error), cause: error)
                     process.kill(); reap(blocking: true); break
                 }
             }
@@ -458,15 +468,27 @@ internal final class LocalShell: Sendable {
         emit(stdoutDecoder.decode(), stream: .stdout); emit(stderrDecoder.decode(), stream: .stderr)
         timer?.cancel()
         let timedOut = process.finish()
-        if let callbackError { return .failure(callbackError) }
-        if timedOut {
-            return .failure(.init(.timeout, message: "timeout:\(shellTimeoutNumber(options!.timeout!))", spillPath: spill?.path))
+        // A process or callback error does not invalidate bytes saved by the spill writer.
+        let spillError = spillCreationError ?? spill?.error
+        if spillError != nil { spill?.discard() }
+        let outputPath = spillError == nil ? spill?.path : nil
+        let failure: ExecutionError?
+        if let callbackError {
+            failure = callbackError
+        } else if timedOut {
+            failure = .init(.timeout, message: "timeout:\(shellTimeoutNumber(options!.timeout!))")
+        } else if context.abortSignal?.aborted == true {
+            failure = .init(.aborted, message: "aborted")
+        } else {
+            failure = spillError ?? processError
         }
-        if context.abortSignal?.aborted == true { return .failure(.init(.aborted, message: "aborted", spillPath: spill?.path)) }
-        if let error = spillError ?? spill?.error { return .failure(error) }
+        if var failure {
+            failure.spillPath = outputPath
+            return .failure(failure)
+        }
         let signal = status & 0x7f
         let code = signal == 0 ? Int((status >> 8) & 0xff) : 128 + Int(signal)
-        return .success(.init(exitCode: code, spillPath: spill?.path))
+        return .success(.init(exitCode: code, spillPath: outputPath))
     }
 }
 #endif

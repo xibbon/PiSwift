@@ -120,21 +120,33 @@ struct LocalExecutionShellBoundaryTests {
         #expect(FileManager.default.fileExists(atPath: path))
     }
 
-    @Test("a spill writer error kills the command and returns unknown")
-    func writeFailure() async throws {
+    @Test("a spill write or close failure removes the unusable file", arguments: [false, true])
+    func writeFailure(onClose: Bool) async throws {
         var io = LocalShellIO()
-        io.writeSpill = { _, _ in throw BoundaryError.writeFailed }
+        if onClose {
+            let close = io.closeSpill
+            io.closeSpill = { fd in
+                try close(fd)
+                throw BoundaryError.writeFailed
+            }
+        } else {
+            io.writeSpill = { _, _ in throw BoundaryError.writeFailed }
+        }
         let filePath = Mutex<String?>(nil)
         let create = io.createSpill
         io.createSpill = { let file = try create(); filePath.withLock { $0 = file.path }; return file }
         let env = LocalExecutionEnv(cwd: FileManager.default.temporaryDirectory.path, shellIO: io)
-        let result = await env.exec(.shell("printf output; sleep 60"), options: .init(timeout: .seconds(15),
+        let command = onClose ? "printf output" : "printf output; sleep 60"
+        let result = await env.exec(.shell(command), options: .init(timeout: .seconds(15),
             spill: .init(afterBytes: 0, afterLines: 0)), context: .background)
         defer { if let path = filePath.withLock({ $0 }) { try? FileManager.default.removeItem(at: URL(fileURLWithPath: path).deletingLastPathComponent()) } }
         switch result {
         case .failure(let error):
             #expect(error.code == .unknown)
             #expect(error.message.contains("Failed to preserve complete shell output"))
+            #expect(error.spillPath == nil)
+            let path = try #require(filePath.withLock { $0 })
+            #expect(!FileManager.default.fileExists(atPath: (path as NSString).deletingLastPathComponent))
         case .success: Issue.record("A spill write failure must fail exec")
         }
     }

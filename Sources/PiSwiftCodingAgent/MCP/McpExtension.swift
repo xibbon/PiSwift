@@ -128,7 +128,7 @@ public actor McpBuiltinRuntime {
     private let api: HookAPI
     private let options: McpExtensionOptions
     private let credentials: McpOAuthCredentialStore
-    private let log: McpServerLog
+    private let log: McpServerLog?
     private var servers: [String: BuiltinMcpServer] = [:]
     private var serverNames: [String] = []
     private var orderedServers: [BuiltinMcpServer] { serverNames.compactMap { servers[$0] } }
@@ -158,7 +158,7 @@ public actor McpBuiltinRuntime {
     public init(api: HookAPI, options: McpExtensionOptions) {
         self.api = api; self.options = options
         self.credentials = options.credentials ?? McpOAuthCredentialStore(agentDir: options.agentDir)
-        self.log = McpServerLog(path: options.logPath ?? options.agentDir.appendingPathComponent("mcp.log"))
+        self.log = McpServerLog.configured(agentDir: options.agentDir, logPath: options.logPath)
     }
 
     public func start(context: HookContext) async {

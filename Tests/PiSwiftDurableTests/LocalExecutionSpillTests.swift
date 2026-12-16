@@ -31,7 +31,7 @@ private func withSpillTestEnv(
     }
 }
 
-private func removeTestSpill(_ path: String?) {
+func removeTestSpill(_ path: String?) {
     if let path { try? FileManager.default.removeItem(at: URL(fileURLWithPath: path).deletingLastPathComponent()) }
 }
 

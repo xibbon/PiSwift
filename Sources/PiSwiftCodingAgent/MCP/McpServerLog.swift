@@ -17,6 +17,15 @@ public actor McpServerLog {
         self.path = path
     }
 
+    /// Save server messages only when the host supplies a path or the user enables logging.
+    public static func configured(
+        agentDir: URL, logPath: URL? = nil, environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> McpServerLog? {
+        if let logPath { return McpServerLog(path: logPath) }
+        guard environment["PI_MCP_LOG"] == "1" else { return nil }
+        return McpServerLog(path: agentDir.appendingPathComponent("mcp.log"))
+    }
+
     public func write(server: String, params: AnyCodable) {
         let line = formatMcpLogMessage(server: server, params: params)
         do {

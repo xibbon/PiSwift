@@ -12,7 +12,8 @@ public struct BashExecutorOptions: Sendable {
     public var timeoutSeconds: Double?
     public var environment: [String: String]?
     public var cwd: String?
-    var outputFileWriter: OutputFileWriter = .live
+    // A caller that saves the stream itself sets this to nil for all nested executors.
+    var outputFileWriter: OutputFileWriter? = .live
 
     public init(
         onChunk: (@Sendable (String) -> Void)? = nil,
@@ -98,13 +99,13 @@ public func executeBashWithOperations(
         result = try await operations.execute(command, options: forwardedOptions)
     } catch {
         // v1.1.0 bash-executor.ts:122-130: keep partial output when canceled.
-        guard options?.signal?.isCancelled == true else { throw error }
         buffer.freeze(onChunk: options?.onChunk)
+        guard options?.signal?.isCancelled == true else { throw error }
         let data = buffer.snapshot()
         let truncation = truncateTail(buffer.retainedOutput)
         var file: OutputFileResult?
         if truncation.truncated || buffer.discardedOutput {
-            file = forwardedOptions.outputFileWriter.write("pi-bash", ".log", data)
+            file = forwardedOptions.outputFileWriter?.write("pi-bash", ".log", data)
         }
         return BashResult(
             output: truncation.content, exitCode: nil, cancelled: true,
@@ -124,8 +125,9 @@ public func executeBashWithOperations(
         result.output = outputStream.appendText(result.output) + outputStream.finish()
     }
     result.truncated = result.truncated || buffer.discardedOutput
+    guard let writer = forwardedOptions.outputFileWriter else { return result }
     if result.truncated && result.fullOutputPath == nil && result.fullOutputError == nil {
-        let file = forwardedOptions.outputFileWriter.write("pi-bash", ".log", buffer.snapshot())
+        let file = writer.write("pi-bash", ".log", buffer.snapshot())
         result.fullOutputPath = file.path
         result.fullOutputError = file.error
     }
@@ -136,7 +138,7 @@ public func executeBashWithOperations(
         let cleanBytes = buffer.snapshot(matchingRawText: bytes) ??
             Data((fileStream.append(bytes) + fileStream.finish()).utf8)
         if cleanBytes != bytes {
-            let file = forwardedOptions.outputFileWriter.write("pi-bash", ".log", cleanBytes)
+            let file = writer.write("pi-bash", ".log", cleanBytes)
             result.fullOutputPath = file.path
             result.fullOutputError = file.error
         }
@@ -340,7 +342,7 @@ private func executeSystemBash(_ command: String, options: BashExecutorOptions? 
             let truncation = truncateTail(output)
             if truncation.truncated || buffer.discardedOutput {
                 truncated = true
-                fullOutputFile = (options?.outputFileWriter ?? .live).write("pi-bash", ".log", combinedData)
+                fullOutputFile = (options ?? BashExecutorOptions()).outputFileWriter?.write("pi-bash", ".log", combinedData)
                 output = truncation.content
             }
 
